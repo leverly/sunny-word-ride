@@ -556,11 +556,18 @@ export class RiderRig {
     this.crankGroup.rotation.x = -this.wheelAngle * 0.65;
 
     // Pedaling legs synced to crank
+    //
+    // 曲柄 rotation.x = -pAngle 时，踏板 L 的世界位置是：
+    //   高度 = 0.16·cos(pAngle)   前后 = -0.16·sin(pAngle)（-Z 为前）
+    // 所以腿必须用 cos 控高度、sin 控前后摆动，才能跟踏板同相。
+    // （之前写反了，导致腿和踏板差 90°，看起来像倒着蹬。）
     const pAngle = this.wheelAngle * 0.65;
-    this.legL.position.y = 0.04 + Math.sin(pAngle) * 0.12;
-    this.legL.rotation.x = Math.cos(pAngle) * 0.35;
-    this.legR.position.y = 0.04 - Math.sin(pAngle) * 0.12;
-    this.legR.rotation.x = -Math.cos(pAngle) * 0.35;
+    const c = Math.cos(pAngle);
+    const sn = Math.sin(pAngle);
+    this.legL.position.y = 0.04 + c * 0.12;
+    this.legL.rotation.x = sn * 0.35;
+    this.legR.position.y = 0.04 - c * 0.12;
+    this.legR.rotation.x = -sn * 0.35;
 
     // Smooth banking into turns
     const targetLean = THREE.MathUtils.clamp(-lateralVel * 0.042, -0.34, 0.34);
