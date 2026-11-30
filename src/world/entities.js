@@ -235,7 +235,13 @@ export class WordGate {
       holder.add(frame);
 
       const tex = drawOptionCard(opt, i, 'idle');
-      const cardMat = new THREE.MeshBasicMaterial({ map: tex });
+      // 贴图是圆角矩形，四个角外是透明像素。不开 transparent 的话，
+      // WebGL 会把 alpha=0 的部分当黑色画出来 —— 卡片四角就会出现黑框。
+      const cardMat = new THREE.MeshBasicMaterial({
+        map: tex,
+        transparent: true,
+        depthWrite: false,
+      });
       const card = new THREE.Mesh(new THREE.PlaneGeometry(2.38, 1.6), cardMat);
       card.position.z = 0.125;
       holder.add(card);

@@ -6,6 +6,10 @@ screenshots/
 # 构建产物由 GitHub Actions 生成，不入库
 dist/
 
+# 本地工具链缓存（插件运行时生成的 symlink 目录），与产品无关
+.v2c/
+.video_agent/
+
 # PET 音频（3109 个 MP3，约 24MB，来源 pet-b1-site）随仓库提交，
 # 这样 GitHub Pages 上是自包含的、离线也能用。
 # 用 scripts/sync-audio.sh 从源站重新同步。

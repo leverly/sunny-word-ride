@@ -394,7 +394,8 @@ export class RideEngine {
       this.cb.onFeedback({
         correct: true,
         title: `${praise} +${earned}`,
-        detail: `${q.wordItem.word}${q.wordItem.ph ? ` /${q.wordItem.ph}/` : ''} · ${q.wordItem.zh}`,
+        // 不再带音标：全站题面/反馈统一只出单词本身
+        detail: `${q.wordItem.word} · ${q.wordItem.zh}`,
       });
       this.cb.onFloatingText(`+${earned}`, '#ffd166');
       this.nextGateDelay = gate.isBoss ? 1.4 : 1.05;
@@ -415,7 +416,7 @@ export class RideEngine {
       this.cb.onFeedback({
         correct: false,
         title: 'Almost — here it is',
-        detail: `${q.wordItem.word}${q.wordItem.ph ? ` /${q.wordItem.ph}/` : ''} = ${q.wordItem.zh}${pickedLabel && pickedLabel !== rightLabel ? ` (you picked ${pickedLabel})` : ''}`,
+        detail: `${q.wordItem.word} = ${q.wordItem.zh}${pickedLabel && pickedLabel !== rightLabel ? ` (you picked ${pickedLabel})` : ''}`,
       });
 
       // 当场救赎：3 题后重现同一个词

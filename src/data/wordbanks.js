@@ -47,8 +47,12 @@ export const LEVELS = [
 ];
 
 /**
- * 释义消毒：源词表里混进了 `<br />`、`<美>` 这类标记和「n. 」词性前缀。
- * 这些都会原样画到答题卡上（变成乱码/尖括号），所以在数据层统一清掉。
+ * 释义消毒：源词表里混进了 `<br />`、`<美>` 这类标记、「n. 」词性前缀，
+ * 以及「hide的过去分词」这种语法注释。
+ *
+ * 这些都会原样画到答题卡上：前两类是乱码/尖括号，后一类更糟——
+ * hidden 的选项里写着「hide的过去分词」，等于直接把答案词根送给孩子。
+ * 所以全部在数据层清掉。
  */
 export function cleanZh(zh) {
   return String(zh || '')
@@ -57,6 +61,10 @@ export function cleanZh(zh) {
     .replace(/&nbsp;/g, ' ')
     // 词性前缀可能出现在开头，也可能跟在 <br /> 后面变成第二段
     .replace(/(^|[；;，,])\s*(?:n|v|vt|vi|adj|adv|prep|conj|pron|det|num|int)\.\s*/gi, '$1')
+    // 「bear的过去分词」「hide的过去式」：泄露词根，且对本题毫无帮助
+    .replace(/[；;，,]?\s*[A-Za-z]+\s*的\s*过去(?:分词|式|时)\s*/gi, '')
+    // 源数据里偶发的半角英文缀在中文前（copper便士）→ copper 是「铜」的错位写法
+    .replace(/copper便士/gi, '铜便士')
     .replace(/[<>]/g, '')
     .replace(/；+/g, '；')
     .replace(/^[；\s]+|[；\s]+$/g, '')

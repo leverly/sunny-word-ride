@@ -1,5 +1,8 @@
 :root {
   --font-main: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Rounded Mplus 1c", system-ui, -apple-system, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  /* 题面单词专用艺术字：Baloo 2 800，本地 woff2（见下方 @font-face）。
+     只有拉丁 + 常见标点，缺字时落到 --font-main，中文不会变豆腐块。 */
+  --font-display: "Baloo 2", "Arial Rounded MT Bold", "Nunito", var(--font-main);
   --navy: #1f2544;
   --cream: #fffdf7;
   --gold: #ffb703;
@@ -9,6 +12,20 @@
   --purple: #8338ec;
   --shadow-lg: 0 14px 34px rgba(24, 32, 68, 0.22);
   --shadow-md: 0 8px 20px rgba(24, 32, 68, 0.16);
+}
+
+/* 题面艺术字（Baloo 2, SIL Open Font License 1.1, 见 fonts/OFL.txt）。
+   本地托管：离线可玩，也不依赖 Google Fonts 在中国大陆的连通性。
+   unicode-range 只声明本文档实际下发的拉丁子集，缺字自动回落到 --font-main。 */
+@font-face {
+  font-family: "Baloo 2";
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+  src: url("./fonts/baloo2-800.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+    U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+    U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
 * {
@@ -730,8 +747,8 @@ html, body {
   border: 4px solid #ffffff;
   border-radius: 26px;
   padding: 10px 18px 12px;
-  min-width: 340px;
-  max-width: 480px;
+  min-width: 300px;
+  max-width: 470px;
   box-shadow: var(--shadow-lg);
   pointer-events: auto;
 }
@@ -789,41 +806,53 @@ html, body {
 }
 .speaker-btn:hover { transform: scale(1.12); }
 
+/* 题面本体：英文单词居中成一张单词卡 */
 .prompt-body {
   display: flex;
-  align-items: center;
-  gap: 14px;
-}
-
-.prompt-visual {
-  font-size: 46px;
-  line-height: 1;
-  min-width: 52px;
-  text-align: center;
-  display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  color: #7c3aed;
+  text-align: center;
+  gap: 5px;
+  /* 固定高度：单词从 3 字母到 26 字符的短语都用同一张卡。
+     不固定的话每换一题题卡高度跳动，上方 HUD 跟着晃。 */
+  min-height: 96px;
+  padding: 2px 4px 4px;
 }
 
-.prompt-visual .ic {
-  width: 0.78em;
-  height: 0.78em;
-}
-
+/* 题面单词：Baloo 2 艺术字体（粗圆笔画，小字号也清楚）。
+   字号由 ui.js fitPromptMain() 按实际尺寸自适应，最多两行。
+   宽度必须撑满卡片：否则 flex 居中会让它缩到内容宽，量出来的
+   clientWidth 永远等于 scrollWidth，自适应就形同虚设。 */
 .prompt-main {
-  font-size: 32px;
-  font-weight: 900;
+  font-family: var(--font-display);
+  font-size: 54px;
+  font-weight: 800;
   color: var(--navy);
-  line-height: 1.1;
-  letter-spacing: 0.02em;
+  line-height: 1.06;
+  letter-spacing: 0.005em;
+  width: 100%;
+  text-align: center;
+  /* 题面是英文单词/短语：优先在空格处换行（tourist information centre），
+     单个超长单词才允许拆开，避免长词横向溢出被裁。 */
+  overflow-wrap: break-word;
+  /* 漏字只是兜底：正常由 fitPromptMain 缩字号放进两行 */
+  overflow: hidden;
+  text-shadow: 0 2px 0 rgba(31, 37, 68, 0.08);
 }
 
+/* 释义提示：同一套艺术字的浅色小字，只做「怎么答」的引导。
+   不加胶囊底色 —— 底色会把视线从单词上分走，单词才是题面主角。 */
 .prompt-sub {
-  font-size: 13px;
-  font-weight: 700;
-  color: #64748b;
-  margin-top: 3px;
+  font-family: var(--font-display);
+  max-width: 100%;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.015em;
+  color: #7b88a8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Gentle feedback banner tucked below prompt card (never blocks center track!) */
@@ -902,42 +931,45 @@ html, body {
 
 .lane-btn {
   position: relative;
-  border: 4px solid #ffffff;
-  border-radius: 22px;
-  background: rgba(255, 255, 255, 0.92);
+  /* 卡片本身不要描边：白色粗边 + 彩色底边 + 硬投影三层叠在一起会显脏。
+     这里只留一层柔和的浅灰细边，靠投影浮起来，看起来像一张干净的白卡。 */
+  border: 1px solid rgba(31, 37, 68, 0.07);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.96);
   /* 角标是绝对定位的，padding 由 .lane-label 统一控制，避免双重留白 */
   padding: 6px 8px;
   cursor: pointer;
   display: flex;
-  align-items: center;
+  /* 徽标与首行文字对齐，长释义换行时徽标不跟着垂直居中 */
+  align-items: flex-start;
   justify-content: flex-start;
   gap: 7px;
   font-family: inherit;
   font-size: 20px;
   font-weight: 900;
   color: var(--navy);
-  box-shadow: 0 5px 0 rgba(31, 37, 68, 0.18), var(--shadow-md);
-  transition: transform 0.12s ease, background 0.12s ease;
+  box-shadow: 0 2px 8px rgba(24, 32, 68, 0.12);
+  transition: transform 0.12s ease, background 0.12s ease, box-shadow 0.12s ease;
   /* 选项是中文释义：允许换行，别把「令人愉快的」截成「令人愉…」 */
   text-align: left;
   /* 释义可能很长，给足高度（具体行数由 JS 缩字号保证不溢出） */
   min-height: 3.1em;
 }
 
-.lane-btn[data-lane="0"] { border-bottom: 6px solid var(--coral); }
-.lane-btn[data-lane="1"] { border-bottom: 6px solid var(--gold); }
-.lane-btn[data-lane="2"] { border-bottom: 6px solid #2ec46a; }
-.lane-btn[data-lane="3"] { border-bottom: 6px solid var(--sky); }
+/* 车道身份色只由左上角形状徽标承担：
+   卡片本身不再加色带/彩色底边，避免出现「钩子」一样的碎块。 */
+
+.lane-btn[data-lane="0"] { --lane-color: var(--coral); }
+.lane-btn[data-lane="1"] { --lane-color: var(--gold); }
+.lane-btn[data-lane="2"] { --lane-color: #2ec46a; }
+.lane-btn[data-lane="3"] { --lane-color: var(--sky); }
 
 /* 车道形状标记：色觉障碍友好 —— 状态/身份不只靠颜色区分。
-   现在选项是中文释义，标记与序号改为角落小徽标，把整条宽度让给文字。 */
+   放进正常流与文字同排：卡片圆角不再切掉它，也不用给文字留避让 padding。 */
 .lane-mark {
-  position: absolute;
-  left: 7px;
-  top: 7px;
-  width: 15px;
-  height: 15px;
-  border-radius: 4px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -945,6 +977,10 @@ html, body {
   line-height: 1;
   color: #ffffff;
   flex-shrink: 0;
+  margin-left: 2px;
+  /* 徽标本身不透明，但它与文字之间只靠 7px gap 分隔，不再压住释义 */
+  align-self: flex-start;
+  margin-top: 2px;
 }
 .lane-btn[data-lane="0"] .lane-mark { background: var(--coral); }
 .lane-btn[data-lane="1"] .lane-mark { background: var(--gold); }
@@ -952,9 +988,10 @@ html, body {
 .lane-btn[data-lane="3"] .lane-mark { background: var(--sky); }
 
 .lane-btn.active {
-  background: #fff9db;
-  transform: translateY(-4px) scale(1.04);
-  box-shadow: 0 0 0 4px #ffd166, var(--shadow-lg);
+  background: #fffaf0;
+  transform: translateY(-3px) scale(1.02);
+  /* 选中态用柔光晕而不是硬描边，与新的干净卡片风格一致 */
+  box-shadow: 0 0 0 3px rgba(255, 183, 3, 0.85), 0 8px 20px rgba(255, 149, 0, 0.28);
 }
 
 .lane-key {
@@ -983,9 +1020,8 @@ html, body {
   font-size: 15px;
   min-width: 0;
   flex: 1;
-  /* 左上角有形状标记、右下角有快捷键序号，两边都要留出避让宽度，
-     否则「教师」这种两字释义会被角标压住。 */
-  padding: 1.35em 1.5em 0.15em 1.55em;
+  /* 形状徽标已回到正常流，只剩右下角快捷键序号需要避让 */
+  padding: 2px 1.5em 0.15em 0;
 }
 
 .jump-btn {
@@ -1561,7 +1597,7 @@ html, body {
   /* 首页只剩场景一组选择：矮横屏下略收紧，但保持比原先更醒目的尺寸 */
 .compact-ui .home-section { gap: 6px; }.compact-ui .home-section-title { font-size: 12px; letter-spacing: 0.12em; }.compact-ui .world-pills { width: min(760px, calc(var(--vp-w, 844px) * 0.86)); gap: 9px; }.compact-ui .world-pill { padding: 10px 12px; border-radius: 17px; border-width: 2px; gap: 8px; }.compact-ui .world-pill-emoji { font-size: 26px; }.compact-ui .world-pill-name { font-size: 15.5px; }.compact-ui .world-pill-check { width: 16px; height: 16px; font-size: 10.5px; }
   /* 骑行 HUD 在矮横屏下收紧，避免溢出 */
-.compact-ui #screen-hud { padding: 8px 12px 10px; }.compact-ui .hud-top { gap: 8px; }.compact-ui .hud-chip { font-size: 13px; padding: 4px 10px; }.compact-ui .prompt-card { padding: 8px 12px; }.compact-ui .prompt-main { font-size: 22px; }.compact-ui .prompt-sub { font-size: 11px; }.compact-ui .prompt-visual { font-size: 26px; }.compact-ui .fever-box { min-width: 96px; padding: 4px 9px; }.compact-ui .fever-label { font-size: 10px; }.compact-ui .hud-bottom { gap: 8px; padding-bottom: 2px; }.compact-ui .lane-controls { grid-template-columns: repeat(4, minmax(64px, 1fr)); gap: 7px; }.compact-ui .lane-btn { font-size: 14px; padding: 8px 5px; min-height: 0; }.compact-ui .dash-btn, .compact-ui .jump-btn { width: 56px; height: 56px; font-size: 18px; }.compact-ui .ride-tip { font-size: 11px; padding: 5px 12px; }.compact-ui .feedback-banner { bottom: 68px; padding: 6px 14px; }.compact-ui .feedback-emoji { font-size: 20px; }.compact-ui .feedback-title { font-size: 13px; }.compact-ui .feedback-detail { font-size: 11px; }
+.compact-ui #screen-hud { padding: 8px 12px 10px; }.compact-ui .hud-top { gap: 8px; }.compact-ui .hud-chip { font-size: 13px; padding: 4px 10px; }.compact-ui .prompt-card { padding: 8px 12px; }.compact-ui .fever-box { min-width: 96px; padding: 4px 9px; }.compact-ui .fever-label { font-size: 10px; }.compact-ui .hud-bottom { gap: 8px; padding-bottom: 2px; }.compact-ui .lane-controls { grid-template-columns: repeat(4, minmax(64px, 1fr)); gap: 7px; }.compact-ui .lane-btn { font-size: 14px; padding: 8px 5px; min-height: 0; }.compact-ui .dash-btn, .compact-ui .jump-btn { width: 56px; height: 56px; font-size: 18px; }.compact-ui .ride-tip { font-size: 11px; padding: 5px 12px; }.compact-ui .feedback-banner { bottom: 68px; padding: 6px 14px; }.compact-ui .feedback-emoji { font-size: 20px; }.compact-ui .feedback-title { font-size: 13px; }.compact-ui .feedback-detail { font-size: 11px; }
   /* 暂停弹窗：矮横屏下压扁，保证完整可见 */
 .compact-ui .pause-card { padding: 14px 20px 10px; border-radius: 24px; width: min(520px, 94vw); }.compact-ui .pause-badge { top: -11px; padding: 3px 16px; font-size: 9.5px; }.compact-ui .pause-mascot { font-size: 30px; margin-top: 0; }.compact-ui .pause-title { font-size: 20px; margin-top: 2px; }.compact-ui .pause-sub { font-size: 11px; }.compact-ui .pause-stats { margin: 9px 0 10px; gap: 7px; }.compact-ui .pause-stat { padding: 6px 2px; border-radius: 12px; border-width: 2px; }.compact-ui .ps-val { font-size: 15px; }.compact-ui .ps-lbl { font-size: 9px; }.compact-ui .pause-actions { gap: 7px; }.compact-ui .pause-btn-primary { padding: 9px 16px; font-size: 15px; box-shadow: 0 4px 0 #c96a00, 0 8px 16px rgba(255,149,0,.4); }.compact-ui .pause-btn-primary .pb-icon { width: 19px; height: 19px; font-size: 11px; }.compact-ui .pause-btn-ghost { padding: 7px 10px; font-size: 12px; border-width: 2px; box-shadow: 0 3px 0 #dbe4f2; }.compact-ui .pause-hint { margin-top: 8px; font-size: 9.5px; }
 
@@ -1650,39 +1686,20 @@ html, body {
 }
 
 .compact-ui .prompt-body {
-  gap: 7px;
-  margin-top: 0;
-  flex-wrap: nowrap;
+  gap: 3px;
+  min-height: 58px;
+  padding: 1px 0 2px;
 }
 
-.compact-ui .prompt-text-wrap {
-  min-width: 0;
-  flex: 1;
-}
-
-/* 题面图标：缩小，给文字让位 */
-.compact-ui .prompt-visual {
-  font-size: 22px;
-  width: 26px;
-  flex-shrink: 0;
-}
-
+/* 手机窄条：单词仍占主角，但整体压扁，少挡赛道 */
 .compact-ui .prompt-main {
-  /* 中文没有词边界，必须 nowrap + 自适应字号，否则会逐字竖排 */
-  font-size: clamp(15px, 2.4vw, 21px);
-  line-height: 1.1;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 100%;
+  font-size: 34px;
+  line-height: 1.02;
 }
 
 .compact-ui .prompt-sub {
-  font-size: 11px;
-  margin-top: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font-size: 10.5px;
+  letter-spacing: 0.01em;
 }
 
 /* 3) 右侧能量条：缩到最小，避免压迫题卡 */
@@ -1712,8 +1729,7 @@ html, body {
 .compact-ui .lane-btn {
   font-size: 13px;
   padding: 6px 6px 6px 5px;
-  border-width: 3px;
-  border-radius: 14px;
+  border-radius: 13px;
   gap: 4px;
   min-height: 44px;
 }
@@ -1722,9 +1738,8 @@ html, body {
   width: 12px;
   height: 12px;
   font-size: 7px;
-  left: 4px;
-  top: 4px;
-  border-radius: 3px;
+  margin-left: 1px;
+  margin-top: 1px;
 }
 
 .compact-ui .lane-key {
@@ -1738,7 +1753,7 @@ html, body {
 .compact-ui .lane-label {
   font-size: 12.5px;
   line-height: 1.14;
-  padding-left: 1px;
+  padding-left: 0;
   padding-right: 10px;
 }
 
@@ -1803,17 +1818,16 @@ html, body {
   padding: 1px 7px;
 }
 
+.tiny-ui .prompt-body {
+  min-height: 54px;
+}
+
 .tiny-ui .prompt-main {
-  font-size: clamp(14px, 2.2vw, 19px);
+  font-size: 29px;
 }
 
 .tiny-ui .prompt-sub {
-  font-size: 10px;
-}
-
-.tiny-ui .prompt-visual {
-  font-size: 19px;
-  width: 22px;
+  font-size: 9.5px;
 }
 
 .tiny-ui .speaker-btn {
@@ -1834,8 +1848,8 @@ html, body {
   width: 10px;
   height: 10px;
   font-size: 6px;
-  left: 3px;
-  top: 3px;
+  margin-left: 0;
+  margin-top: 1px;
 }
 
 .tiny-ui .lane-key {
@@ -2098,8 +2112,8 @@ html, body {
 
 .rm-item {
   display: grid;
-  grid-template-columns: 26px 1fr auto;
-  grid-template-areas: 'say word ph' '. zh zh';
+  grid-template-columns: 26px 1fr;
+  grid-template-areas: 'say word' '. zh';
   gap: 1px 7px;
   align-items: center;
   background: #ffffff;
@@ -2130,15 +2144,10 @@ html, body {
 
 .rm-word {
   grid-area: word;
-  font-size: 15px;
-  font-weight: 900;
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 800;
   color: #1f2544;
-}
-.rm-ph {
-  grid-area: ph;
-  font-size: 11px;
-  color: #94a3b8;
-  font-weight: 700;
 }
 .rm-zh {
   grid-area: zh;

@@ -28,6 +28,14 @@ export class UIController {
     this._bindEvents();
     this._applyAccessibility();
     this.refreshHome();
+
+    // 旋转/改窗口会换掉 compact/tiny 档位，题面字号的内联值要重新按新卡片宽算，
+    // 否则转过屏幕后长单词仍按旧档位的字号排，会溢出或过小。
+    let refitTimer = null;
+    window.addEventListener('resize', () => {
+      clearTimeout(refitTimer);
+      refitTimer = setTimeout(() => this.fitPromptMain(), 120);
+    });
   }
 
   /** 一次性抓取所有高频访问节点，避免 HUD 每帧重排查询 */
@@ -49,7 +57,6 @@ export class UIController {
       feedbackDetail: byId('feedback-detail'),
       promptCard: byId('prompt-card'),
       promptModeTag: byId('prompt-mode-tag'),
-      promptVisual: byId('prompt-visual'),
       promptMain: byId('prompt-main'),
       promptSub: byId('prompt-sub'),
       laneLabels: [0, 1, 2, 3].map((i) => byId(`lane-label-${i}`)),
@@ -432,11 +439,11 @@ export class UIController {
 
     this.el.hudProgress.textContent = `${num} / ${total}`;
     this.el.promptModeTag.textContent = isBoss ? 'FINAL GATE' : q.modeTag;
-    // 题面图标用矢量精灵渲染，不再依赖 emoji 字体（各平台画风差异大）
-    const icon = q.promptIcon || 'ic-ear';
-    this.el.promptVisual.innerHTML = `<svg class="ic"><use href="#${icon}"/></svg>`;
+    // 题面只给声音线索（音标或提示语），英文拼写绝不上屏：
+    // 题型是「听英文 → 选中文意思」，拼写一出现就变成读题了。
     this.el.promptMain.textContent = q.promptMain;
     this.el.promptSub.textContent = isBoss ? 'Correct opens the chest +12 stars' : q.promptSub;
+    this.fitPromptMain();
 
     q.options.forEach((opt, i) => {
       const lbl = this.el.laneLabels[i];
@@ -451,18 +458,58 @@ export class UIController {
   }
 
   /**
-   * 中文释义自适应字号：在不截断的前提下尽量大。
+   * 题面单词自适应字号：尽量大，且不截断。
    *
-   * 车道选项现在是「令人恐惧的；引起突然惊恐的」这类长释义，固定字号必然溢出——
-   * 而选项被截掉就等于题目无解。做法是从「CSS 给的理想字号」往小试，
-   * 取第一个能完整放下的字号，再按最多行数把四个按钮拉成等高。
+   * 题干从 3 个字母（cat）到 24 个字符的短语（tourist information centre）都有，
+   * 固定字号要么短词小得看不清，要么长短语溢出卡片。
    *
-   * 起点取 CSS 计算值（而不是硬编码 16px）：手机端 CSS 本来就把字号压到 11–13px，
-   * 从这里往小试才不会反而把文字放大到看不下。
+   * 允许两行：用 scrollHeight ÷ 行高 数实际行数，超过 2 行就缩字号，
+   * 一直缩到 16px 为止（再小就失去「一眼看清拼写」的意义）。
+   */
+  fitPromptMain() {
+    const el = this.el.promptMain;
+    if (!el) return;
+    el.style.fontSize = '';
+
+    // 尚未布局（不在 HUD 上）时量出来全是 0，跳过，下次布局后再量
+    if (!el.clientWidth) return;
+
+    const max = parseFloat(getComputedStyle(el).fontSize) || 54;
+    const maxLines = 2;
+    // 下限 16px：再小就失去「一眼看清拼写」的意义
+    for (let size = max; size >= 16; size -= 1) {
+      el.style.fontSize = `${size}px`;
+      const lineH = parseFloat(getComputedStyle(el).lineHeight) || size * 1.06;
+      if (el.scrollHeight <= lineH * maxLines + 1) return;
+    }
+  }
+
+  /**
+   * 中文释义自适应字号：在不截断的前提下尽量大，且不超过允许行数。
    *
-   * 只在换题时调用（不是每帧），一次量高度对性能无影响。
+   * 车道选项是「（警报）响起；（食物）变质」这类长释义，固定字号必然溢出；
+   * 而选项被截掉就等于题目无解，所以「完整显示」是硬要求。
+   *
+   * 判定必须用「行数」而不是「有没有溢出」：
+   * .lane-label 高度自适应，scrollHeight 永远等于 clientHeight，
+   * 拿溢出做判据会导致字号一次都不缩、按钮被撑到顶穿屏幕。
+   *
+   * 策略：
+   *   1) 从 CSS 字号往下试，取第一个「行数 ≤ MAX_ROWS」的字号（下限 11px）；
+   *   2) 若 11px 仍超过 MAX_ROWS（极窄屏 + 最长四选项），就按实际行数长高 ——
+   *      完整可见优先于高度整齐，绝不裁字；
+   *   3) 四个按钮统一高度，视觉上对齐。
+   *
+   * 起点取 CSS 计算值（不是硬编码 16px）：手机端 CSS 本就把字号压到 11–13px，
+   * 从这里往下试才不会把字反而放大。
+   *
+   * 只在换题时调用（不是每帧），量一次高度对性能无影响。
    */
   fitLaneLabels() {
+    const MIN_FS = 11;
+    // 手机横屏逻辑高度紧张，给 2 行；桌面宽松，允许 3 行
+    const MAX_ROWS = document.documentElement.classList.contains('compact-ui') ? 2 : 3;
+
     let maxRows = 1;
     let lineH = 0;
 
@@ -470,30 +517,43 @@ export class UIController {
       if (!lbl) return null;
       const box = lbl.closest('.lane-btn');
       if (!box) return null;
+      // 每次测量前清掉上一题的痕迹
       box.style.minHeight = '';
       lbl.style.fontSize = '';
 
       // 宽度为 0：还没布局（或不在 HUD），跳过测量
       if (!lbl.clientWidth) return null;
 
-      // 以 CSS 计算字号为起点，向下按 0.5px 递减，最多降到 9px。
-      // 判定标准是「文字没被裁掉」（scrollHeight 不超过可视高度），
-      // 行数只用来把四个按钮拉成等高，不作为取舍条件。
       const base = parseFloat(getComputedStyle(lbl).fontSize) || 16;
-      let chosen = 9;
-      for (let fs = base; fs >= 9; fs -= 0.5) {
+      const rowsAt = (fs) => {
         lbl.style.fontSize = `${fs}px`;
-        chosen = fs;
-        if (lbl.scrollHeight <= lbl.clientHeight + 1) break;
-      }
+        const lh = parseFloat(getComputedStyle(lbl).lineHeight) || fs * 1.16;
+        return { rows: Math.max(1, Math.round(lbl.scrollHeight / lh)), lh };
+      };
 
-      const lh = parseFloat(getComputedStyle(lbl).lineHeight) || chosen * 1.16;
-      const rows = Math.max(1, Math.round(lbl.clientHeight / lh));
-      lineH = Math.max(lineH, lh);
-      maxRows = Math.max(maxRows, rows);
+      let chosen = MIN_FS;
+      let measured = rowsAt(base);
+      if (measured.rows <= MAX_ROWS) {
+        chosen = base;
+      } else {
+        for (let fs = base - 0.5; fs >= MIN_FS; fs -= 0.5) {
+          const m = rowsAt(fs);
+          chosen = fs;
+          measured = m;
+          if (m.rows <= MAX_ROWS) break;
+        }
+        // 循环里最后一次 setFontSize 才是生效值，确保与 chosen 一致
+        measured = rowsAt(chosen);
+      }
+      lbl.style.fontSize = `${chosen}px`;
+
+      lineH = Math.max(lineH, measured.lh);
+      maxRows = Math.max(maxRows, measured.rows);
       return { box };
     });
 
+    // 按真实行数给足高度：即便 11px 仍超过 MAX_ROWS，按钮也会向下长高，
+    // 文字永远不会被 overflow 裁掉（选项必须完整可见）。
     if (lineH) {
       const h = Math.max(44, Math.round(maxRows * lineH + 16));
       results.forEach((r) => {
@@ -717,7 +777,6 @@ export class UIController {
       li.innerHTML = `
         <button class="rm-say" aria-label="Play ${w.word}"><svg class="ic"><use href="#ic-sound"/></svg></button>
         <span class="rm-word">${w.word}</span>
-        <span class="rm-ph">${w.ph ? `/${w.ph}/` : ''}</span>
         <span class="rm-zh">${w.zh}${picked ? ` <em class="rm-picked">≠ ${picked}</em>` : ''}</span>
       `;
       li.querySelector('.rm-say').addEventListener('click', (e) => {
