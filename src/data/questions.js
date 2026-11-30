@@ -252,9 +252,9 @@ export function buildQuestion(item, pool) {
     mode: 'word_zh',
     modeTag: 'WORD',
     wordItem: item,
-    // 题干直接给英文单词；读音由引擎朗读补充
+    // 题干只有英文单词本身；读音由引擎朗读补充。
+    // 音标与「怎么答」的提示都不再上屏，题卡只保留一个视觉焦点。
     promptMain: item.word,
-    promptSub: item.ph ? `/${item.ph}/ · pick the Chinese meaning` : 'Pick the Chinese meaning',
     options: opts,
     answerIndex: opts.findIndex((o) => o.isCorrect),
     // 引擎在题目出现时朗读这个词（并可重复听）

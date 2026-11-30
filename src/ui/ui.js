@@ -439,10 +439,17 @@ export class UIController {
 
     this.el.hudProgress.textContent = `${num} / ${total}`;
     this.el.promptModeTag.textContent = isBoss ? 'FINAL GATE' : q.modeTag;
-    // 题面只给声音线索（音标或提示语），英文拼写绝不上屏：
-    // 题型是「听英文 → 选中文意思」，拼写一出现就变成读题了。
+    // 题面只放单词本身：音标和「怎么答」的提示都已移除，
+    // 卡片上只留一个视觉焦点（单词），读题成本最低。
     this.el.promptMain.textContent = q.promptMain;
-    this.el.promptSub.textContent = isBoss ? 'Correct opens the chest +12 stars' : q.promptSub;
+    // 副标题只为 Boss 门保留奖励说明，普通题一律不显示
+    if (isBoss) {
+      this.el.promptSub.textContent = 'Correct opens the chest +12 stars';
+      this.el.promptSub.classList.remove('sub-off');
+    } else {
+      this.el.promptSub.textContent = '';
+      this.el.promptSub.classList.add('sub-off');
+    }
     this.fitPromptMain();
 
     q.options.forEach((opt, i) => {

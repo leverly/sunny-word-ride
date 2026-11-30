@@ -806,7 +806,7 @@ html, body {
 }
 .speaker-btn:hover { transform: scale(1.12); }
 
-/* 题面本体：英文单词居中成一张单词卡 */
+/* 题面本体：英文单词居中成一张单词卡（已无副标题，只留单词一行） */
 .prompt-body {
   display: flex;
   flex-direction: column;
@@ -815,8 +815,9 @@ html, body {
   text-align: center;
   gap: 5px;
   /* 固定高度：单词从 3 字母到 26 字符的短语都用同一张卡。
-     不固定的话每换一题题卡高度跳动，上方 HUD 跟着晃。 */
-  min-height: 96px;
+     不固定的话每换一题题卡高度跳动，上方 HUD 跟着晃。
+     去掉副标题后行数变少，这个高度收窄，避免卡片下半截空着。 */
+  min-height: 78px;
   padding: 2px 4px 4px;
 }
 
@@ -836,13 +837,17 @@ html, body {
   /* 题面是英文单词/短语：优先在空格处换行（tourist information centre），
      单个超长单词才允许拆开，避免长词横向溢出被裁。 */
   overflow-wrap: break-word;
+  /* 关键：高度必须由文字撑开。否则 flex 会把它压成一行高，
+     长词两行时被 overflow 裁掉 —— 而 fitPromptMain 量的是
+     被压扁后的 clientHeight，会误判成「放得下」。 */
+  flex: 0 0 auto;
   /* 漏字只是兜底：正常由 fitPromptMain 缩字号放进两行 */
   overflow: hidden;
   text-shadow: 0 2px 0 rgba(31, 37, 68, 0.08);
 }
 
-/* 释义提示：同一套艺术字的浅色小字，只做「怎么答」的引导。
-   不加胶囊底色 —— 底色会把视线从单词上分走，单词才是题面主角。 */
+/* 副标题：现在只有 Boss 门会用到（奖励说明）。
+   普通题一律加 .sub-off 隐藏 —— 题卡上只留单词一个视觉焦点。 */
 .prompt-sub {
   font-family: var(--font-display);
   max-width: 100%;
@@ -853,6 +858,15 @@ html, body {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.prompt-sub.sub-off {
+  display: none;
+}
+
+/* Boss 门会显示奖励说明，多一行需要更高的卡身 */
+.prompt-body:has(.prompt-sub:not(.sub-off)) {
+  min-height: 96px;
 }
 
 /* Gentle feedback banner tucked below prompt card (never blocks center track!) */
