@@ -19,9 +19,26 @@ function shuffle(arr) {
 // 释义归一化：去掉标点空格，便于比对「一个」vs「一个 」
 const normZh = (z) => String(z || '').replace(/[\s；;，,。.、\/]/g, '').toLowerCase();
 
-// 释义还有个显示层问题：词库里有 "冷静点=calm down" 这种中英混排，
-// 孩子在听写不出英文时等于被剧透。显示时只保留中文部分。
-const displayZh = (z) => cleanZh(z).replace(/[=＝]\s*[A-Za-z][A-Za-z\s'’-]*/g, '').trim() || cleanZh(z);
+/**
+ * 选项显示用的释义：只保留第一个义项，再剥掉括号里的补充说明。
+ *
+ * 词库里有 1001 个词带多个义项（「警察；警察当局」「超过；在那一边」），
+ * 全放出来会撑成两三行、把车道按钮顶得很高，四个选项一眼扫过去很难比较。
+ *
+ * 括号里多是词性/语感备注（「花费（时间/钱）」「他（宾格）」），
+ * 对选义没有帮助却特别占宽，一并去掉；只保留括号本身是主干的
+ * （「（警报）响起」这类）才留。
+ *
+ * 顺带解决中英混排：`冷静点=calm down` 里的英文会剧透答案，一并去掉。
+ */
+const displayZh = (z) => {
+  const full = cleanZh(z).replace(/[=＝]\s*[A-Za-z][A-Za-z\s'’-]*/g, '').trim() || cleanZh(z);
+  let first = full.split(/[；;]/)[0].trim() || full;
+  // 去掉括号注释，但括号若在前面（「（警报）响起」）保留原文，否则会只剩动词
+  const stripped = first.replace(/[（(][^）)]*[）)]/g, '').trim();
+  if (stripped && !/^[（(]/.test(first)) first = stripped;
+  return first;
+};
 
 // ─────────────────────────────────────────────────────────────
 // 干扰项：同质度打分
@@ -43,7 +60,9 @@ function similarityScore(target, cand) {
   const ta = new Set(target.topics || []);
   if (ta.size && (cand.topics || []).some((t) => ta.has(t))) score += 2;
 
-  const dz = Math.abs(cleanZh(cand.zh).length - cleanZh(target.zh).length);
+  // 释义长度用「首义项」比：选项上显示的就是首义项，
+  // 拿完整释义打分会让「该配多长的选项」判断和实际看到的对不上。
+  const dz = Math.abs(displayZh(cand.zh).length - displayZh(target.zh).length);
   if (dz === 0) score += 2;
   else if (dz <= 1) score += 1.2;
   else if (dz >= 4) score -= 1.5; // 长短悬殊，一眼可排除
@@ -66,8 +85,12 @@ function similarityScore(target, cand) {
  */
 function pickDistractors(target, pool, count = 3) {
   const seenIds = new Set([target.id]);
-  const targetZh = cleanZh(target.zh);
-  const seenLabels = new Set([targetZh]);
+  // 去重必须用「首义项」而不是完整释义：
+  // 显示层只展示第一个义项，若按完整释义判重，两个首义项相同的词
+  // （leave / off / depart 都是「离开」）会同时出现在选项里 ——
+  // 孩子看到两个都对的选项，这道题就废了。
+  const targetLabel = displayZh(target.zh);
+  const seenLabels = new Set([targetLabel]);
   const scored = [];
 
   for (const w of pool) {
@@ -75,7 +98,7 @@ function pickDistractors(target, pool, count = 3) {
     // 宁可跳过也不能让一道题的脏数据毁掉整场骑行。
     if (!w || typeof w.word !== 'string' || typeof w.zh !== 'string') continue;
     if (seenIds.has(w.id)) continue;
-    const lab = cleanZh(w.zh);
+    const lab = displayZh(w.zh);
     // 无释义、与目标同义、与已选选项同义 → 一律跳过
     if (!lab || seenLabels.has(lab)) continue;
     scored.push({ w, score: similarityScore(target, w) + Math.random() * 1.8 });
@@ -86,7 +109,7 @@ function pickDistractors(target, pool, count = 3) {
     for (const w of ALL_WORDS) {
       if (!w || typeof w.word !== 'string' || typeof w.zh !== 'string') continue;
       if (seenIds.has(w.id)) continue;
-      const lab = cleanZh(w.zh);
+      const lab = displayZh(w.zh);
       if (!lab || seenLabels.has(lab)) continue;
       if (scored.some((s) => s.w.id === w.id)) continue;
       scored.push({ w, score: similarityScore(target, w) });
@@ -98,7 +121,7 @@ function pickDistractors(target, pool, count = 3) {
   const picked = [];
   for (const { w } of scored) {
     if (picked.length >= count) break;
-    const lab = cleanZh(w.zh);
+    const lab = displayZh(w.zh);
     if (seenLabels.has(lab)) continue;
     seenIds.add(w.id);
     seenLabels.add(lab);
