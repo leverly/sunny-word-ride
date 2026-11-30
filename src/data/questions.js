@@ -12,7 +12,7 @@ function shuffle(arr) {
 }
 
 // 干扰项优先取同词性，保证难度合理；释义相同的词不能当干扰项
-function pickDistractors(target, pool, count = 2) {
+function pickDistractors(target, pool, count = 3) {
   const others = pool.filter((w) => w.id !== target.id);
   const samePos = others.filter((w) => w.pos && w.pos === target.pos);
   const rest = others.filter((w) => !w.pos || w.pos !== target.pos);
@@ -32,7 +32,7 @@ function pickDistractors(target, pool, count = 2) {
 
 // 词库太小（<3 词）时用全量词表兜底
 function buildDistractorPool(words) {
-  if (words.length >= 3) return words;
+  if (words.length >= 4) return words;
   const ids = new Set(words.map((w) => w.id));
   return [...words, ...ALL_WORDS.filter((w) => !ids.has(w.id))];
 }
@@ -77,7 +77,7 @@ export function generateRoundQuestions(words, store, count = 10) {
 
     if (mode === 'word_to_zh') {
       // 看英文，选中文释义
-      const distractors = pickDistractors(item, pool, 2);
+      const distractors = pickDistractors(item, pool, 3);
       const opts = shuffle([
         { label: item.zh, isCorrect: true, style: 'zh' },
         ...distractors.map((d) => ({ label: d.zh, isCorrect: false, style: 'zh' })),
@@ -97,7 +97,7 @@ export function generateRoundQuestions(words, store, count = 10) {
 
     if (mode === 'sentence_fill') {
       // 例句挖空，选正确的英文单词
-      const distractors = pickDistractors(item, pool, 2);
+      const distractors = pickDistractors(item, pool, 3);
       const opts = shuffle([
         { label: item.word, isCorrect: true, style: 'word' },
         ...distractors.map((d) => ({ label: d.word, isCorrect: false, style: 'word' })),
@@ -116,7 +116,7 @@ export function generateRoundQuestions(words, store, count = 10) {
     }
 
     // 默认：listen_word（听发音选英文单词）
-    const distractors = pickDistractors(item, pool, 2);
+    const distractors = pickDistractors(item, pool, 3);
     const opts = shuffle([
       { label: item.word, isCorrect: true, style: 'word' },
       ...distractors.map((d) => ({ label: d.word, isCorrect: false, style: 'word' })),

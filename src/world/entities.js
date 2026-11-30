@@ -5,10 +5,8 @@ import {
 } from './toon.js';
 
 export const POWERUP_META = {
-  magnet: { id: 'magnet', name: '星星磁铁', icon: '🧲', color: 0xff5d8f, hex: '#ff5d8f', kind: 'auto', desc: '8秒自动吸全屏星星' },
   shield: { id: 'shield', name: '泡泡护盾', icon: '🛡️', color: 0x38b6ff, hex: '#38b6ff', kind: 'auto', desc: '抵挡一次答错保连击' },
   wand:   { id: 'wand',   name: '魔法排除棒', icon: '✨', color: 0xa855f7, hex: '#a855f7', kind: 'active', desc: '按E消除一个错误门' },
-  rocket: { id: 'rocket', name: '火箭冲刺', icon: '🚀', color: 0xff9f1c, hex: '#ff9f1c', kind: 'active', desc: '按E喷射并自动找对门' },
 };
 
 
@@ -105,13 +103,13 @@ function drawOptionCard(option, laneIdx, state = 'idle') {
     // Lane number badge
     ctx.fillStyle = state === 'eliminated' ? '#64748b' : laneHex;
     ctx.beginPath();
-    ctx.arc(58, 76, 26, 0, Math.PI * 2);
+    ctx.arc(50, 68, 22, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#ffffff';
-    ctx.font = '900 32px system-ui, -apple-system, sans-serif';
+    ctx.font = '900 28px system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(String(laneIdx + 1), 58, 78);
+    ctx.fillText(String(laneIdx + 1), 50, 70);
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -177,7 +175,7 @@ export class WordGate {
     const pillarMat = toonMat(isBoss ? 0xffd166 : 0xffffff, isBoss ? { emissive: 0xffaa00, emissiveIntensity: 0.25 } : {});
     const goldMat = toonMat(0xffd166, { emissive: 0xffb703, emissiveIntensity: 0.3 });
 
-    [-5.45, 5.45].forEach((px) => {
+    [-6.6, 6.6].forEach((px) => {
       const p = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.40, 5.5, 12), pillarMat);
       p.position.set(px, 2.75, 0);
       p.castShadow = true;
@@ -191,7 +189,7 @@ export class WordGate {
       : [0xff595e, 0xff9f1c, 0xffd166, 0x2ec46a, 0x38b6ff, 0x9b5de5];
     archCols.forEach((col, i) => {
       const arch = new THREE.Mesh(
-        new THREE.TorusGeometry(5.65 - i * 0.17, 0.095, 8, 28, Math.PI),
+        new THREE.TorusGeometry(6.8 - i * 0.18, 0.095, 8, 32, Math.PI),
         toonMat(col, { emissive: col, emissiveIntensity: isBoss ? 0.42 : 0.25 }),
       );
       arch.position.set(0, 4.3, 0);
@@ -210,7 +208,7 @@ export class WordGate {
       holder.position.set(LANE_X[i], 2.55, 0);
 
       const frame = new THREE.Mesh(
-        new THREE.BoxGeometry(2.96, 1.78, 0.22),
+        new THREE.BoxGeometry(2.5, 1.72, 0.22),
         toonMat(isBoss ? 0xffd166 : LANE_COLORS[i], { emissive: isBoss ? 0xffaa00 : LANE_COLORS[i], emissiveIntensity: 0.2 }),
       );
       frame.castShadow = true;
@@ -218,12 +216,12 @@ export class WordGate {
 
       const tex = drawOptionCard(opt, i, 'idle');
       const cardMat = new THREE.MeshBasicMaterial({ map: tex });
-      const card = new THREE.Mesh(new THREE.PlaneGeometry(2.82, 1.65), cardMat);
+      const card = new THREE.Mesh(new THREE.PlaneGeometry(2.38, 1.6), cardMat);
       card.position.z = 0.125;
       holder.add(card);
 
       const pad = new THREE.Mesh(
-        new THREE.BoxGeometry(2.5, 0.06, 0.8),
+        new THREE.BoxGeometry(2.1, 0.06, 0.8),
         new THREE.MeshBasicMaterial({ color: LANE_COLORS[i], transparent: true, opacity: 0.55 }),
       );
       pad.position.set(0, -2.51, 0);
@@ -434,7 +432,7 @@ export class TrackExtras {
   }
 
   spawnPowerup(type, laneIdx, z) {
-    const meta = POWERUP_META[type] || POWERUP_META.magnet;
+    const meta = POWERUP_META[type] || POWERUP_META.shield;
     const group = new THREE.Group();
 
     // Glowing halo ring
@@ -501,8 +499,7 @@ export class TrackExtras {
   }
 
   spawnLetterBalloon(letter, isTarget, laneIdx, z, waveIdx = 0) {
-    const lanePalette = ['#ff595e', '#ff9f1c', '#38b6ff'];
-    const bgHex = lanePalette[laneIdx % 3];
+    const bgHex = LANE_HEX[laneIdx] || LANE_HEX[0];
     const group = new THREE.Group();
 
     const balloon = new THREE.Mesh(
@@ -546,7 +543,6 @@ export class TrackExtras {
 
   update(dt, time, speed, curveX, curveY, riderX, riderY, opts) {
     const {
-      magnet = false,
       onStar = () => {},
       onRamp = () => {},
       onPowerup = () => {},
@@ -563,16 +559,11 @@ export class TrackExtras {
       const s = this.stars[i];
       s.z += dz;
 
-      if (magnet && s.z > -22 && s.z < 3) {
-        s.x += (riderX - s.x) * Math.min(1, dt * 11);
-        s.y += (riderY + 1.0 - s.y) * Math.min(1, dt * 11);
-      }
-
       const off = getCurveOffset(s.z, curveX, curveY);
       s.mesh.position.set(s.x + off.x, s.y + off.y + Math.sin(time * 5 + i) * 0.16, s.z);
       s.mesh.rotation.y = time * 3.2 + i * 0.5;
 
-      const pickupRange = magnet ? 2.4 : 1.45;
+      const pickupRange = 1.45;
       if (!s.collected && Math.abs(s.z) < 1.8 && Math.abs(s.x - riderX) < pickupRange && Math.abs(s.y - (riderY + 0.9)) < 2.2) {
         s.collected = true;
         this.scene.remove(s.mesh);

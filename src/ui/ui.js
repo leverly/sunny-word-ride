@@ -456,7 +456,7 @@ export class UIController {
     document.getElementById('prompt-main').innerHTML = `<div class="spell-slots">${slotsHtml}</div>`;
     document.getElementById('prompt-sub').textContent = `${dash.wordItem.zh} · 撞破黄色高亮字母气球！`;
 
-    ['左道', '中道', '右道'].forEach((t, i) => {
+    ['1道', '2道', '3道', '4道'].forEach((t, i) => {
       const lbl = document.getElementById(`lane-label-${i}`);
       if (lbl) lbl.textContent = t;
     });
@@ -479,9 +479,7 @@ export class UIController {
     const buffsEl = document.getElementById('buffs-row');
     if (buffsEl) {
       let html = '';
-      if (hud.magnetSec > 0) html += `<span class="buff-pill magnet">🧲 磁铁 ${hud.magnetSec}s</span>`;
       if (hud.hasShield) html += `<span class="buff-pill shield">🛡️ 护盾</span>`;
-      if (hud.rocketSec > 0) html += `<span class="buff-pill rocket">🚀 火箭 ${hud.rocketSec}s</span>`;
       if (buffsEl.dataset.prev !== html) {
         buffsEl.dataset.prev = html;
         buffsEl.innerHTML = html;
@@ -493,8 +491,7 @@ export class UIController {
     if (itemBtn) {
       if (hud.heldItem && POWERUP_META[hud.heldItem]) {
         const meta = POWERUP_META[hud.heldItem];
-        itemBtn.classList.remove('hidden', 'rocket');
-        if (hud.heldItem === 'rocket') itemBtn.classList.add('rocket');
+        itemBtn.classList.remove('hidden');
         document.getElementById('item-btn-icon').textContent = meta.icon;
         document.getElementById('item-btn-label').textContent = `${meta.id === 'wand' ? '消除' : '火箭'} E`;
       } else {

@@ -57,7 +57,7 @@ export class World3D {
       opacity: 0.28,
       depthWrite: false,
     });
-    const segGeo = new THREE.PlaneGeometry(2.3, 3.6);
+    const segGeo = new THREE.PlaneGeometry(2.0, 3.6);
     segGeo.rotateX(-Math.PI / 2);
     for (let i = 0; i < 14; i++) {
       const m = new THREE.Mesh(segGeo, this.laneGuideMat);
@@ -140,8 +140,6 @@ export class World3D {
       speed = 14,
       fever = false,
       shield = false,
-      magnet = false,
-      rocket = false,
       dashing = false,
       onStar = () => {},
       onRamp = () => {},
@@ -176,11 +174,9 @@ export class World3D {
     this.rider.update(dt, time, {
       speed: visualSpeed,
       lateralVel: isRide ? lateralVel : 0,
-      fever: fever || rocket || dashing,
+      fever: fever || dashing,
       showcase: !isRide,
       shield,
-      magnet,
-      rocket,
       dashing,
     });
 
@@ -208,11 +204,11 @@ export class World3D {
       this.extras.update(
         dt, time, speed, this.curveX, this.curveY,
         this.riderX, this.rider.jumpY,
-        { magnet, onStar, onRamp, onPowerup, onBoostPad, onConeJump, onConeBump, onBalloon, onBalloonWavePassed },
+        { onStar, onRamp, onPowerup, onBoostPad, onConeJump, onConeBump, onBalloon, onBalloonWavePassed },
       );
     }
 
-    this.vfx.update(dt, Math.max(visualSpeed, 6), this.riderX, this.rider.jumpY, fever || rocket || dashing);
+    this.vfx.update(dt, Math.max(visualSpeed, 6), this.riderX, this.rider.jumpY, fever || dashing);
 
     // Camera positioning per mode
     this.camShake = Math.max(0, this.camShake - dt * 2.2);
@@ -237,7 +233,6 @@ export class World3D {
       const targetFov = 54
         + (fever ? 7 : 0)
         + (dashing ? 11 : 0)
-        + (rocket ? 9 : 0)
         + Math.min(5, Math.max(0, (speed - 18) * 0.4))
         + this.rider.jumpY * 1.4;
       this.camera.fov = damp(this.camera.fov, targetFov, 7, dt);

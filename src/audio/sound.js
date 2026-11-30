@@ -129,11 +129,6 @@ export class SoundManager {
     [784, 988, 1175, 1568].forEach((f, i) => this._tone(f, 0.14, 'sine', 0.12, i * 0.045));
   }
 
-  playRocket() {
-    this._tone(180, 0.42, 'sawtooth', 0.11, 0, 680);
-    this._tone(360, 0.35, 'triangle', 0.12, 0.05, 1040);
-  }
-
   playBalloonPop(step = 0) {
     const base = 523 + step * 75;
     this._tone(base, 0.09, 'sine', 0.16, 0, base * 1.45);

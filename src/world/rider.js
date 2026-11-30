@@ -473,21 +473,7 @@ export class RiderRig {
     this.shieldBubble.visible = false;
     this.bikeBody.add(this.shieldBubble);
 
-    // 2. Magnet Energy Ring
-    this.magnetRing = new THREE.Mesh(
-      new THREE.TorusGeometry(1.25, 0.06, 10, 32),
-      new THREE.MeshBasicMaterial({
-        color: 0xff5d8f,
-        transparent: true,
-        opacity: 0.8,
-      }),
-    );
-    this.magnetRing.rotation.x = Math.PI / 2;
-    this.magnetRing.position.set(0, 0.65, 0);
-    this.magnetRing.visible = false;
-    this.bikeBody.add(this.magnetRing);
-
-    // 3. Turbo Rocket Thruster Flames (shooting from backpack!)
+    // 2. Dash Boost Flames (shooting from backpack!)
     this.rocketFlames = new THREE.Group();
     this.rocketFlames.position.set(0, 1.32, 0.56);
     [-0.12, 0.12].forEach((fx) => {
@@ -538,7 +524,7 @@ export class RiderRig {
     this.wobbleTimer = 0.75;
   }
 
-  update(dt, time, { speed = 16, lateralVel = 0, fever = false, showcase = false, shield = false, magnet = false, rocket = false, dashing = false }) {
+  update(dt, time, { speed = 16, lateralVel = 0, fever = false, showcase = false, shield = false, dashing = false }) {
     // Jump physics
     if (this.jumpY > 0 || this.jumpVy > 0) {
       this.jumpVy -= 30 * dt;
@@ -589,7 +575,7 @@ export class RiderRig {
 
     this.bikeBody.position.y = this.jumpY + (showcase ? Math.sin(time * 3) * 0.03 : 0);
     this.bikeBody.rotation.z = this.lean + wobbleZ;
-    const wheeliePitch = (dashing || rocket) && this.jumpY <= 0.05 ? 0.22 : 0;
+    const wheeliePitch = dashing && this.jumpY <= 0.05 ? 0.22 : 0;
     const basePitch = this.jumpY > 0.05 ? THREE.MathUtils.clamp(this.jumpVy * 0.032, -0.22, 0.32) : wheeliePitch;
     this.bikeBody.rotation.x = this.flipAngle > 0 ? -this.flipAngle : damp(this.bikeBody.rotation.x, basePitch, 12, dt);
     this.frontSteer.rotation.y = -this.lean * 0.7;
@@ -656,19 +642,11 @@ export class RiderRig {
         this.shieldBubble.rotation.y = time * 1.2;
       }
     }
-    if (this.magnetRing) {
-      this.magnetRing.visible = magnet;
-      if (magnet) {
-        this.magnetRing.rotation.z = time * 5;
-        this.magnetRing.scale.setScalar(1 + Math.sin(time * 10) * 0.08);
-      }
-    }
     if (this.rocketFlames) {
-      const showFlame = rocket || dashing;
-      this.rocketFlames.visible = showFlame;
-      if (showFlame) {
+      this.rocketFlames.visible = dashing;
+      if (dashing) {
         const flick = 0.85 + Math.sin(time * 42) * 0.28;
-        this.rocketFlames.scale.set(dashing && !rocket ? 0.78 : 1, dashing && !rocket ? 0.78 : 1, flick);
+        this.rocketFlames.scale.set(0.78, 0.78, flick);
       }
     }
   }

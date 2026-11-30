@@ -1,5 +1,5 @@
 import { generateRoundQuestions } from '../data/questions.js';
-import { LANE_X } from '../world/toon.js';
+import { LANE_X, LANE_COUNT } from '../world/toon.js';
 import { POWERUP_META } from '../world/entities.js';
 
 const SPEED_MAP = {
@@ -9,7 +9,7 @@ const SPEED_MAP = {
 };
 
 const GATE_SPAWN_Z = -74;
-const POWERUP_TYPES = ['magnet', 'shield', 'wand', 'rocket'];
+const POWERUP_TYPES = ['shield', 'wand'];
 const ALPHA = 'abcdefghijklmnopqrstuvwxyz';
 
 export class RideEngine {
@@ -25,20 +25,18 @@ export class RideEngine {
     this.qIndex = 0;
     this.activeGate = null;
 
-    this.lane = 1; // 0, 1, 2
+    this.lane = 1; // 0..LANE_COUNT-1
     this.baseSpeed = SPEED_MAP.normal;
     this.slowmoTimer = 0;
     this.feverTimer = 0;
     this.feverCharge = 0; // 0..3
 
     // Powerups & track boosts
-    this.magnetTimer = 0;
     this.hasShield = false;
-    this.rocketTimer = 0;
     this.boostPadTimer = 0;
     this.dashActive = false;
     this.wandArmed = false;
-    this.heldItem = null; // null | 'wand' | 'rocket'
+    this.heldItem = null; // null | 'wand'
 
     // Letter Balloon Dash mini-game state
     this.balloonDash = null; // { wordItem, letters, matchedCount, endTimer }
@@ -72,9 +70,7 @@ export class RideEngine {
     this.slowmoTimer = 0;
     this.feverTimer = 0;
     this.feverCharge = 0;
-    this.magnetTimer = 0;
     this.hasShield = false;
-    this.rocketTimer = 0;
     this.boostPadTimer = 0;
     this.dashActive = false;
     this.wandArmed = false;
@@ -124,7 +120,6 @@ export class RideEngine {
     if (this.state !== 'riding') return 0;
     let spd = this.baseSpeed;
     if (this.isFever) spd *= 1.18;
-    if (this.rocketTimer > 0) spd *= 1.35;
     if (this.boostPadTimer > 0) spd *= 1.25;
     if (this.dashActive) spd *= 2.35;
     if (this.balloonDash) spd *= 0.88; // steady pace for crisp balloon catching!
@@ -134,7 +129,7 @@ export class RideEngine {
 
   moveLane(dir) {
     if (this.state !== 'riding' && this.state !== 'countdown') return;
-    const next = Math.max(0, Math.min(2, this.lane + dir));
+    const next = Math.max(0, Math.min(LANE_COUNT - 1, this.lane + dir));
     if (next !== this.lane) {
       this.lane = next;
       this.sound.playLane();
@@ -144,7 +139,7 @@ export class RideEngine {
 
   setLane(idx, allowDashIfSame = false) {
     if (this.state !== 'riding' && this.state !== 'countdown') return;
-    const next = Math.max(0, Math.min(2, idx));
+    const next = Math.max(0, Math.min(LANE_COUNT - 1, idx));
     if (next !== this.lane) {
       this.lane = next;
       this.sound.playLane();
@@ -195,17 +190,6 @@ export class RideEngine {
       }
       return;
     }
-
-    if (this.heldItem === 'rocket') {
-      this.heldItem = null;
-      this.rocketTimer = 4.5;
-      this.sound.playRocket();
-      this.world3d.rider.triggerCheer();
-      this.world3d.shake(0.18);
-      this.world3d.vfx.burst(LANE_X[this.lane], 1.4, 0.4, 30, [0x38b6ff, 0xff9f1c, 0xfff3b0]);
-      this.cb.onFloatingText('🚀 火箭自动导航冲刺！', '#ff9f1c');
-      this.cb.onHudUpdate(this.getHudState());
-    }
   }
 
   replayAudio() {
@@ -236,8 +220,8 @@ export class RideEngine {
     // Spawn 1 wave of 3 balloons per letter (spaced 22m apart)
     letters.forEach((ch, idx) => {
       const z = -36 - idx * 22;
-      const targetLane = Math.floor(Math.random() * 3);
-      for (let lane = 0; lane < 3; lane++) {
+      const targetLane = Math.floor(Math.random() * LANE_COUNT);
+      for (let lane = 0; lane < LANE_COUNT; lane++) {
         if (lane === targetLane) {
           this.world3d.extras.spawnLetterBalloon(ch, true, lane, z, idx);
         } else {
@@ -347,8 +331,8 @@ export class RideEngine {
     }
 
     // Spawn rich track elements along the approach (tighter & livelier!)
-    const starLane = Math.floor(Math.random() * 3);
-    const otherLane = (starLane + 1 + Math.floor(Math.random() * 2)) % 3;
+    const starLane = Math.floor(Math.random() * LANE_COUNT);
+    const otherLane = (starLane + 1 + Math.floor(Math.random() * (LANE_COUNT - 1))) % LANE_COUNT;
 
     const roll = Math.random();
     if (roll < 0.36) {
@@ -377,14 +361,11 @@ export class RideEngine {
     this.sound.playPowerup();
     this.world3d.vfx.burst(px, 1.5, 0, 22, [meta.color, 0xffffff, 0xffd166]);
 
-    if (type === 'magnet') {
-      this.magnetTimer = 8.5;
-      this.cb.onFloatingText('🧲 星星磁铁 8秒！', meta.hex);
-    } else if (type === 'shield') {
+    if (type === 'shield') {
       this.hasShield = true;
       this.cb.onFloatingText('🛡️ 获得泡泡护盾！', meta.hex);
     } else {
-      // Active item: wand or rocket
+      // Active item: wand
       this.heldItem = type;
       this.cb.onFloatingText(`${meta.icon} 获得${meta.name}！(按E使用)`, meta.hex);
     }
@@ -417,7 +398,7 @@ export class RideEngine {
 
       const baseEarned = gate.isBoss ? 12 : 3;
       const dashBonus = wasDash ? 2 : 0;
-      const earned = ((this.isFever || this.rocketTimer > 0) ? baseEarned + 2 : baseEarned) + dashBonus;
+      const earned = (this.isFever ? baseEarned + 2 : baseEarned) + dashBonus;
       this.roundStars += earned;
 
       if (!this.isFever) {
@@ -523,12 +504,10 @@ export class RideEngine {
       fever: this.isFever,
       feverRatio: this.isFever ? this.feverTimer / 10.0 : this.feverCharge / 3.0,
       gateProgress,
-      magnetSec: Math.ceil(this.magnetTimer),
       hasShield: this.hasShield,
-      rocketSec: Math.ceil(this.rocketTimer),
       heldItem: this.heldItem,
       dashing: this.dashActive,
-      boosted: this.isFever || this.dashActive || this.rocketTimer > 0 || this.boostPadTimer > 0,
+      boosted: this.isFever || this.dashActive || this.boostPadTimer > 0,
     };
   }
 
@@ -559,21 +538,10 @@ export class RideEngine {
 
     if (this.state === 'riding') {
       if (this.slowmoTimer > 0) this.slowmoTimer = Math.max(0, this.slowmoTimer - dt);
-      if (this.magnetTimer > 0) this.magnetTimer = Math.max(0, this.magnetTimer - dt);
-      if (this.rocketTimer > 0) this.rocketTimer = Math.max(0, this.rocketTimer - dt);
       if (this.boostPadTimer > 0) this.boostPadTimer = Math.max(0, this.boostPadTimer - dt);
       if (this.feverTimer > 0) {
         this.feverTimer = Math.max(0, this.feverTimer - dt);
         if (this.feverTimer === 0) this.sound.setBgmFever(false);
-      }
-
-      // Rocket autopilot: smoothly guide rider to the correct gate lane!
-      if (this.rocketTimer > 0 && this.activeGate && !this.activeGate.resolved && this.activeGate.z > -28) {
-        const ans = this.activeGate.question.answerIndex;
-        if (this.lane !== ans) {
-          this.lane = ans;
-          this.cb.onLaneChange(this.lane);
-        }
       }
 
       const spd = this.currentSpeed;
@@ -583,11 +551,9 @@ export class RideEngine {
         speed: spd,
         fever: this.isFever,
         shield: this.hasShield,
-        magnet: this.magnetTimer > 0,
-        rocket: this.rocketTimer > 0,
         dashing: this.dashActive,
         onStar: (sx, sy) => {
-          const val = (this.isFever || this.rocketTimer > 0) ? 2 : 1;
+          const val = this.isFever ? 2 : 1;
           this.roundStars += val;
           this.sound.playStar();
           this.world3d.vfx.burst(sx, sy, 0, 8, [0xffd93d, 0xffffff, 0xff9f1c]);

@@ -67,7 +67,7 @@ function main() {
     } else if (k === ' ' || k === 'arrowup' || k === 'w') {
       engine.jump();
       e.preventDefault();
-    } else if (k === '1' || k === '2' || k === '3') {
+    } else if (k === '1' || k === '2' || k === '3' || k === '4') {
       engine.setLane(Number(k) - 1, true);
       e.preventDefault();
     } else if (k === 'enter' || k === 'arrowdown' || k === 's') {
@@ -113,8 +113,9 @@ function main() {
       engine.jump();
     } else if (Math.hypot(dx, dy) < 22) {
       // Direct tap/click on 3D lane! Tap same lane again -> Quick Dash!
+      // 屏幕横向均分 4 段，对应 4 条车道
       const ratio = e.clientX / window.innerWidth;
-      const laneIdx = ratio < 0.36 ? 0 : ratio > 0.64 ? 2 : 1;
+      const laneIdx = Math.max(0, Math.min(3, Math.floor(ratio * 4)));
       engine.setLane(laneIdx, true);
     }
   });

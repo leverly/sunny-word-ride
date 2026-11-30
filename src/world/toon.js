@@ -1,9 +1,12 @@
 import * as THREE from 'three';
 
-export const LANE_X = [-3.3, 0, 3.3];
-export const ROAD_WIDTH = 10.6;
-export const LANE_COLORS = [0xff595e, 0xffb703, 0x38b6ff];
-export const LANE_HEX = ['#ff595e', '#ffb703', '#38b6ff'];
+// 4 车道：每道 1 个选项，车道中心间距 2.9
+export const LANE_COUNT = 4;
+export const LANE_X = [-4.35, -1.45, 1.45, 4.35];
+export const LANE_SPACING = 2.9;
+export const ROAD_WIDTH = 12.4;
+export const LANE_COLORS = [0xff595e, 0xffb703, 0x2ec46a, 0x38b6ff];
+export const LANE_HEX = ['#ff595e', '#ffb703', '#2ec46a', '#38b6ff'];
 
 // 3-step cartoon gradient ramp for crisp Pixar/Nintendo-like cel shading
 let _rampTex = null;
