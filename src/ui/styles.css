@@ -1416,3 +1416,114 @@ html, body {
   0%, 100% { transform: scale(1); }
   50% { transform: scale(1.06); }
 }
+
+/* ── 正向反馈动效：数字变化脉冲 + 结算页逐项入场 ── */
+
+/* 数值增长：金色发光 + 上弹 */
+.pill-badge.bump-up {
+  animation: bumpUp 0.85s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+@keyframes bumpUp {
+  0%   { transform: scale(1); }
+  28%  { transform: scale(1.16); box-shadow: 0 0 0 0 rgba(255, 183, 3, 0.75), var(--shadow-md); }
+  55%  { transform: scale(1.06); box-shadow: 0 0 0 10px rgba(255, 183, 3, 0), var(--shadow-md); }
+  100% { transform: scale(1); }
+}
+
+/* 数值减少（错题变少）：绿色收缩 + 光环 */
+.pill-badge.bump-down {
+  animation: bumpDown 0.85s ease-out;
+}
+@keyframes bumpDown {
+  0%   { transform: scale(1); }
+  30%  { transform: scale(0.92); box-shadow: 0 0 0 0 rgba(46, 196, 106, 0.8), var(--shadow-md); }
+  60%  { transform: scale(1.04); box-shadow: 0 0 0 9px rgba(46, 196, 106, 0), var(--shadow-md); }
+  100% { transform: scale(1); }
+}
+
+/* 数字本身在滚动时轻微跳动，强化「在涨」的感觉 */
+.pill-badge.bump-up #home-stars,
+.pill-badge.bump-up #home-mastered,
+.pill-badge.bump-down #home-mistakes {
+  display: inline-block;
+  animation: numKick 0.85s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+@keyframes numKick {
+  0%, 100% { transform: translateY(0); }
+  35%      { transform: translateY(-5px); }
+  60%      { transform: translateY(1px); }
+}
+
+/* 结算卡整体入场 */
+.result-card.result-in {
+  animation: resultCardIn 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+@keyframes resultCardIn {
+  from { opacity: 0; transform: translateY(28px) scale(0.94); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* 结算页星星：逐颗弹出 + 已得星星带光晕呼吸 */
+.rstar {
+  display: inline-block;
+  animation: rstarPop 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) backwards;
+  animation-delay: calc(var(--i) * 0.16s + 0.1s);
+}
+.rstar.earned {
+  filter: drop-shadow(0 4px 10px rgba(255, 183, 3, 0.6));
+}
+.rstar.earned::after { content: none; }
+@keyframes rstarPop {
+  from { opacity: 0; transform: scale(0.2) rotate(-40deg); }
+  70%  { opacity: 1; transform: scale(1.25) rotate(6deg); }
+  to   { opacity: 1; transform: scale(1) rotate(0); }
+}
+
+/* 结算统计卡依次上浮 */
+.result-card.result-in .stat-box {
+  animation: statBoxIn 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) backwards;
+}
+.result-card.result-in .stat-box:nth-child(1) { animation-delay: 0.18s; }
+.result-card.result-in .stat-box:nth-child(2) { animation-delay: 0.28s; }
+.result-card.result-in .stat-box:nth-child(3) { animation-delay: 0.38s; }
+@keyframes statBoxIn {
+  from { opacity: 0; transform: translateY(16px) scale(0.9); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* 复习词条依次淡入 */
+.result-card.result-in .review-chip {
+  animation: chipIn 0.3s ease-out backwards;
+}
+.result-card.result-in .review-chip:nth-child(1) { animation-delay: 0.45s; }
+.result-card.result-in .review-chip:nth-child(2) { animation-delay: 0.5s; }
+.result-card.result-in .review-chip:nth-child(3) { animation-delay: 0.55s; }
+.result-card.result-in .review-chip:nth-child(4) { animation-delay: 0.6s; }
+.result-card.result-in .review-chip:nth-child(5) { animation-delay: 0.65s; }
+.result-card.result-in .review-chip:nth-child(n+6) { animation-delay: 0.7s; }
+@keyframes chipIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* HUD 内星星 / 连击增加时的即时脉冲 */
+.hud-chip.chip-pop {
+  animation: chipPop 0.58s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+@keyframes chipPop {
+  0%   { transform: scale(1); }
+  30%  { transform: scale(1.22); box-shadow: 0 0 0 0 rgba(255, 209, 102, 0.9), var(--shadow-md); }
+  62%  { transform: scale(1.04); box-shadow: 0 0 0 9px rgba(255, 209, 102, 0), var(--shadow-md); }
+  100% { transform: scale(1); }
+}
+
+/* 错题变少：绿色庆祝脉冲（语义上「变好」） */
+.pill-badge.bump-good {
+  animation: bumpGood 0.9s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+@keyframes bumpGood {
+  0%   { transform: scale(1); }
+  30%  { transform: scale(1.14); box-shadow: 0 0 0 0 rgba(46, 196, 106, 0.85), var(--shadow-md); }
+  62%  { transform: scale(1.04); box-shadow: 0 0 0 11px rgba(46, 196, 106, 0), var(--shadow-md); }
+  100% { transform: scale(1); }
+}

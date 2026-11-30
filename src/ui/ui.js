@@ -142,19 +142,81 @@ export class UIController {
   }
 
   refreshHome() {
-    document.getElementById('home-stars').textContent = String(this.store.stars);
-    document.getElementById('home-mastered').textContent = String(this.store.getMasteredCount());
     document.getElementById('home-total').textContent = String(ALL_WORDS.length);
+    // 三项正向指标：数字滚动 + 变化脉冲
+    this.animateStat('home-stars', this.store.stars, 'star-bank');
+    this.animateStat('home-mastered', this.store.getMasteredCount(), 'word-bank');
     this.refreshMistakePill();
     this.renderBankPills();
+  }
+
+  /**
+   * 数字从旧值滚动到新值，同时给所在徽章加一次脉冲高亮。
+   * 只在数值真的变化时播动画，首次渲染直接落值。
+   */
+  animateStat(elId, nextValue, pillClass, opts = {}) {
+    const el = document.getElementById(elId);
+    if (!el) return;
+    const next = Number(nextValue) || 0;
+    const prevRaw = el.dataset.val;
+    const prev = prevRaw === undefined ? null : Number(prevRaw);
+    el.dataset.val = String(next);
+
+    // 首次渲染 / 数值没变：直接显示，不动画
+    if (prev === null || prev === next) {
+      el.textContent = String(next);
+      return;
+    }
+
+    const diff = next - prev;
+    // 数字滚动
+    this._countTo(el, prev, next, opts.duration ?? 620);
+
+    // 徽章脉冲：
+    //   inverted=true 的指标（错题数）方向相反——减少才是好事
+    const inverted = Boolean(opts.inverted);
+    const isGood = inverted ? diff < 0 : diff > 0;
+    const isBad = inverted ? diff > 0 : diff < 0;
+    const pill = el.closest('.pill-badge') || (pillClass ? document.querySelector('.' + pillClass) : null);
+    if (!pill) return;
+
+    let cls = null;
+    if (isGood) {
+      // 好变化：金色上弹（错题变少时用绿色，语义更贴切）
+      cls = inverted ? 'bump-good' : 'bump-up';
+    } else if (isBad) {
+      cls = 'bump-down'; // 坏变化：轻微收缩，不做庆祝
+    }
+    if (!cls) return;
+
+    pill.classList.remove('bump-up', 'bump-down', 'bump-good');
+    void pill.offsetWidth; // 强制重排，让动画可重复触发
+    pill.classList.add(cls);
+    clearTimeout(pill._bumpTimer);
+    pill._bumpTimer = setTimeout(() => pill.classList.remove(cls), 900);
+  }
+
+  /** 内部：整数滚动动画 */
+  _countTo(el, from, to, duration) {
+    cancelAnimationFrame(el._raf);
+    const start = performance.now();
+    const delta = to - from;
+    const step = (now) => {
+      const t = Math.min(1, (now - start) / duration);
+      // easeOutCubic：先快后慢，末尾稳稳落定
+      const eased = 1 - Math.pow(1 - t, 3);
+      el.textContent = String(Math.round(from + delta * eased));
+      if (t < 1) el._raf = requestAnimationFrame(step);
+    };
+    el._raf = requestAnimationFrame(step);
   }
 
   // 错题本数量：只统计当前词库里的错题，答对 2 次自动移出
   refreshMistakePill() {
     const n = this.store.getMistakeCount(this.store.wordBankId);
-    const el = document.getElementById('home-mistakes');
     const pill = document.getElementById('home-mistake-pill');
-    if (el) el.textContent = String(n);
+    // 错题减少是好事：数字滚动 + 绿色「变少」脉冲
+    this.animateStat('home-mistakes', n, 'mistake-bank', { inverted: true });
     if (pill) pill.classList.toggle('has-mistakes', n > 0);
   }
 
@@ -184,7 +246,7 @@ export class UIController {
   }
 
   refreshHomeStatsOnly() {
-    document.getElementById('home-mastered').textContent = String(this.store.getMasteredCount());
+    this.animateStat('home-mastered', this.store.getMasteredCount(), 'word-bank');
   }
 
   renderWorldMap() {
@@ -298,8 +360,9 @@ export class UIController {
 
   updateHud(hud) {
     document.getElementById('hud-progress').textContent = `${hud.qNum} / ${hud.qTotal}`;
-    document.getElementById('hud-stars').textContent = String(hud.stars);
-    document.getElementById('hud-combo').textContent = String(hud.combo);
+    // 星星 / 连击：只在数值增加时闪一下，避免每帧重播动画
+    this._pulseOnIncrease('hud-stars', hud.stars, 'hud-chip star-chip');
+    this._pulseOnIncrease('hud-combo', hud.combo, 'hud-chip combo-chip');
     document.getElementById('gate-dist-fill').style.width = `${Math.round(hud.gateProgress * 100)}%`;
 
     const feverFill = document.getElementById('fever-fill');
@@ -334,6 +397,24 @@ export class UIController {
     }
 
     this.highlightLaneBtn(hud.lane);
+  }
+
+  /** HUD 数字：值增加时给所在 chip 加一次脉冲 */
+  _pulseOnIncrease(elId, value, chipSelector) {
+    const el = document.getElementById(elId);
+    if (!el) return;
+    const prev = el.dataset.val === undefined ? null : Number(el.dataset.val);
+    const next = Number(value) || 0;
+    el.dataset.val = String(next);
+    el.textContent = String(next);
+    if (prev === null || next <= prev) return;
+    const chip = el.closest('.hud-chip');
+    if (!chip) return;
+    chip.classList.remove('chip-pop');
+    void chip.offsetWidth;
+    chip.classList.add('chip-pop');
+    clearTimeout(chip._popTimer);
+    chip._popTimer = setTimeout(() => chip.classList.remove('chip-pop'), 620);
   }
 
   highlightLaneBtn(laneIdx) {
@@ -375,10 +456,6 @@ export class UIController {
     document.getElementById('result-subtitle').textContent =
       `${res.worldCfg.badge} ${res.worldCfg.name} · 通关成功`;
 
-    document.getElementById('res-correct').textContent = `${res.correctCount} / ${res.totalQuestions}`;
-    document.getElementById('res-stars').textContent = `+${res.totalStars}`;
-    document.getElementById('res-combo').textContent = String(res.maxCombo);
-
     const chips = document.getElementById('result-word-chips');
     chips.innerHTML = '';
     res.history.forEach((h) => {
@@ -390,5 +467,73 @@ export class UIController {
     });
 
     this.showScreen('result');
+    this.playResultAnimations(res);
+  }
+
+  /** 结算页：星星逐个弹出、数字滚动、统计卡依次入场 */
+  playResultAnimations(res) {
+    const card = document.querySelector('.result-card');
+    if (card) {
+      card.classList.remove('result-in');
+      void card.offsetWidth;
+      card.classList.add('result-in');
+    }
+
+    // 星星逐颗弹出
+    const row = document.getElementById('result-stars-row');
+    if (row) {
+      row.innerHTML = '';
+      for (let i = 0; i < 3; i++) {
+        const sp = document.createElement('span');
+        sp.className = 'rstar';
+        sp.style.setProperty('--i', String(i));
+        sp.textContent = i < res.ratingStars ? '⭐' : '☆';
+        if (i < res.ratingStars) sp.classList.add('earned');
+        row.appendChild(sp);
+      }
+    }
+
+    // 数字滚动：答对数（x / total 形式）、收获星星、最高连击
+    const correctEl = document.getElementById('res-correct');
+    if (correctEl) {
+      const total = res.totalQuestions;
+      const start = performance.now();
+      const dur = 900;
+      const step = (now) => {
+        const t = Math.min(1, (now - start) / dur);
+        const eased = 1 - Math.pow(1 - t, 3);
+        correctEl.textContent = `${Math.round(res.correctCount * eased)} / ${total}`;
+        if (t < 1) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    }
+
+    const starsEl = document.getElementById('res-stars');
+    if (starsEl) {
+      const target = res.totalStars;
+      const start = performance.now();
+      const dur = 1100;
+      const step = (now) => {
+        const t = Math.min(1, (now - start) / dur);
+        const eased = 1 - Math.pow(1 - t, 3);
+        starsEl.textContent = `+${Math.round(target * eased)}`;
+        if (t < 1) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    }
+
+    const comboEl = document.getElementById('res-combo');
+    if (comboEl) {
+      const target = res.maxCombo;
+      const start = performance.now();
+      const dur = 900;
+      const step = (now) => {
+        const t = Math.min(1, (now - start) / dur);
+        const eased = 1 - Math.pow(1 - t, 3);
+        comboEl.textContent = String(Math.round(target * eased));
+        if (t < 1) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    }
   }
 }
