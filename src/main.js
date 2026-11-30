@@ -13,7 +13,7 @@ function main() {
 
   const canvas = document.getElementById('game-canvas');
   const store = new GameStore();
-  const sound = new SoundManager(store.soundOn);
+  const sound = new SoundManager(store.soundOn, store.volumes);
   const world3d = new World3D(canvas, store.equipped);
 
   let ui = null;
@@ -29,19 +29,30 @@ function main() {
       onHudUpdate: (hud) => ui?.updateHud(hud),
       onFeedback: (fb) => ui?.showFeedback(fb),
       onFloatingText: (text, color) => ui?.showFloatingText(text, color),
-      onResult: (res) => ui?.showResult(res),
+      onResult: (res) => {
+        ui?.showResult(res);
+        // 护眼节律：局间才提示，绝不打断对局
+        if (breakDue) ui?.showBreakTip();
+      },
     },
   });
+
+  // 累计游玩时长只在「骑行中」计（暂停/结算页不计入）
+  let playAccum = 0;
+  let breakDue = false;
 
   ui = new UIController({
     store,
     sound,
     world3d,
-    onStartWorld: (worldCfg) => {
+    onStartWorld: (worldCfg, opts = {}) => {
       ui.showScreen('hud');
       ui.showRideTip();
+      ui.hideBreakTip();
+      breakDue = false;
+      playAccum = 0;
       document.getElementById('feedback-banner').classList.add('hidden');
-      engine.startWorld(worldCfg);
+      engine.startWorld(worldCfg, opts);
     },
     onLanePick: (laneIdx) => engine.setLane(laneIdx, true),
     onDash: () => engine.dashToGate(),
@@ -52,6 +63,7 @@ function main() {
     onRestart: () => {
       if (engine.worldCfg) {
         ui.showScreen('hud');
+        ui.hideBreakTip();
         engine.startWorld(engine.worldCfg);
       }
     },
@@ -142,6 +154,15 @@ function main() {
     const dt = Math.min((now - prev) / 1000, 0.05);
     prev = now;
     const time = now / 1000;
+
+    // 护眼节律：只在真正骑行时累计时长（暂停 / 卡顿不计入）
+    if (engine.state === 'riding') {
+      playAccum += dt;
+      if (playAccum >= 1) {
+        playAccum -= 1;
+        if (store.addPlayTime(1)) breakDue = true;
+      }
+    }
 
     engine.update(dt, time);
     world3d.render();

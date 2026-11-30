@@ -1,6 +1,10 @@
 import { WORLDS } from '../data/worlds.js';
 import { WORD_BANKS, ALL_WORDS } from '../data/wordbanks.js';
 
+// 车道形状语言（色觉障碍友好：不能只靠颜色区分）
+// 圆 = 友善，三角 = 方向，方 = 稳固，星 = 奖励
+const LANE_MARKS = ['●', '▲', '■', '★'];
+
 export class UIController {
   constructor({ store, sound, world3d, onStartWorld, onLanePick, onDash, onJump, onReplayAudio, onPause, onResume, onRestart, onQuitToMap }) {
     this.store = store;
@@ -19,8 +23,63 @@ export class UIController {
     this.lastPlayedWorld = WORLDS[0];
     this.feedbackTimer = null;
 
+    // ── DOM 缓存：updateHud 每帧调用，绝不能在帧循环里 querySelector ──
+    this.el = this._cacheElements();
+
     this._bindEvents();
+    this._applyAccessibility();
     this.refreshHome();
+  }
+
+  /** 一次性抓取所有高频访问节点，避免 HUD 每帧重排查询 */
+  _cacheElements() {
+    const byId = (id) => document.getElementById(id);
+    const laneBtns = Array.from(document.querySelectorAll('#lane-controls .lane-btn'));
+    return {
+      hudProgress: byId('hud-progress'),
+      hudStars: byId('hud-stars'),
+      hudCombo: byId('hud-combo'),
+      gateFill: byId('gate-dist-fill'),
+      feverFill: byId('fever-fill'),
+      feverBox: byId('fever-box'),
+      speedLines: byId('speed-lines'),
+      feedbackBanner: byId('feedback-banner'),
+      feedbackEmoji: byId('feedback-emoji'),
+      feedbackMark: byId('feedback-mark'),
+      feedbackTitle: byId('feedback-title'),
+      feedbackDetail: byId('feedback-detail'),
+      promptCard: byId('prompt-card'),
+      promptModeTag: byId('prompt-mode-tag'),
+      promptVisual: byId('prompt-visual'),
+      promptMain: byId('prompt-main'),
+      promptSub: byId('prompt-sub'),
+      laneLabels: [0, 1, 2, 3].map((i) => byId(`lane-label-${i}`)),
+      laneBtns,
+      countdownOverlay: byId('countdown-overlay'),
+      countdownText: byId('countdown-text'),
+      pauseOverlay: byId('pause-overlay'),
+      resultStarsRow: byId('result-stars-row'),
+      resultTitle: byId('result-title'),
+      resCorrect: byId('res-correct'),
+      resPoints: byId('res-points'),
+      rmBox: byId('result-mistakes'),
+      rmList: byId('rm-list'),
+      rmCount: byId('rm-count'),
+      btnDrill: byId('btn-drill-mistakes'),
+      breakTip: byId('result-break-tip'),
+    };
+  }
+
+  /** 无障碍与系统偏好：reduced-motion 同步到 <html> class */
+  _applyAccessibility() {
+    const sysReduce = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    const apply = () => {
+      const reduce = this.store.reducedMotion || Boolean(sysReduce?.matches);
+      document.documentElement.classList.toggle('reduce-motion', reduce);
+    };
+    apply();
+    sysReduce?.addEventListener?.('change', apply);
+    this._applyAccessibilityNow = apply;
   }
 
   showScreen(name) {
@@ -50,15 +109,21 @@ export class UIController {
       this.startSelectedRide();
     });
 
-    const soundBtn = document.getElementById('btn-sound-home');
-    soundBtn.addEventListener('click', () => {
-      const next = !this.store.soundOn;
-      this.store.setSoundOn(next);
-      this.sound.setEnabled(next);
-      soundBtn.textContent = next ? '🔊' : '🔇';
-      if (next) this.sound.playClick();
+    // 设置面板（三路音量 + 动效偏好）
+    document.getElementById('btn-settings').addEventListener('click', () => {
+      this.sound.playClick();
+      this.openSettings();
     });
-    soundBtn.textContent = this.store.soundOn ? '🔊' : '🔇';
+    document.getElementById('btn-settings-close').addEventListener('click', () => {
+      this.sound.playClick();
+      document.getElementById('settings-overlay').classList.add('hidden');
+    });
+    // 对局中也能调音——不打断骑行，设置面板叠在暂停层之上
+    document.getElementById('btn-pause-settings').addEventListener('click', () => {
+      this.sound.playClick();
+      this.openSettings();
+    });
+    this._bindVolumeSliders();
 
     // Back buttons
     document.getElementById('btn-map-back').addEventListener('click', () => {
@@ -81,7 +146,7 @@ export class UIController {
     document.getElementById('btn-dash').addEventListener('click', () => {
       this.handlers.onDash();
     });
-    document.querySelectorAll('#lane-controls .lane-btn').forEach((btn) => {
+    this.el.laneBtns.forEach((btn) => {
       btn.addEventListener('click', () => {
         this.handlers.onLanePick(Number(btn.dataset.lane));
       });
@@ -90,17 +155,17 @@ export class UIController {
     // Pause overlay
     document.getElementById('btn-resume').addEventListener('click', () => {
       this.sound.playClick();
-      document.getElementById('pause-overlay').classList.add('hidden');
+      this.el.pauseOverlay.classList.add('hidden');
       this.handlers.onResume();
     });
     document.getElementById('btn-restart').addEventListener('click', () => {
       this.sound.playClick();
-      document.getElementById('pause-overlay').classList.add('hidden');
+      this.el.pauseOverlay.classList.add('hidden');
       this.handlers.onRestart();
     });
     document.getElementById('btn-quit-map').addEventListener('click', () => {
       this.sound.playClick();
-      document.getElementById('pause-overlay').classList.add('hidden');
+      this.el.pauseOverlay.classList.add('hidden');
       this.handlers.onQuitToMap();
       this.showScreen('map');
     });
@@ -116,20 +181,60 @@ export class UIController {
       const next = WORLDS[(idx + 1) % WORLDS.length];
       this.handlers.onStartWorld(next);
     });
+
+    // 错题专练：只跑错题本里的词
+    this.el.btnDrill.addEventListener('click', () => {
+      this.sound.playClick();
+      this.handlers.onStartWorld(this.lastPlayedWorld, { drillMistakes: true });
+    });
+  }
+
+  _bindVolumeSliders() {
+    ['voice', 'sfx', 'bgm'].forEach((ch) => {
+      const input = document.getElementById(`vol-${ch}`);
+      const out = document.getElementById(`vol-${ch}-out`);
+      if (!input) return;
+      const initial = Math.round((this.store.volumes[ch] ?? 1) * 100);
+      input.value = String(initial);
+      if (out) out.textContent = String(initial);
+      input.addEventListener('input', () => {
+        const v = Number(input.value) / 100;
+        this.store.setVolume(ch, v);
+        this.sound.setVolume(ch, v);
+        if (out) out.textContent = input.value;
+        // 调音时给一次试听反馈（拖拽中不要连发）
+        if (ch === 'sfx') {
+          clearTimeout(this._sfxPreviewTimer);
+          this._sfxPreviewTimer = setTimeout(() => this.sound.playClick(), 120);
+        }
+        if (ch === 'bgm' && v > 0 && this.currentScreen === 'hud') {
+          this.sound.startBgm(false);
+        }
+      });
+    });
+
+    const motion = document.getElementById('toggle-motion');
+    if (motion) {
+      motion.checked = this.store.reducedMotion;
+      motion.addEventListener('change', () => {
+        this.store.setReducedMotion(motion.checked);
+        this._applyAccessibilityNow?.();
+      });
+    }
+  }
+
+  openSettings() {
+    document.getElementById('settings-overlay').classList.remove('hidden');
   }
 
   /** 打开暂停弹窗，并把本局实时数据填进去 */
   showPause() {
-    const ov = document.getElementById('pause-overlay');
+    const ov = this.el.pauseOverlay;
     if (!ov) return;
-    // HUD 上已有最新数值，直接复用
-    const prog = document.getElementById('hud-progress')?.textContent || '';
-    const stars = document.getElementById('hud-stars')?.textContent || '0';
-    const combo = document.getElementById('hud-combo')?.textContent || '0';
     const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
-    set('pause-progress', prog);
-    set('pause-stars', stars);
-    set('pause-combo', combo);
+    set('pause-progress', this.el.hudProgress?.textContent || '');
+    set('pause-stars', this.el.hudStars?.textContent || '0');
+    set('pause-combo', this.el.hudCombo?.textContent || '0');
     ov.classList.remove('hidden');
   }
 
@@ -222,6 +327,7 @@ export class UIController {
       const active = b.id === this.store.wordBankId;
       btn.className = `bank-pill ${active ? 'active' : ''}`;
       btn.style.setProperty('--bank-accent', b.accent);
+      btn.setAttribute('aria-pressed', String(active));
       btn.innerHTML = `<span class="bank-pill-badge">${b.badge}</span><span>${b.name}</span><small>${b.words.length}</small>`;
       btn.addEventListener('click', () => {
         if (b.id === this.store.wordBankId) return;
@@ -259,61 +365,70 @@ export class UIController {
       const card = document.createElement('div');
       card.className = `world-card ${selected ? 'selected' : ''}`;
       card.style.background = w.cardBg;
+      card.setAttribute('role', 'button');
+      card.setAttribute('tabindex', '0');
+      card.setAttribute('aria-pressed', String(selected));
       card.innerHTML = `
         <div class="world-card-top">
           <span class="world-emoji">${w.badge}</span>
-          <span class="world-stars">${starsStr}</span>
+          <span class="world-stars" aria-label="${best} of 3 stars">${starsStr}</span>
         </div>
         <div class="world-name">${w.name}</div>
         <div class="world-picked">${selected ? '✔ Selected' : 'Tap to pick'}</div>
       `;
-      card.addEventListener('click', () => {
+      const pick = () => {
         if (this.store.worldId === w.id) return;
         this.sound.unlock();
         this.sound.playClick();
         this.store.setWorldId(w.id);
         this.renderWorldPicker();
+      };
+      card.addEventListener('click', pick);
+      card.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); }
       });
       grid.appendChild(card);
     });
   }
 
-  startSelectedRide() {
+  startSelectedRide(opts) {
     const w = WORLDS.find((x) => x.id === this.store.worldId) || WORLDS[0];
     this.sound.unlock();
     this.sound.playClick();
     this.lastPlayedWorld = w;
-    this.handlers.onStartWorld(w);
+    this.handlers.onStartWorld(w, opts);
   }
 
   showCountdown(text) {
-    const ov = document.getElementById('countdown-overlay');
-    const el = document.getElementById('countdown-text');
+    const ov = this.el.countdownOverlay;
     if (!text) {
       ov.classList.add('hidden');
       return;
     }
     ov.classList.remove('hidden');
-    el.textContent = text;
+    this.el.countdownText.textContent = text;
   }
 
   setQuestion(q, num, total, isBoss = false) {
-    const card = document.getElementById('prompt-card');
+    const card = this.el.promptCard;
     card.classList.remove('boss');
     if (isBoss) card.classList.add('boss');
 
-    document.getElementById('hud-progress').textContent = `${num} / ${total}`;
-    document.getElementById('prompt-mode-tag').textContent = isBoss ? '🏆 FINAL GATE' : q.modeTag;
-    document.getElementById('prompt-visual').textContent = q.promptVisual;
-    document.getElementById('prompt-main').textContent = q.promptMain;
-    document.getElementById('prompt-sub').textContent = isBoss ? 'Correct opens the chest +12⭐' : q.promptSub;
+    this.el.hudProgress.textContent = `${num} / ${total}`;
+    this.el.promptModeTag.textContent = isBoss ? '🏆 FINAL GATE' : q.modeTag;
+    this.el.promptVisual.textContent = q.promptVisual;
+    this.el.promptMain.textContent = q.promptMain;
+    this.el.promptSub.textContent = isBoss ? 'Correct opens the chest +12⭐' : q.promptSub;
 
     q.options.forEach((opt, i) => {
-      const lbl = document.getElementById(`lane-label-${i}`);
-      if (lbl) {
-        lbl.textContent = opt.label;
-      }
+      const lbl = this.el.laneLabels[i];
+      if (lbl) lbl.textContent = opt.label;
     });
+
+    // 题卡入场：旧内容退场不遮挡新题预读
+    card.classList.remove('prompt-in');
+    void card.offsetWidth;
+    card.classList.add('prompt-in');
   }
 
   showRideTip() {
@@ -325,20 +440,37 @@ export class UIController {
   }
 
   updateHud(hud) {
-    document.getElementById('hud-progress').textContent = `${hud.qNum} / ${hud.qTotal}`;
+    // 进度只在题号变化时写 DOM（每帧写会打断滚动动画、也浪费排版）
+    const progText = `${hud.qNum} / ${hud.qTotal}`;
+    if (this._lastProg !== progText) {
+      this._lastProg = progText;
+      this.el.hudProgress.textContent = progText;
+    }
+
     // 星星 / 连击：只在数值增加时闪一下，避免每帧重播动画
-    // 星星：收一颗滚一下 + 气泡上冒一个 +1
-    this._pulseOnIncrease('hud-stars', hud.stars, { duration: 420, showDelta: true });
-    // 连击：同样滚动，节奏更利落
-    this._pulseOnIncrease('hud-combo', hud.combo, { duration: 200 });
-    document.getElementById('gate-dist-fill').style.width = `${Math.round(hud.gateProgress * 100)}%`;
+    this._pulseOnIncrease(this.el.hudStars, hud.stars, { duration: 420, showDelta: true });
+    this._pulseOnIncrease(this.el.hudCombo, hud.combo, { duration: 200 });
 
-    const feverFill = document.getElementById('fever-fill');
-    feverFill.style.width = `${Math.round(hud.feverRatio * 100)}%`;
-    document.getElementById('fever-box').classList.toggle('active', hud.fever);
+    const gp = Math.round(hud.gateProgress * 100);
+    if (this._lastGate !== gp) {
+      this._lastGate = gp;
+      this.el.gateFill.style.width = `${gp}%`;
+    }
 
-    const speedLines = document.getElementById('speed-lines');
-    if (speedLines) speedLines.classList.toggle('active', Boolean(hud.boosted));
+    const fr = Math.round(hud.feverRatio * 100);
+    if (this._lastFever !== fr) {
+      this._lastFever = fr;
+      this.el.feverFill.style.width = `${fr}%`;
+    }
+    if (this._lastFeverActive !== hud.fever) {
+      this._lastFeverActive = hud.fever;
+      this.el.feverBox.classList.toggle('active', hud.fever);
+    }
+
+    if (this._lastBoosted !== hud.boosted) {
+      this._lastBoosted = hud.boosted;
+      this.el.speedLines.classList.toggle('active', Boolean(hud.boosted));
+    }
 
     this.highlightLaneBtn(hud.lane);
   }
@@ -349,8 +481,7 @@ export class UIController {
    * 注意：updateHud 每帧都会调用，所以「值没变」时必须完全不动 textContent，
    * 否则每帧重写会把滚动动画打断（看起来就是直接跳）。
    */
-  _pulseOnIncrease(elId, value, opts = {}) {
-    const el = document.getElementById(elId);
+  _pulseOnIncrease(el, value, opts = {}) {
     if (!el) return;
     const next = Number(value) || 0;
     const prevRaw = el.dataset.val;
@@ -428,23 +559,31 @@ export class UIController {
   }
 
   highlightLaneBtn(laneIdx) {
-    document.querySelectorAll('#lane-controls .lane-btn').forEach((btn) => {
-      btn.classList.toggle('active', Number(btn.dataset.lane) === laneIdx);
+    if (this._lastLane === laneIdx) return;
+    this._lastLane = laneIdx;
+    this.el.laneBtns.forEach((btn) => {
+      const on = Number(btn.dataset.lane) === laneIdx;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-pressed', String(on));
     });
   }
 
   showFeedback({ correct, emoji, title, detail }) {
-    const banner = document.getElementById('feedback-banner');
-    banner.classList.remove('hidden', 'wrong');
-    if (!correct) banner.classList.add('wrong');
-    document.getElementById('feedback-emoji').textContent = emoji;
-    document.getElementById('feedback-title').textContent = title;
-    document.getElementById('feedback-detail').textContent = detail;
+    const banner = this.el.feedbackBanner;
+    banner.classList.remove('hidden', 'wrong', 'right');
+    banner.classList.add(correct ? 'right' : 'wrong');
+    // 色觉障碍友好：保留有魅力的庆祝表情（Appeal），同时叠加 ✓/✗ 符号，
+    // 使「对/错」在灰度或色盲下依然可辨——不依赖颜色单一通道。
+    this.el.feedbackEmoji.textContent = emoji || (correct ? '🎉' : '💡');
+    this.el.feedbackMark.textContent = correct ? '✓' : '✗';
+    this.el.feedbackMark.className = `feedback-mark ${correct ? 'ok' : 'no'}`;
+    this.el.feedbackTitle.textContent = title;
+    this.el.feedbackDetail.textContent = detail;
 
     clearTimeout(this.feedbackTimer);
     this.feedbackTimer = setTimeout(() => {
       banner.classList.add('hidden');
-    }, correct ? 1150 : 1850);
+    }, correct ? 1400 : 2100);
   }
 
   showFloatingText(text, color = '#ffd166') {
@@ -460,11 +599,74 @@ export class UIController {
   showResult(res) {
     this.lastPlayedWorld = res.worldCfg;
 
-    document.getElementById('result-title').textContent =
+    this.el.resultTitle.textContent =
       res.ratingStars === 3 ? 'Perfect Ride!' : res.ratingStars === 2 ? 'Great Job!' : 'Ride Complete!';
+
+    this.renderMistakes(res.history || []);
 
     this.showScreen('result');
     this.playResultAnimations(res);
+  }
+
+  /**
+   * 结算错题闭环：列出本局答错的词，可即时听读。
+   *
+   * 必须按词 id 去重：同一个词可能因「当场救赎」在本局出现两次
+   * （原题 + 3 题后重现），直接罗列会让孩子看到两行一样的词，
+   * 误以为程序出错。
+   */
+  renderMistakes(history) {
+    const seen = new Map();
+    for (const h of history) {
+      if (h.correct) continue;
+      const id = h.wordItem.id;
+      // 保留最近一次（更能反映当前掌握状态）
+      seen.set(id, h);
+    }
+    const wrong = [...seen.values()];
+
+    const box = this.el.rmBox;
+    const btn = this.el.btnDrill;
+
+    box.classList.toggle('hidden', wrong.length === 0);
+    btn.classList.toggle('hidden', wrong.length === 0);
+    if (!wrong.length) return;
+
+    this.el.rmCount.textContent = String(wrong.length);
+    this.el.rmList.innerHTML = '';
+    // 最多展示 6 条，超出折叠为「还有 N 个」，避免结算卡过长
+    wrong.slice(0, 6).forEach((h) => {
+      const li = document.createElement('li');
+      li.className = 'rm-item';
+      const w = h.wordItem;
+      const picked = h.picked && h.picked !== w.word && h.picked !== w.zh ? h.picked : '';
+      li.innerHTML = `
+        <button class="rm-say" aria-label="Play ${w.word}">🔊</button>
+        <span class="rm-word">${w.word}</span>
+        <span class="rm-ph">${w.ph ? `/${w.ph}/` : ''}</span>
+        <span class="rm-zh">${w.zh}${picked ? ` <em class="rm-picked">≠ ${picked}</em>` : ''}</span>
+      `;
+      li.querySelector('.rm-say').addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.sound.speak(w.word, w.audio);
+      });
+      this.el.rmList.appendChild(li);
+    });
+    if (wrong.length > 6) {
+      const li = document.createElement('li');
+      li.className = 'rm-more';
+      li.textContent = `+${wrong.length - 6} more`;
+      this.el.rmList.appendChild(li);
+    }
+  }
+
+  /** 护眼节律提示：局间结算页温和提醒，不粗暴中断对局 */
+  showBreakTip() {
+    this.el.breakTip.classList.remove('hidden');
+  }
+
+  hideBreakTip() {
+    this.el.breakTip.classList.add('hidden');
   }
 
   /** 结算页：星星逐颗弹出 + 一行摘要数字滚动 */
@@ -477,7 +679,7 @@ export class UIController {
     }
 
     // 星星逐颗弹出
-    const row = document.getElementById('result-stars-row');
+    const row = this.el.resultStarsRow;
     if (row) {
       row.innerHTML = '';
       for (let i = 0; i < 3; i++) {
@@ -490,23 +692,22 @@ export class UIController {
     }
 
     // 摘要行：正确数 / 总题数
-    const correctEl = document.getElementById('res-correct');
+    const correctEl = this.el.resCorrect;
     if (correctEl) {
       const total = res.totalQuestions;
-      const from = 0;
       const to = res.correctCount;
       const t0 = performance.now();
       const step = (now) => {
         const t = Math.min(1, (now - t0) / 800);
         const eased = 1 - Math.pow(1 - t, 3);
-        correctEl.textContent = `${Math.round(from + (to - from) * eased)} / ${total}`;
+        correctEl.textContent = `${Math.round(to * eased)} / ${total}`;
         if (t < 1) requestAnimationFrame(step);
       };
       requestAnimationFrame(step);
     }
 
     // 摘要行：收获星星
-    const pointsEl = document.getElementById('res-points');
+    const pointsEl = this.el.resPoints;
     if (pointsEl) {
       const target = res.totalStars;
       const t0 = performance.now();

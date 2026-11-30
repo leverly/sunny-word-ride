@@ -7,6 +7,13 @@ function defaultState() {
   return {
     stars: 30, // 新手赠送 30 颗星，方便孩子很快体验车库换装！
     soundOn: true,
+    // 三路独立音量（0..1）：语音朗读 / 交互音效 / 背景音乐
+    volumes: { voice: 1, sfx: 1, bgm: 1 },
+    // 无障碍：跟随系统 prefers-reduced-motion
+    reducedMotion: false,
+    // 护眼节律：累计游玩秒数（每次会话累加，跨局保留）
+    playSeconds: 0,
+    lastBreakPromptAt: 0,
     speed: 'normal', // easy | normal | fast
     equipped: {
       rider: 'bunny',
@@ -60,6 +67,7 @@ export class GameStore {
           pets: parsed.unlocked?.pets || base.unlocked.pets,
         },
         worldBestStars: { ...base.worldBestStars, ...(parsed.worldBestStars || {}) },
+        volumes: { ...base.volumes, ...(parsed.volumes || {}) },
         wordSched: { ...(parsed.wordSched || {}) },
         mistakes: { ...(parsed.mistakes || {}) },
         // 旧版本可能残留已废弃的词库/场景 id，失效则回退默认
@@ -81,6 +89,8 @@ export class GameStore {
 
   get stars() { return this.data.stars; }
   get soundOn() { return this.data.soundOn; }
+  get volumes() { return this.data.volumes; }
+  get reducedMotion() { return Boolean(this.data.reducedMotion); }
   get speed() { return this.data.speed; }
   get equipped() { return this.data.equipped; }
   get wordBankId() { return this.data.wordBankId; }
@@ -103,6 +113,33 @@ export class GameStore {
   setSoundOn(on) {
     this.data.soundOn = !!on;
     this.save();
+  }
+
+  setVolume(channel, value) {
+    if (!(channel in this.data.volumes)) return;
+    this.data.volumes[channel] = Math.max(0, Math.min(1, Number(value) || 0));
+    this.save();
+  }
+
+  setReducedMotion(on) {
+    this.data.reducedMotion = !!on;
+    this.save();
+  }
+
+  /**
+   * 累加游玩时长，返回「是否该提示护眼休息」。
+   * 每满 15 分钟提醒一次，且不会连续重复提醒（避免说教感）。
+   */
+  addPlayTime(seconds) {
+    this.data.playSeconds = (this.data.playSeconds || 0) + seconds;
+    const interval = 15 * 60;
+    const due = Math.floor(this.data.playSeconds / interval);
+    if (due > 0 && due > (this.data.lastBreakPromptAt || 0)) {
+      this.data.lastBreakPromptAt = due;
+      this.save();
+      return true;
+    }
+    return false;
   }
 
   setSpeed(speed) {
@@ -176,6 +213,14 @@ export class GameStore {
     const ids = new Set(Object.keys(this.data.mistakes));
     if (!bankId) return ids.size;
     return getBankById(bankId).words.filter((w) => ids.has(w.id)).length;
+  }
+
+  /** 错题本里的词 id 集合（可限定词库） */
+  getMistakeIds(bankId) {
+    const all = new Set(Object.keys(this.data.mistakes));
+    if (!bankId) return all;
+    const inBank = new Set(getBankById(bankId).words.map((w) => w.id));
+    return new Set([...all].filter((id) => inBank.has(id)));
   }
 
   /** 已掌握 = 盒子 >= 3（连续答对 3 次以上），且不在错题本里 */

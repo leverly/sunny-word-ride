@@ -1,4 +1,4 @@
-import { generateRoundQuestions } from '../data/questions.js';
+import { generateRoundQuestions, generateRoundQuestionsFromWords, buildQuestion, pickStudyWords } from '../data/questions.js';
 import { LANE_X, LANE_COUNT } from '../world/toon.js';
 
 const SPEED_MAP = {
@@ -8,6 +8,10 @@ const SPEED_MAP = {
 };
 
 const GATE_SPAWN_Z = -74;
+
+// 认知窗口基准：题面阅读/听辨的基础思考时间（秒）
+// 实际窗口 = 基准 × 题目认知负荷(load) × DDA 系数
+const THINK_BASE = 3.15;
 
 export class RideEngine {
   constructor({ world3d, store, sound, callbacks }) {
@@ -32,7 +36,6 @@ export class RideEngine {
     this.boostPadTimer = 0;
     this.dashActive = false;
 
-
     this.combo = 0;
     this.maxCombo = 0;
     this.correctCount = 0;
@@ -42,9 +45,20 @@ export class RideEngine {
     this.countdownTimer = 0;
     this.lastCountdownNum = 4;
     this.nextGateDelay = 0;
+
+    // ── DDA 动态难度（ZPD 75%–85%）──
+    this.recent = [];      // 最近的作答结果
+    this.dda = 0;          // -1 .. +1，0 = 标称难度
+
+    // ── 认知时间窗口 ──
+    this.holdSlow = 0;     // 剩余「减速让路」秒数
+    this.holdTotal = 0;
+
+    // ── 当场救赎：答错的词 3 题后重现 ──
+    this.redemptions = []; // [{ wordItem, at }]
   }
 
-  startWorld(worldCfg) {
+  startWorld(worldCfg, opts = {}) {
     this.worldCfg = worldCfg;
     this.world3d.setWorldTheme(worldCfg);
     this.world3d.setMode('ride');
@@ -52,7 +66,28 @@ export class RideEngine {
 
     // 题目来自当前选中的词库，与场景主题解耦
     this.bank = this.store.currentBank;
-    this.questions = generateRoundQuestions(this.bank.words, this.store, 10);
+    const count = opts.count || 10;
+    if (opts.drillMistakes) {
+      // 错题专练：只练错题本里的词。
+      // 错题不足时用当前词库补齐，保证「专练」永远可进入（按钮不会点了没反应）。
+      const wrongIds = this.store.getMistakeIds(this.bank.id);
+      const drillWords = this.bank.words.filter((w) => wrongIds.has(w.id));
+      const target = Math.max(4, Math.min(count, Math.max(drillWords.length, 4)));
+      let chosen;
+      if (drillWords.length >= 4) {
+        chosen = drillWords.slice(0, target);
+      } else {
+        // 少于此数：先放错题，再按记忆曲线补足
+        const filler = pickStudyWords(this.bank.words, this.store, target)
+          .filter((w) => !wrongIds.has(w.id));
+        chosen = [...drillWords, ...filler].slice(0, target);
+      }
+      this.questions = generateRoundQuestionsFromWords(chosen, this.bank.words, this.store, chosen.length);
+      this.isDrill = true;
+    } else {
+      this.questions = generateRoundQuestions(this.bank.words, this.store, count);
+      this.isDrill = false;
+    }
     this.qIndex = 0;
     this.activeGate = null;
 
@@ -70,6 +105,12 @@ export class RideEngine {
     this.roundStars = 0;
     this.history = [];
     this.nextGateDelay = 0;
+
+    this.recent = [];
+    this.dda = opts.dda ?? 0;
+    this.holdSlow = 0;
+    this.holdTotal = 0;
+    this.redemptions = [];
 
     this.state = 'countdown';
     this.countdownTimer = 1.85;
@@ -103,13 +144,31 @@ export class RideEngine {
     return this.feverTimer > 0;
   }
 
+  /**
+   * DDA 系数：连续全对时提速加速，连续出错时放缓给脚手架。
+   * 目标把正确率稳定在 75%–85%。
+   */
+  get ddaSpeedMul() {
+    return 1 + this.dda * 0.07;
+  }
+
+  get ddaThinkMul() {
+    // 出错多 → 窗口更长（脚手架）；全对 → 略收紧保持挑战
+    return 1 - this.dda * 0.18;
+  }
+
   get currentSpeed() {
     if (this.state !== 'riding') return 0;
-    let spd = this.baseSpeed;
+    let spd = this.baseSpeed * this.ddaSpeedMul;
     if (this.isFever) spd *= 1.18;
     if (this.boostPadTimer > 0) spd *= 1.25;
     if (this.dashActive) spd *= 2.35;
     if (this.slowmoTimer > 0) spd *= 0.38;
+    // 认知窗口：入场时先慢速滑行，让孩子把题读完再进入判定
+    if (this.holdSlow > 0 && this.holdTotal > 0) {
+      const t = this.holdSlow / this.holdTotal;      // 1 → 0
+      spd *= 0.34 + (1 - t) * 0.66;                  // 0.34x 平滑回到 1x
+    }
     return spd;
   }
 
@@ -159,6 +218,14 @@ export class RideEngine {
     }
   }
 
+  /** 本局应给这个题目多长的思考窗口 */
+  _thinkWindow(q) {
+    const load = q?.load ?? 1.0;
+    // 连续出错的孩子额外延长窗口，避免越错越急
+    const scaffold = this.dda < -0.2 ? 1 + Math.abs(this.dda) * 0.3 : 1;
+    return THINK_BASE * load * this.ddaThinkMul * scaffold;
+  }
+
   _spawnNextGate() {
     if (this.qIndex >= this.questions.length) {
       this._finishRound();
@@ -190,8 +257,48 @@ export class RideEngine {
       this.world3d.extras.spawnCone(otherLane, -28);
     }
 
+    // 认知时间匹配：如果自然行驶时间不够读完题，先减速滑行补足
+    const natural = Math.abs(GATE_SPAWN_Z) / Math.max(1, this.baseSpeed * this.ddaSpeedMul);
+    const needed = this._thinkWindow(q);
+    const deficit = needed - natural;
+    if (deficit > 0.15) {
+      this.holdTotal = deficit;
+      this.holdSlow = deficit;
+    } else {
+      this.holdTotal = 0;
+      this.holdSlow = 0;
+    }
+
     this.sound.speak(q.speakText, q.wordItem?.audio);
     this.cb.onQuestionChange(q, this.qIndex + 1, this.questions.length, isBoss);
+  }
+
+  /** 把答错的词排进「当场救赎」队列：3 题后以另一题型重现 */
+  _scheduleRedemption(wordItem) {
+    if (this.redemptions.some((r) => r.wordItem.id === wordItem.id)) return;
+
+    // 找一个「还没被任何救赎占用、且不是 Boss 门」的后续槽位
+    const lastUsable = this.questions.length - 2;
+    if (this.qIndex + 2 > lastUsable) return; // 后面没空间了
+
+    let slot = -1;
+    for (let d = 2; d <= 4; d++) {
+      const i = this.qIndex + d;
+      if (i > lastUsable) break;
+      const taken = this.redemptions.some((r) => r.at === i);
+      const victim = this.questions[i];
+      if (taken || !victim) continue;
+      if (victim.wordItem.id === wordItem.id) continue; // 后面本来就要考这个词
+      slot = i;
+      break;
+    }
+    if (slot === -1) return;
+
+    // 救赎题沿用受害题的题型方向，但避开拼写题（刚答错的词不该立刻考精确产出）
+    const victim = this.questions[slot];
+    const mode = victim.mode === 'word_to_zh' ? 'word_to_zh' : 'listen_word';
+    this.questions[slot] = buildQuestion(wordItem, this.bank.words, mode, this.store);
+    this.redemptions.push({ wordItem, at: slot });
   }
 
   _resolveGate(gate) {
@@ -202,7 +309,18 @@ export class RideEngine {
 
     gate.reveal(this.lane);
     this.store.recordWordResult(q.wordItem.id, correct);
-    this.history.push({ wordItem: q.wordItem, correct });
+    this.history.push({ wordItem: q.wordItem, correct, picked: q.options[this.lane]?.label });
+
+    // ── DDA：滚动正确率 → 难度档位 ──
+    this.recent.push(correct ? 1 : 0);
+    if (this.recent.length > 8) this.recent.shift();
+    if (this.recent.length >= 4) {
+      const acc = this.recent.reduce((a, b) => a + b, 0) / this.recent.length;
+      // 目标区间 75%–85%：高于则加压，低于则托底
+      if (acc >= 0.9) this.dda = Math.min(1, this.dda + 0.25);
+      else if (acc <= 0.65) this.dda = Math.max(-1, this.dda - 0.3);
+      else this.dda *= 0.85; // 落在黄金区，缓慢回中
+    }
 
     if (correct) {
       this.correctCount++;
@@ -230,9 +348,10 @@ export class RideEngine {
       this.world3d.vfx.burst(LANE_X[this.lane], 2.2, -0.5, gate.isBoss ? 68 : wasDash ? 46 : 36);
       this.sound.playCorrect(this.combo);
 
+      // 成长型思维文案：夸节奏与进步，不夸「聪明」
       const praise = gate.isBoss
         ? '🏆 Chest opened!'
-        : wasDash ? '⚡ Quick answer!' : this.combo >= 5 ? 'MEGA COMBO!' : this.combo >= 3 ? 'On fire!' : 'Correct!';
+        : wasDash ? '⚡ Quick answer!' : this.combo >= 5 ? 'MEGA COMBO!' : this.combo >= 3 ? 'Nice rhythm!' : 'Correct!';
       this.cb.onFeedback({
         correct: true,
         emoji: gate.isBoss ? '👑' : this.combo >= 3 ? '🌟' : '🎉',
@@ -244,6 +363,7 @@ export class RideEngine {
     } else {
       this.combo = 0;
       this.feverCharge = 0;
+      // 1.0–1.5s 认知加工窗口：减速 + 高亮正解 + 对比误选
       this.slowmoTimer = 1.45;
       this.world3d.rider.triggerWobble();
       this.world3d.shake(0.18);
@@ -252,12 +372,18 @@ export class RideEngine {
         if (this.state === 'riding') this.sound.speak(q.wordItem.word, q.wordItem.audio);
       }, 280);
 
+      const pickedLabel = q.options[this.lane]?.label || '';
+      const rightLabel = q.options[q.answerIndex]?.label || '';
       this.cb.onFeedback({
         correct: false,
         emoji: '💡',
-        title: 'It’s ok — remember it',
-        detail: `${q.wordItem.word}${q.wordItem.ph ? ` /${q.wordItem.ph}/` : ''} = ${q.wordItem.zh}`,
+        title: 'Almost — here it is',
+        detail: `${q.wordItem.word}${q.wordItem.ph ? ` /${q.wordItem.ph}/` : ''} = ${q.wordItem.zh}${pickedLabel && pickedLabel !== rightLabel ? ` (you picked ${pickedLabel})` : ''}`,
       });
+
+      // 当场救赎：3 题后重现同一个词
+      this._scheduleRedemption(q.wordItem);
+
       this.nextGateDelay = 1.85;
     }
 
@@ -290,6 +416,7 @@ export class RideEngine {
       totalStars,
       maxCombo: this.maxCombo,
       history: this.history,
+      dda: this.dda,
     });
   }
 
@@ -339,6 +466,7 @@ export class RideEngine {
     if (this.state === 'riding') {
       if (this.slowmoTimer > 0) this.slowmoTimer = Math.max(0, this.slowmoTimer - dt);
       if (this.boostPadTimer > 0) this.boostPadTimer = Math.max(0, this.boostPadTimer - dt);
+      if (this.holdSlow > 0) this.holdSlow = Math.max(0, this.holdSlow - dt);
       if (this.feverTimer > 0) {
         this.feverTimer = Math.max(0, this.feverTimer - dt);
         if (this.feverTimer === 0) this.sound.setBgmFever(false);

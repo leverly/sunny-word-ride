@@ -56,7 +56,11 @@ function toWord(raw) {
     ph: raw.ph || '',
     ex: raw.ex || [],
     topics: raw.tp || [],
-    audio: PET_AUDIO[raw.w] || '',
+    // PET_AUDIO 里存的是 'audio/xxx.mp3' 这类相对路径。
+    // 部署到 GitHub Pages 子路径（/sunny-word-ride/）后，相对路径会被解析到
+    // 域名根目录导致 404；这里统一拼上 Vite 的 BASE_URL 变成绝对路径。
+    // dev 下 BASE_URL 是 '/'，构建后是 '/sunny-word-ride/'，两种环境都正确。
+    audio: PET_AUDIO[raw.w] ? import.meta.env.BASE_URL + PET_AUDIO[raw.w] : '',
     phrase: raw.t === 'phrase',
   };
 }

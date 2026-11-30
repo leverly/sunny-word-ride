@@ -1,9 +1,12 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>背单词这么有趣 · Words Game</title>
+    <meta charset="UTF-8" />
+    <!-- 允许缩放：maximum-scale/uiScalable 锁定会违反 WCAG 1.4.4，低视力儿童无法放大 -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="light" />
+    <meta name="description" content="Sunny Word Ride — 骑车穿越单词之门，在骑行中巩固英语词汇。" />
+    <title>Sunny Word Ride · 背单词这么有趣</title>
   <link rel="stylesheet" href="./src/ui/styles.css" />
 </head>
 <body>
@@ -29,7 +32,7 @@
           <span class="pill-icon">📕</span>
           <span id="home-mistakes">0</span>
         </div>
-        <button id="btn-sound-home" class="icon-btn" title="Sound on / off">🔊</button>
+        <button id="btn-settings" class="icon-btn" title="Sound settings" aria-label="Sound settings">⚙️</button>
       </div>
 
       <div class="home-main">
@@ -116,8 +119,9 @@
       </div>
 
       <!-- Gentle non-blocking feedback toast tucked under prompt card -->
-      <div id="feedback-banner" class="feedback-banner hidden">
-        <span id="feedback-emoji" class="feedback-emoji">🎉</span>
+      <div id="feedback-banner" class="feedback-banner hidden" role="status" aria-live="polite">
+        <span id="feedback-emoji" class="feedback-emoji" aria-hidden="true">🎉</span>
+        <span id="feedback-mark" class="feedback-mark ok" aria-hidden="true">✓</span>
         <div class="feedback-content">
           <div id="feedback-title" class="feedback-title">Nice!</div>
           <div id="feedback-detail" class="feedback-detail">cat</div>
@@ -126,31 +130,35 @@
 
       <div id="ride-tip" class="ride-tip hidden">👆 Tap a lane to switch · Tap again to dash · Space to jump</div>
 
-      <!-- Bottom lane buttons + Quick Dash + Item + Jump buttons -->
+      <!-- Bottom lane buttons + Quick Dash + Jump buttons -->
       <div class="hud-bottom">
-        <div class="lane-controls" id="lane-controls">
-          <button class="lane-btn" data-lane="0">
+        <div class="lane-controls" id="lane-controls" role="group" aria-label="Answer options">
+          <button class="lane-btn lane-0" data-lane="0" aria-keyshortcuts="1">
+            <span class="lane-mark" aria-hidden="true">●</span>
             <span class="lane-key">1</span>
             <span class="lane-label" id="lane-label-0">cat</span>
           </button>
-          <button class="lane-btn" data-lane="1">
+          <button class="lane-btn lane-1" data-lane="1" aria-keyshortcuts="2">
+            <span class="lane-mark" aria-hidden="true">▲</span>
             <span class="lane-key">2</span>
             <span class="lane-label" id="lane-label-1">dog</span>
           </button>
-          <button class="lane-btn" data-lane="2">
+          <button class="lane-btn lane-2" data-lane="2" aria-keyshortcuts="3">
+            <span class="lane-mark" aria-hidden="true">■</span>
             <span class="lane-key">3</span>
             <span class="lane-label" id="lane-label-2">bird</span>
           </button>
-          <button class="lane-btn" data-lane="3">
+          <button class="lane-btn lane-3" data-lane="3" aria-keyshortcuts="4">
+            <span class="lane-mark" aria-hidden="true">★</span>
             <span class="lane-key">4</span>
             <span class="lane-label" id="lane-label-3">fish</span>
           </button>
         </div>
-        <button id="btn-dash" class="dash-btn" title="Dash to the gate (Enter / ↓)">
+        <button id="btn-dash" class="dash-btn" title="Dash to the gate (Enter / ↓)" aria-label="Dash">
           <span>⚡</span>
           <small>DASH</small>
         </button>
-        <button id="btn-jump" class="jump-btn" title="Jump (Space)">
+        <button id="btn-jump" class="jump-btn" title="Jump (Space)" aria-label="Jump">
           <span>⬆️</span>
           <small>JUMP</small>
         </button>
@@ -201,6 +209,10 @@
               <span class="pb-text">Scenes</span>
             </button>
           </div>
+          <button id="btn-pause-settings" class="pause-btn pause-btn-ghost">
+            <span class="pb-icon">⚙️</span>
+            <span class="pb-text">Sound &amp; Feel</span>
+          </button>
         </div>
 
         <p class="pause-hint"><kbd>Esc</kbd> or <kbd>P</kbd> to resume</p>
@@ -220,12 +232,70 @@
           <span id="res-points">+35 ⭐</span>
         </p>
 
+        <!-- 本局错题卡：可听读、可当场看解析（错题闭环） -->
+        <div id="result-mistakes" class="result-mistakes hidden">
+          <div class="rm-head">
+            <span>📕 Words to remember</span>
+            <span id="rm-count" class="rm-count">0</span>
+          </div>
+          <ul id="rm-list" class="rm-list"></ul>
+        </div>
+
+        <button id="btn-drill-mistakes" class="result-btn result-btn-drill hidden">
+          🔁 Practise these words
+        </button>
+
         <div class="result-actions">
           <button id="btn-next-world" class="result-btn result-btn-primary">Next</button>
           <button id="btn-replay-world" class="result-btn result-btn-ghost">Retry</button>
         </div>
+
+        <p id="result-break-tip" class="result-break-tip hidden">
+          🌿 You've been riding a while — look far away for 20 seconds.
+        </p>
       </div>
     </section>
+
+    <!-- 7. Settings Overlay（三路音量 + 动效偏好） -->
+    <div id="settings-overlay" class="overlay hidden">
+      <div class="settings-card">
+        <div class="pause-badge">SETTINGS</div>
+        <h2 class="pause-title">Sound &amp; Feel</h2>
+
+        <div class="vol-rows">
+          <label class="vol-row">
+            <span class="vol-icon" aria-hidden="true">🗣</span>
+            <span class="vol-name">Voice</span>
+            <input id="vol-voice" class="vol-slider" type="range" min="0" max="100" value="100" />
+            <output id="vol-voice-out" class="vol-out">100</output>
+          </label>
+          <label class="vol-row">
+            <span class="vol-icon" aria-hidden="true">🔔</span>
+            <span class="vol-name">Effects</span>
+            <input id="vol-sfx" class="vol-slider" type="range" min="0" max="100" value="100" />
+            <output id="vol-sfx-out" class="vol-out">100</output>
+          </label>
+          <label class="vol-row">
+            <span class="vol-icon" aria-hidden="true">🎵</span>
+            <span class="vol-name">Music</span>
+            <input id="vol-bgm" class="vol-slider" type="range" min="0" max="100" value="100" />
+            <output id="vol-bgm-out" class="vol-out">100</output>
+          </label>
+        </div>
+
+        <label class="toggle-row">
+          <span class="vol-icon" aria-hidden="true">🌊</span>
+          <span class="vol-name">Reduce motion</span>
+          <input id="toggle-motion" type="checkbox" class="toggle-input" />
+          <span class="toggle-track" aria-hidden="true"><span class="toggle-knob"></span></span>
+        </label>
+
+        <button id="btn-settings-close" class="pause-btn pause-btn-primary">
+          <span class="pb-icon">✓</span>
+          <span class="pb-text">Done</span>
+        </button>
+      </div>
+    </div>
 
   </div>
 

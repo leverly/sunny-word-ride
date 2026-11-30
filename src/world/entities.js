@@ -119,6 +119,36 @@ function drawOptionCard(option, laneIdx, state = 'idle') {
       drawFittedText(ctx, option.label, w / 2, 172, w - 70, 96, 34);
     }
 
+    // 状态徽标：色觉障碍友好 —— 状态绝不能只靠底色/描边颜色区分
+    if (state === 'correct' || state === 'wrong') {
+      const ok = state === 'correct';
+      const cx = w - 58;
+      const cy = h - 58;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 32, 0, Math.PI * 2);
+      ctx.fillStyle = ok ? '#1a8a4f' : '#c2410c';
+      ctx.fill();
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 8;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      if (ok) {
+        ctx.moveTo(cx - 13, cy + 1);
+        ctx.lineTo(cx - 4, cy + 11);
+        ctx.lineTo(cx + 14, cy - 11);
+      } else {
+        ctx.moveTo(cx - 11, cy - 11);
+        ctx.lineTo(cx + 11, cy + 11);
+        ctx.moveTo(cx + 11, cy - 11);
+        ctx.lineTo(cx - 11, cy + 11);
+      }
+      ctx.stroke();
+    }
+
     // Big red cross if eliminated by Magic Wand!
     if (state === 'eliminated') {
       ctx.strokeStyle = 'rgba(239, 68, 68, 0.85)';

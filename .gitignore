@@ -1,8 +1,11 @@
 node_modules/
-dist/
 .DS_Store
 screenshots/
 *.log
 
-# PET 音频（24MB，来源 pet-b1-site，用 scripts/sync-audio.sh 同步）
-public/audio/
+# 构建产物由 GitHub Actions 生成，不入库
+dist/
+
+# PET 音频（3109 个 MP3，约 24MB，来源 pet-b1-site）随仓库提交，
+# 这样 GitHub Pages 上是自包含的、离线也能用。
+# 用 scripts/sync-audio.sh 从源站重新同步。

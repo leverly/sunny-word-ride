@@ -1,7 +1,19 @@
 // WebAudio 全程序化童趣音效 + 欢快 BGM + 清晰英语单词朗读
+//
+// 混音架构（四级优先级）：
+//   语音朗读(0dB 基准) > 核心交互 SFX(-4~-6dB) > 环境音 > BGM(-12~-16dB)
+// 播报语音时 BGM 自动闪避（ducking）6–8dB，播完平滑回升。
+// 三路（语音 / SFX / BGM）各自独立可调，符合 three-channel 规范。
 export class SoundManager {
-  constructor(enabled = true) {
+  constructor(enabled = true, volumes = {}) {
     this.enabled = enabled;
+    this.vol = {
+      master: 1,
+      voice: 1,
+      sfx: 1,
+      bgm: 1,
+      ...volumes,
+    };
     this.ctx = null;
     this.bgmTimer = null;
     this.bgmStep = 0;
@@ -9,6 +21,9 @@ export class SoundManager {
     this.starPitchIdx = 0;
     this.enVoice = null;
     this.speakAudio = null;
+    // ducking：语音播放期间 BGM 增益系数
+    this.duck = 1;
+    this.duckTarget = 1;
     this._initVoices();
   }
 
@@ -43,11 +58,37 @@ export class SoundManager {
     if (!on) {
       this.stopBgm();
       if (window.speechSynthesis) window.speechSynthesis.cancel();
+      this._stopSpeakAudio();
     }
   }
 
-  _tone(freq, dur, type = 'sine', vol = 0.14, delay = 0, slideTo = null) {
+  /** 三路独立音量：channel = 'voice' | 'sfx' | 'bgm'，value 0..1 */
+  setVolume(channel, value) {
+    if (!(channel in this.vol)) return;
+    this.vol[channel] = Math.max(0, Math.min(1, Number(value) || 0));
+    if (channel === 'bgm' && this.bgmTimer && this.vol.bgm === 0) this.stopBgm();
+  }
+
+  getVolume(channel) {
+    return this.vol[channel] ?? 1;
+  }
+
+  _sfxGain() {
+    return this.enabled ? this.vol.master * this.vol.sfx : 0;
+  }
+
+  _bgmGain() {
+    return this.enabled ? this.vol.master * this.vol.bgm * this.duck : 0;
+  }
+
+  /**
+   * 单音发声。
+   * @param {string} channel 'sfx' | 'bgm' —— 决定走哪一路音量
+   */
+  _tone(freq, dur, type = 'sine', vol = 0.14, delay = 0, slideTo = null, channel = 'sfx') {
     if (!this.enabled) return;
+    const g = channel === 'bgm' ? this._bgmGain() : this._sfxGain();
+    if (g <= 0) return;
     this.unlock();
     if (!this.ctx) return;
 
@@ -61,7 +102,7 @@ export class SoundManager {
     }
 
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(vol, now + 0.015);
+    gain.gain.linearRampToValueAtTime(vol * g, now + 0.015);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
 
     osc.connect(gain);
@@ -97,15 +138,17 @@ export class SoundManager {
 
   playCorrect(combo = 1) {
     this.starPitchIdx = 0;
-    const boost = Math.min(combo, 6) * 18;
-    this._tone(523.25 + boost, 0.13, 'triangle', 0.16, 0);
-    this._tone(659.25 + boost, 0.13, 'triangle', 0.16, 0.08);
-    this._tone(783.99 + boost, 0.24, 'sine', 0.18, 0.16);
-    this._tone(1046.5 + boost, 0.28, 'sine', 0.12, 0.22);
+    // 连击沿半音阶上行，上限 +8 半音，避免高频刺耳
+    const semis = Math.min(8, Math.max(1, combo) - 1);
+    const mul = Math.pow(2, semis / 12);
+    this._tone(523.25 * mul, 0.13, 'triangle', 0.16, 0);
+    this._tone(659.25 * mul, 0.13, 'triangle', 0.16, 0.08);
+    this._tone(783.99 * mul, 0.24, 'sine', 0.18, 0.16);
+    this._tone(1046.5 * mul, 0.28, 'sine', 0.12, 0.22);
   }
 
   playWrong() {
-    // Gentle, non-scary wooden boop-boop
+    // Gentle, non-scary wooden boop-boop（禁用刺耳蜂鸣/报警音）
     this._tone(330, 0.14, 'sine', 0.13, 0, 260);
     this._tone(250, 0.18, 'sine', 0.12, 0.13, 210);
   }
@@ -151,7 +194,7 @@ export class SoundManager {
 
   startBgm(fever = false) {
     this.bgmFever = fever;
-    if (!this.enabled) return;
+    if (!this.enabled || this.vol.bgm <= 0) return;
     if (this.bgmTimer) return;
     this.unlock();
 
@@ -161,10 +204,12 @@ export class SoundManager {
 
     const tick = () => {
       if (!this.enabled) return;
+      // duck 平滑跟随 target（每 tick 逼近一步，约 200ms 完成）
+      this.duck += (this.duckTarget - this.duck) * 0.35;
       const idx = this.bgmStep % melody.length;
       const mul = this.bgmFever ? 1.122 : 1.0; // shift up a whole tone in Fever!
-      this._tone(melody[idx] * mul, 0.14, 'sine', 0.042);
-      if (bass[idx]) this._tone(bass[idx] * mul, 0.18, 'triangle', 0.036);
+      this._tone(melody[idx] * mul, 0.14, 'sine', 0.042, 0, null, 'bgm');
+      if (bass[idx]) this._tone(bass[idx] * mul, 0.18, 'triangle', 0.036, 0, null, 'bgm');
       this.bgmStep++;
       const stepMs = this.bgmFever ? 185 : 230;
       this.bgmTimer = setTimeout(tick, stepMs);
@@ -181,28 +226,34 @@ export class SoundManager {
       clearTimeout(this.bgmTimer);
       this.bgmTimer = null;
     }
+    this.duck = 1;
+    this.duckTarget = 1;
   }
 
   /**
    * 朗读一个词。
    * 优先播放 PET 词库里的真实录音（英音 MP3），没有录音时才退回浏览器 TTS。
-   * @param {string} text 要朗读的英文
-   * @param {string} [audioPath] 相对 public 的音频路径，如 'audio/ability-424dbe.mp3'
+   * 播放期间 BGM 自动闪避，保证语音清晰无遮挡。
    */
   speak(text, audioPath) {
     if (!this.enabled || !text) return;
+    if (this.vol.master * this.vol.voice <= 0) return;
+
+    this.duckTarget = 0.42; // ≈ -7.5dB 闪避
 
     if (audioPath) {
       try {
         this._stopSpeakAudio();
         const audio = new Audio(encodeURI(audioPath));
-        audio.volume = 1.0;
+        audio.volume = Math.min(1, this.vol.master * this.vol.voice);
         this.speakAudio = audio;
-        audio.addEventListener('ended', () => {
+        const done = () => {
           if (this.speakAudio === audio) this.speakAudio = null;
-        });
+          this.duckTarget = 1;
+        };
+        audio.addEventListener('ended', done);
+        audio.addEventListener('error', done);
         audio.play().catch(() => {
-          // 播放失败（如自动播放被拦截）时退回 TTS
           if (this.speakAudio === audio) this.speakAudio = null;
           this._speakTts(text);
         });
@@ -236,10 +287,12 @@ export class SoundManager {
       if (this.enVoice) utter.voice = this.enVoice;
       utter.rate = 0.92;
       utter.pitch = 1.02;
-      utter.volume = 1.0;
+      utter.volume = Math.min(1, this.vol.master * this.vol.voice);
+      utter.onend = () => { this.duckTarget = 1; };
+      utter.onerror = () => { this.duckTarget = 1; };
       window.speechSynthesis.speak(utter);
     } catch {
-      // ignore if speech synthesis unavailable
+      this.duckTarget = 1;
     }
   }
 }
