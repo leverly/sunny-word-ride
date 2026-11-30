@@ -89,7 +89,6 @@ html, body {
 .screen .wb-tab,
 .screen .review-chip,
 .screen .bank-pill,
-.screen .bank-row,
 .screen .speed-pill {
   pointer-events: auto;
 }
@@ -334,47 +333,20 @@ html, body {
   overflow-y: auto;
 }
 
-.map-columns {
-  display: grid;
-  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
-  gap: 20px;
-  width: 100%;
-  max-width: 1180px;
-  margin: 0 auto;
-  align-items: start;
-}
-
-.map-col {
+.map-stage {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  min-width: 0;
-}
-
-.map-col-head {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  padding-left: 4px;
-}
-
-.map-col-title {
-  font-size: 19px;
-  font-weight: 900;
-  color: #ffffff;
-  text-shadow: 0 2px 8px rgba(20, 30, 70, 0.4);
-}
-
-.map-col-hint {
-  font-size: 12.5px;
-  font-weight: 700;
-  color: rgba(255, 255, 255, 0.82);
+  align-items: center;
+  gap: 18px;
+  width: 100%;
+  max-width: 820px;
+  margin: 0 auto;
 }
 
 .world-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 14px;
   width: 100%;
 }
 
@@ -426,13 +398,6 @@ html, body {
   font-weight: 900;
 }
 
-.world-desc {
-  font-size: 12.5px;
-  font-weight: 600;
-  opacity: 0.94;
-  line-height: 1.35;
-}
-
 .world-picked {
   margin-top: 2px;
   align-self: flex-start;
@@ -448,88 +413,25 @@ html, body {
   background: #ffd166;
 }
 
-/* 词库列表 */
-.bank-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  width: 100%;
-}
-
-.bank-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  text-align: left;
-  font-family: inherit;
-  border: 4px solid rgba(255, 255, 255, 0.55);
-  border-radius: 20px;
-  padding: 12px 16px;
-  background: rgba(255, 255, 255, 0.93);
-  color: var(--navy);
-  cursor: pointer;
-  box-shadow: var(--shadow-md);
-  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
-}
-
-.bank-row:hover {
-  transform: translateY(-2px);
-}
-
-.bank-row.selected {
-  border-color: var(--bank-accent, #38b6ff);
-  box-shadow: 0 0 0 3px rgba(56, 182, 255, 0.3), var(--shadow-md);
-}
-
-.bank-row-badge {
-  font-size: 26px;
-  width: 38px;
-  flex-shrink: 0;
-  text-align: center;
-}
-
-.bank-row-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  flex: 1;
-  min-width: 0;
-}
-
-.bank-row-name {
-  font-size: 16px;
-  font-weight: 900;
-}
-
-.bank-row-meta {
-  font-size: 12px;
-  font-weight: 700;
-  color: #64748b;
-}
-
-.bank-row-check {
-  font-size: 17px;
-  font-weight: 900;
-  color: var(--bank-accent, #38b6ff);
-  width: 18px;
-  flex-shrink: 0;
-}
-
 /* 底部：选择摘要 + 速度 + 开始 */
 .map-bottom-bar {
   display: flex;
   align-items: center;
   justify-content: center;
   flex-wrap: wrap;
-  gap: 16px;
+  gap: 26px;
   margin: 20px auto 0;
-  padding: 12px 22px;
+  padding: 14px 30px;
   background: rgba(255, 255, 255, 0.93);
   border-radius: 999px;
   box-shadow: var(--shadow-lg);
   width: fit-content;
   max-width: 96vw;
+}
+
+/* 按钮的脉冲放大动画需要额外余量，避免压到左侧摘要 */
+.map-bottom-bar #btn-start-ride {
+  margin-right: 4px;
 }
 
 .map-selection-summary {
@@ -543,14 +445,6 @@ html, body {
 
 .sel-plus {
   opacity: 0.45;
-}
-
-.map-speed-inline {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding-left: 14px;
-  border-left: 2px solid rgba(31, 37, 68, 0.12);
 }
 
 .mode-label {

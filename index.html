@@ -56,46 +56,19 @@
     <section id="screen-map" class="screen">
       <div class="screen-header">
         <button id="btn-map-back" class="btn-back">← 返回</button>
-        <h2>选择场景与词库</h2>
+        <h2>选择场景</h2>
         <div class="pill-badge star-bank"><span>⭐</span><span id="map-stars">0</span></div>
       </div>
 
-      <div class="map-columns">
-        <div class="map-col">
-          <div class="map-col-head">
-            <span class="map-col-title">🎨 场景</span>
-            <span class="map-col-hint">选一个想骑的地方</span>
-          </div>
-          <div id="world-grid" class="world-grid"></div>
-        </div>
+      <div class="map-stage">
+        <div id="world-grid" class="world-grid"></div>
 
-        <div class="map-col">
-          <div class="map-col-head">
-            <span class="map-col-title">📚 词库</span>
-            <span class="map-col-hint">选一个难度档位</span>
-          </div>
-          <div id="map-bank-list" class="bank-list"></div>
+        <div class="map-bottom-bar">
+          <button id="btn-start-ride" class="btn-primary btn-xl pulse-btn">
+            <span class="btn-icon">🚲</span>
+            <span>开始骑行</span>
+          </button>
         </div>
-      </div>
-
-      <div class="map-bottom-bar">
-        <div class="map-selection-summary">
-          <span id="map-sel-world">🌲 森林动物园</span>
-          <span class="sel-plus">+</span>
-          <span id="map-sel-bank">🥉 B1 核心</span>
-        </div>
-        <div class="map-speed-inline">
-          <span class="mode-label">速度</span>
-          <div class="speed-pills" id="speed-pills">
-            <button class="speed-pill" data-speed="easy">🐢 悠闲</button>
-            <button class="speed-pill active" data-speed="normal">🚲 快乐</button>
-            <button class="speed-pill" data-speed="fast">🚀 极速</button>
-          </div>
-        </div>
-        <button id="btn-start-ride" class="btn-primary btn-xl pulse-btn">
-          <span class="btn-icon">🚲</span>
-          <span>开始骑行</span>
-        </button>
       </div>
     </section>
 

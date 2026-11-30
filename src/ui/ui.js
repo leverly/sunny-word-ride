@@ -95,18 +95,6 @@ export class UIController {
       this.showScreen('home');
     });
 
-    // Speed pills
-    document.querySelectorAll('#speed-pills .speed-pill').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.speed === this.store.speed);
-      btn.addEventListener('click', () => {
-        this.sound.playClick();
-        this.store.setSpeed(btn.dataset.speed);
-        document.querySelectorAll('#speed-pills .speed-pill').forEach((b) =>
-          b.classList.toggle('active', b.dataset.speed === this.store.speed),
-        );
-      });
-    });
-
     // HUD controls
     document.getElementById('btn-pause').addEventListener('click', () => {
       this.sound.playClick();
@@ -223,8 +211,6 @@ export class UIController {
   renderWorldMap() {
     document.getElementById('map-stars').textContent = String(this.store.stars);
     this.renderWorldPicker();
-    this.renderBankList();
-    this.refreshMapSummary();
   }
 
   // 维度一：3D 场景（只换皮肤，与题目无关）
@@ -246,7 +232,6 @@ export class UIController {
           <span class="world-stars">${starsStr}</span>
         </div>
         <div class="world-name">${w.name}</div>
-        <div class="world-desc">${w.desc}</div>
         <div class="world-picked">${selected ? '✔ 已选择' : '点击选择'}</div>
       `;
       card.addEventListener('click', () => {
@@ -255,52 +240,9 @@ export class UIController {
         this.sound.playClick();
         this.store.setWorldId(w.id);
         this.renderWorldPicker();
-        this.refreshMapSummary();
       });
       grid.appendChild(card);
     });
-  }
-
-  // 维度二：词库（只决定题目，与场景无关）
-  renderBankList() {
-    const list = document.getElementById('map-bank-list');
-    list.innerHTML = '';
-    const selectedId = this.store.wordBankId;
-
-    WORD_BANKS.forEach((b) => {
-      const selected = b.id === selectedId;
-      const mastered = this.store.getMasteredCount(b.id);
-      const row = document.createElement('button');
-      row.className = `bank-row ${selected ? 'selected' : ''}`;
-      row.style.setProperty('--bank-accent', b.accent);
-      row.innerHTML = `
-        <span class="bank-row-badge">${b.badge}</span>
-        <span class="bank-row-info">
-          <span class="bank-row-name">${b.name}</span>
-          <span class="bank-row-meta">${b.grade} · ${b.words.length} 词 · 已掌握 ${mastered}</span>
-        </span>
-        <span class="bank-row-check">${selected ? '✔' : ''}</span>
-      `;
-      row.addEventListener('click', () => {
-        if (this.store.wordBankId === b.id) return;
-        this.sound.unlock();
-        this.sound.playClick();
-        this.store.setWordBank(b.id);
-        this.activeWorldBookTab = b.id;
-        this.renderBankList();
-        this.refreshMapSummary();
-      });
-      list.appendChild(row);
-    });
-  }
-
-  refreshMapSummary() {
-    const w = WORLDS.find((x) => x.id === this.store.worldId) || WORLDS[0];
-    const b = this.store.currentBank;
-    const wEl = document.getElementById('map-sel-world');
-    const bEl = document.getElementById('map-sel-bank');
-    if (wEl) wEl.textContent = `${w.badge} ${w.name}`;
-    if (bEl) bEl.textContent = `${b.badge} ${b.name}`;
   }
 
   startSelectedRide() {
