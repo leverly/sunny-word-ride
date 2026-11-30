@@ -60,7 +60,9 @@ export class RideEngine {
     this.world3d.setMode('ride');
     this.world3d.clearEntities();
 
-    this.questions = generateRoundQuestions(worldCfg, this.store, 10);
+    // 题目来自当前选中的词库，与场景主题解耦
+    this.bank = this.store.currentBank;
+    this.questions = generateRoundQuestions(this.bank.words, this.store, 10);
     this.qIndex = 0;
     this.activeGate = null;
     this.balloonDash = null;
@@ -208,16 +210,17 @@ export class RideEngine {
 
   replayAudio() {
     if (this.balloonDash) {
-      this.sound.speak(this.balloonDash.wordItem.word);
+      this.sound.speak(this.balloonDash.wordItem.word, this.balloonDash.wordItem.audio);
     } else if (this.activeGate?.question?.speakText) {
-      this.sound.speak(this.activeGate.question.speakText);
+      this.sound.speak(this.activeGate.question.speakText, this.activeGate.question.wordItem?.audio);
     }
   }
 
   _startBalloonDash() {
-    // Pick a short 3–5 letter word from current world
-    const pool = this.worldCfg.words.filter((w) => w.word.length >= 3 && w.word.length <= 5);
-    const wordItem = pool[Math.floor(Math.random() * pool.length)] || this.worldCfg.words[0];
+    // 从当前词库挑一个 3-5 字母的单词（短语不参与拼词）
+    const words = (this.bank?.words || this.store.currentWords).filter((w) => !w.phrase);
+    const pool = words.filter((w) => w.word.length >= 3 && w.word.length <= 5);
+    const wordItem = pool[Math.floor(Math.random() * pool.length)] || words[0] || this.bank.words[0];
     const letters = wordItem.word.toLowerCase().split('');
 
     this.balloonDash = {
@@ -246,7 +249,7 @@ export class RideEngine {
     });
 
     this.sound.playFever();
-    this.sound.speak(wordItem.word);
+    this.sound.speak(wordItem.word, wordItem.audio);
     this.cb.onFloatingText('🎈 拼词气球冲刺！', '#ff6bcb');
     this.cb.onBalloonDashUpdate(this.balloonDash);
   }
@@ -273,7 +276,7 @@ export class RideEngine {
       } else {
         this.cb.onFloatingText(`记住单词 ${this.balloonDash.wordItem.word} 哦！`, '#ffb703');
       }
-      this.sound.speak(this.balloonDash.wordItem.word);
+      this.sound.speak(this.balloonDash.wordItem.word, this.balloonDash.wordItem.audio);
       this.cb.onBalloonDashUpdate(this.balloonDash);
     }
   }
@@ -365,7 +368,7 @@ export class RideEngine {
       this.world3d.extras.spawnPowerup(pType, otherLane, -44);
     }
 
-    this.sound.speak(q.speakText);
+    this.sound.speak(q.speakText, q.wordItem?.audio);
     this.cb.onQuestionChange(q, this.qIndex + 1, this.questions.length, isBoss);
   }
 
@@ -440,20 +443,20 @@ export class RideEngine {
         correct: true,
         emoji: gate.isBoss ? '👑' : this.combo >= 3 ? '🌟' : '🎉',
         title: `${praise} +${earned}⭐`,
-        detail: `${q.wordItem.word} (${q.wordItem.phonics}) · ${q.wordItem.zh}`,
+        detail: `${q.wordItem.word}${q.wordItem.ph ? ` /${q.wordItem.ph}/` : ''} · ${q.wordItem.zh}`,
       });
       this.cb.onFloatingText(`+${earned} ⭐`, '#ffd166');
       this.nextGateDelay = gate.isBoss ? 1.4 : 1.05;
     } else if (shieldSaved) {
       this.slowmoTimer = 1.1;
       setTimeout(() => {
-        if (this.state === 'riding') this.sound.speak(q.wordItem.word);
+        if (this.state === 'riding') this.sound.speak(q.wordItem.word, q.wordItem.audio);
       }, 220);
       this.cb.onFeedback({
         correct: false,
         emoji: '🛡️',
         title: '泡泡护盾帮你挡住啦！连击保住了！',
-        detail: `正确答案：${q.wordItem.emoji} ${q.wordItem.word} (${q.wordItem.phonics}) = ${q.wordItem.zh}`,
+        detail: `正确答案：${q.wordItem.word}${q.wordItem.ph ? ` /${q.wordItem.ph}/` : ''} = ${q.wordItem.zh}`,
       });
       this.cb.onFloatingText('🛡️ 护盾守护！', '#38b6ff');
       this.nextGateDelay = 1.65;
@@ -465,14 +468,14 @@ export class RideEngine {
       this.world3d.shake(0.18);
       this.sound.playWrong();
       setTimeout(() => {
-        if (this.state === 'riding') this.sound.speak(q.wordItem.word);
+        if (this.state === 'riding') this.sound.speak(q.wordItem.word, q.wordItem.audio);
       }, 280);
 
       this.cb.onFeedback({
         correct: false,
         emoji: '💡',
         title: '没关系，记住它哦！',
-        detail: `${q.wordItem.emoji} ${q.wordItem.word} (${q.wordItem.phonics}) = ${q.wordItem.zh}`,
+        detail: `${q.wordItem.word}${q.wordItem.ph ? ` /${q.wordItem.ph}/` : ''} = ${q.wordItem.zh}`,
       });
       this.nextGateDelay = 1.85;
     }

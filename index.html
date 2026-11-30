@@ -23,25 +23,24 @@
         </div>
         <div class="pill-badge word-bank">
           <span class="pill-icon">📖</span>
-          <span id="home-mastered">0</span>/<span id="home-total">80</span>
+          <span id="home-mastered">0</span>/<span id="home-total">0</span>
         </div>
         <button id="btn-sound-home" class="icon-btn" title="音效开关">🔊</button>
       </div>
 
-      <div class="home-hero">
-        <div class="game-badge">小学英语 3D 骑行大冒险</div>
+      <div class="home-main">
         <h1 class="game-title">
           <span class="title-cn">阳光单词骑行</span>
           <span class="title-en">SUNNY WORD RIDE</span>
         </h1>
-        <p class="game-subtitle">骑上单车冲过彩虹门，听音、看图、拼读轻松记单词！</p>
-      </div>
 
-      <div class="home-actions">
+        <div id="home-bank-pills" class="bank-pills home-bank-pills"></div>
+
         <button id="btn-play" class="btn-primary btn-xl pulse-btn">
           <span class="btn-icon">🚲</span>
           <span>出发冒险</span>
         </button>
+
         <div class="home-sub-actions">
           <button id="btn-open-garage" class="btn-secondary">
             <span>🎨</span> 骑手车库
@@ -51,35 +50,52 @@
           </button>
         </div>
       </div>
-
-      <div class="controls-hint">
-        <span>👆 点击赛道左/中/右 或 ← → 换道</span>
-        <span>•</span>
-        <span>⚡ 再点当前道 / Enter 极速冲门</span>
-        <span>•</span>
-        <span>空格 / 上滑 跳跃</span>
-        <span>•</span>
-        <span>E / Shift 用道具</span>
-      </div>
     </section>
 
     <!-- 2. World / Level Map Screen -->
     <section id="screen-map" class="screen">
       <div class="screen-header">
         <button id="btn-map-back" class="btn-back">← 返回</button>
-        <h2>选择冒险世界</h2>
+        <h2>选择场景与词库</h2>
         <div class="pill-badge star-bank"><span>⭐</span><span id="map-stars">0</span></div>
       </div>
 
-      <div id="world-grid" class="world-grid"></div>
-
-      <div class="map-mode-bar">
-        <span class="mode-label">骑行速度：</span>
-        <div class="speed-pills" id="speed-pills">
-          <button class="speed-pill" data-speed="easy">🐢 悠闲学</button>
-          <button class="speed-pill active" data-speed="normal">🚲 快乐骑</button>
-          <button class="speed-pill" data-speed="fast">🚀 极速冲</button>
+      <div class="map-columns">
+        <div class="map-col">
+          <div class="map-col-head">
+            <span class="map-col-title">🎨 场景</span>
+            <span class="map-col-hint">选一个想骑的地方</span>
+          </div>
+          <div id="world-grid" class="world-grid"></div>
         </div>
+
+        <div class="map-col">
+          <div class="map-col-head">
+            <span class="map-col-title">📚 词库</span>
+            <span class="map-col-hint">选一个难度档位</span>
+          </div>
+          <div id="map-bank-list" class="bank-list"></div>
+        </div>
+      </div>
+
+      <div class="map-bottom-bar">
+        <div class="map-selection-summary">
+          <span id="map-sel-world">🌲 森林动物园</span>
+          <span class="sel-plus">+</span>
+          <span id="map-sel-bank">🥉 B1 核心</span>
+        </div>
+        <div class="map-speed-inline">
+          <span class="mode-label">速度</span>
+          <div class="speed-pills" id="speed-pills">
+            <button class="speed-pill" data-speed="easy">🐢 悠闲</button>
+            <button class="speed-pill active" data-speed="normal">🚲 快乐</button>
+            <button class="speed-pill" data-speed="fast">🚀 极速</button>
+          </div>
+        </div>
+        <button id="btn-start-ride" class="btn-primary btn-xl pulse-btn">
+          <span class="btn-icon">🚲</span>
+          <span>开始骑行</span>
+        </button>
       </div>
     </section>
 

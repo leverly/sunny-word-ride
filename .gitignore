@@ -3,3 +3,6 @@ dist/
 .DS_Store
 screenshots/
 *.log
+
+# PET 音频（24MB，来源 pet-b1-site，用 scripts/sync-audio.sh 同步）
+public/audio/

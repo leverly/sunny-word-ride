@@ -11,6 +11,54 @@ export const POWERUP_META = {
   rocket: { id: 'rocket', name: '火箭冲刺', icon: '🚀', color: 0xff9f1c, hex: '#ff9f1c', kind: 'active', desc: '按E喷射并自动找对门' },
 };
 
+
+/**
+ * 在门牌上绘制自适应文本：
+ * 先尝试单行缩放，仍放不下就按字符折成两行（中文友好），再逐级缩小。
+ */
+function drawFittedText(ctx, text, cx, cy, maxWidth, maxSize = 96, minSize = 34) {
+  const FONT = (fs) => `900 ${fs}px system-ui, -apple-system, "PingFang SC", "Noto Sans SC", sans-serif`;
+
+  // 1) 单行能放下就直接缩放
+  let fs = maxSize;
+  while (fs >= minSize) {
+    ctx.font = FONT(fs);
+    if (ctx.measureText(text).width <= maxWidth) {
+      ctx.fillText(text, cx, cy);
+      return;
+    }
+    fs -= 4;
+  }
+
+  // 2) 折成两行（按中点切，避开首尾空白）
+  const mid = Math.ceil(text.length / 2);
+  let cut = mid;
+  // 尽量在分隔符附近断开，读起来更自然
+  const seps = ['；', ';', '，', ',', '、', ' '];
+  for (let d = 0; d < Math.floor(text.length / 2); d++) {
+    const l = mid - d, r = mid + d;
+    if (l > 0 && seps.includes(text[l - 1])) { cut = l; break; }
+    if (r < text.length && seps.includes(text[r - 1])) { cut = r; break; }
+  }
+  const line1 = text.slice(0, cut).trim();
+  const line2 = text.slice(cut).trim();
+
+  fs = maxSize;
+  while (fs >= minSize) {
+    ctx.font = FONT(fs);
+    if (ctx.measureText(line1).width <= maxWidth && ctx.measureText(line2).width <= maxWidth) {
+      ctx.fillText(line1, cx, cy - fs * 0.56);
+      ctx.fillText(line2, cx, cy + fs * 0.56);
+      return;
+    }
+    fs -= 4;
+  }
+  // 3) 兜底：最小字号两行硬画
+  ctx.font = FONT(minSize);
+  ctx.fillText(line1, cx, cy - minSize * 0.56);
+  ctx.fillText(line2, cx, cy + minSize * 0.56);
+}
+
 function drawOptionCard(option, laneIdx, state = 'idle') {
   return makeCanvasTexture(512, 300, (ctx, w, h) => {
     const laneHex = LANE_HEX[laneIdx];
@@ -80,13 +128,7 @@ function drawOptionCard(option, laneIdx, state = 'idle') {
       ctx.fillText(option.label, w / 2, 174);
     } else {
       ctx.fillStyle = state === 'eliminated' ? '#475569' : '#1f2544';
-      let fs = 96;
-      do {
-        ctx.font = `900 ${fs}px system-ui, -apple-system, sans-serif`;
-        if (ctx.measureText(option.label).width <= w - 70) break;
-        fs -= 6;
-      } while (fs > 44);
-      ctx.fillText(option.label, w / 2, 172);
+      drawFittedText(ctx, option.label, w / 2, 172, w - 70, 96, 34);
     }
 
     // Big red cross if eliminated by Magic Wand!

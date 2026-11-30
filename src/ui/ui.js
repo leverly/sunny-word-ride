@@ -1,4 +1,5 @@
-import { WORLDS, ALL_WORDS } from '../data/worlds.js';
+import { WORLDS } from '../data/worlds.js';
+import { WORD_BANKS, ALL_WORDS, getBankById } from '../data/wordbanks.js';
 import { RIDERS, BIKES, PETS } from '../data/customization.js';
 import { POWERUP_META } from '../world/entities.js';
 
@@ -18,7 +19,7 @@ export class UIController {
       wordbook: document.getElementById('screen-wordbook'),
     };
     this.currentScreen = 'home';
-    this.activeWorldBookTab = WORLDS[0].id;
+    this.activeWorldBookTab = this.store.wordBankId;
     this.lastPlayedWorld = WORLDS[0];
     this.feedbackTimer = null;
 
@@ -63,6 +64,11 @@ export class UIController {
       this.sound.unlock();
       this.sound.playClick();
       this.showScreen('wordbook');
+    });
+
+    // 地图页：场景 + 词库都选好后，统一开始
+    document.getElementById('btn-start-ride').addEventListener('click', () => {
+      this.startSelectedRide();
     });
 
     const soundBtn = document.getElementById('btn-sound-home');
@@ -183,37 +189,126 @@ export class UIController {
     document.getElementById('home-stars').textContent = String(this.store.stars);
     document.getElementById('home-mastered').textContent = String(this.store.getMasteredCount());
     document.getElementById('home-total').textContent = String(ALL_WORDS.length);
+    this.renderBankPills();
+  }
+
+  // 首页词库快捷切换
+  renderBankPills() {
+    const container = document.getElementById('home-bank-pills');
+    if (!container) return;
+    container.innerHTML = '';
+    WORD_BANKS.forEach((b) => {
+      const btn = document.createElement('button');
+      const active = b.id === this.store.wordBankId;
+      btn.className = `bank-pill ${active ? 'active' : ''}`;
+      btn.style.setProperty('--bank-accent', b.accent);
+      btn.innerHTML = `<span class="bank-pill-badge">${b.badge}</span><span>${b.name}</span><small>${b.words.length}</small>`;
+      btn.addEventListener('click', () => {
+        if (b.id === this.store.wordBankId) return;
+        this.sound.unlock();
+        this.sound.playClick();
+        this.store.setWordBank(b.id);
+        this.activeWorldBookTab = b.id;
+        this.renderBankPills();
+        this.refreshHomeStatsOnly();
+      });
+      container.appendChild(btn);
+    });
+  }
+
+  refreshHomeStatsOnly() {
+    document.getElementById('home-mastered').textContent = String(this.store.getMasteredCount());
   }
 
   renderWorldMap() {
     document.getElementById('map-stars').textContent = String(this.store.stars);
+    this.renderWorldPicker();
+    this.renderBankList();
+    this.refreshMapSummary();
+  }
+
+  // 维度一：3D 场景（只换皮肤，与题目无关）
+  renderWorldPicker() {
     const grid = document.getElementById('world-grid');
     grid.innerHTML = '';
+    const selectedId = this.store.worldId;
 
     WORLDS.forEach((w) => {
       const best = this.store.getWorldBestStars(w.id);
       const starsStr = '⭐'.repeat(best) + '☆'.repeat(3 - best);
+      const selected = w.id === selectedId;
       const card = document.createElement('div');
-      card.className = 'world-card';
+      card.className = `world-card ${selected ? 'selected' : ''}`;
       card.style.background = w.cardBg;
       card.innerHTML = `
         <div class="world-card-top">
           <span class="world-emoji">${w.badge}</span>
           <span class="world-stars">${starsStr}</span>
         </div>
-        <div class="world-grade">${w.grade}</div>
         <div class="world-name">${w.name}</div>
         <div class="world-desc">${w.desc}</div>
-        <div class="world-play-cta">🚲 开始骑行 (${w.words.length}词)</div>
+        <div class="world-picked">${selected ? '✔ 已选择' : '点击选择'}</div>
       `;
       card.addEventListener('click', () => {
+        if (this.store.worldId === w.id) return;
         this.sound.unlock();
         this.sound.playClick();
-        this.lastPlayedWorld = w;
-        this.handlers.onStartWorld(w);
+        this.store.setWorldId(w.id);
+        this.renderWorldPicker();
+        this.refreshMapSummary();
       });
       grid.appendChild(card);
     });
+  }
+
+  // 维度二：词库（只决定题目，与场景无关）
+  renderBankList() {
+    const list = document.getElementById('map-bank-list');
+    list.innerHTML = '';
+    const selectedId = this.store.wordBankId;
+
+    WORD_BANKS.forEach((b) => {
+      const selected = b.id === selectedId;
+      const mastered = this.store.getMasteredCount(b.id);
+      const row = document.createElement('button');
+      row.className = `bank-row ${selected ? 'selected' : ''}`;
+      row.style.setProperty('--bank-accent', b.accent);
+      row.innerHTML = `
+        <span class="bank-row-badge">${b.badge}</span>
+        <span class="bank-row-info">
+          <span class="bank-row-name">${b.name}</span>
+          <span class="bank-row-meta">${b.grade} · ${b.words.length} 词 · 已掌握 ${mastered}</span>
+        </span>
+        <span class="bank-row-check">${selected ? '✔' : ''}</span>
+      `;
+      row.addEventListener('click', () => {
+        if (this.store.wordBankId === b.id) return;
+        this.sound.unlock();
+        this.sound.playClick();
+        this.store.setWordBank(b.id);
+        this.activeWorldBookTab = b.id;
+        this.renderBankList();
+        this.refreshMapSummary();
+      });
+      list.appendChild(row);
+    });
+  }
+
+  refreshMapSummary() {
+    const w = WORLDS.find((x) => x.id === this.store.worldId) || WORLDS[0];
+    const b = this.store.currentBank;
+    const wEl = document.getElementById('map-sel-world');
+    const bEl = document.getElementById('map-sel-bank');
+    if (wEl) wEl.textContent = `${w.badge} ${w.name}`;
+    if (bEl) bEl.textContent = `${b.badge} ${b.name}`;
+  }
+
+  startSelectedRide() {
+    const w = WORLDS.find((x) => x.id === this.store.worldId) || WORLDS[0];
+    this.sound.unlock();
+    this.sound.playClick();
+    this.lastPlayedWorld = w;
+    this.handlers.onStartWorld(w);
   }
 
   renderGarage() {
@@ -264,39 +359,40 @@ export class UIController {
   }
 
   renderWordbook() {
-    document.getElementById('wb-progress').textContent = `${this.store.getMasteredCount()} / ${ALL_WORDS.length}`;
+    const curBank = getBankById(this.activeWorldBookTab);
+    this.activeWorldBookTab = curBank.id;
+    document.getElementById('wb-progress').textContent =
+      `${this.store.getMasteredCount(curBank.id)} / ${curBank.words.length}`;
 
     const tabsEl = document.getElementById('wb-tabs');
     tabsEl.innerHTML = '';
-    WORLDS.forEach((w) => {
+    WORD_BANKS.forEach((b) => {
       const t = document.createElement('button');
-      t.className = `wb-tab ${w.id === this.activeWorldBookTab ? 'active' : ''}`;
-      t.textContent = `${w.badge} ${w.name}`;
+      t.className = `wb-tab ${b.id === this.activeWorldBookTab ? 'active' : ''}`;
+      t.textContent = `${b.badge} ${b.name}`;
       t.addEventListener('click', () => {
         this.sound.playClick();
-        this.activeWorldBookTab = w.id;
+        this.activeWorldBookTab = b.id;
         this.renderWordbook();
       });
       tabsEl.appendChild(t);
     });
 
-    const curWorld = WORLDS.find((w) => w.id === this.activeWorldBookTab) || WORLDS[0];
     const grid = document.getElementById('wb-grid');
     grid.innerHTML = '';
-    curWorld.words.forEach((item) => {
+    curBank.words.forEach((item) => {
       const m = this.store.getWordMastery(item.id);
       const card = document.createElement('div');
       card.className = `wb-card ${m >= 1 ? 'mastered' : ''}`;
       card.innerHTML = `
-        <div class="wb-emoji">${item.emoji}</div>
         <div class="wb-word">${item.word}</div>
-        <div class="wb-phonics">${item.phonics}</div>
+        <div class="wb-phonics">${item.ph ? `/${item.ph}/` : item.posZh || ''}</div>
         <div class="wb-zh">${item.zh}</div>
         <div class="wb-stars">${'⭐'.repeat(m) + '☆'.repeat(3 - m)}</div>
       `;
       card.addEventListener('click', () => {
         this.sound.unlock();
-        this.sound.speak(item.word);
+        this.sound.speak(item.word, item.audio);
       });
       grid.appendChild(card);
     });
@@ -327,7 +423,7 @@ export class UIController {
     q.options.forEach((opt, i) => {
       const lbl = document.getElementById(`lane-label-${i}`);
       if (lbl) {
-        lbl.textContent = opt.style === 'pic' ? `${opt.emoji} ${opt.label}` : opt.label;
+        lbl.textContent = opt.label;
       }
     });
   }
@@ -346,7 +442,7 @@ export class UIController {
     card.classList.add('balloon');
 
     document.getElementById('prompt-mode-tag').textContent = '🎈 拼词气球冲刺';
-    document.getElementById('prompt-visual').textContent = dash.wordItem.emoji;
+    document.getElementById('prompt-visual').textContent = '🎈';
     const hits = dash.hits || [];
     const cur = dash.currentWave ?? dash.matchedCount ?? 0;
     const slotsHtml = dash.letters
@@ -457,8 +553,8 @@ export class UIController {
     res.history.forEach((h) => {
       const btn = document.createElement('button');
       btn.className = `review-chip ${h.correct ? 'ok' : 'miss'}`;
-      btn.innerHTML = `<span>${h.wordItem.emoji}</span> <b>${h.wordItem.word}</b> <span>${h.wordItem.zh}</span> <span>🔊</span>`;
-      btn.addEventListener('click', () => this.sound.speak(h.wordItem.word));
+      btn.innerHTML = `<b>${h.wordItem.word}</b> <span>${h.wordItem.zh}</span> <span>🔊</span>`;
+      btn.addEventListener('click', () => this.sound.speak(h.wordItem.word, h.wordItem.audio));
       chips.appendChild(btn);
     });
 

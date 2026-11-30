@@ -1,51 +1,6 @@
-// 面向小学生的三模式出题引擎（3 车道：更宽、更易读、反应更舒适）
-const CONFUSE_SINGLE = {
-  a: ['e', 'o', 'u', 'i'],
-  e: ['a', 'i', 'o', 'u'],
-  i: ['e', 'a', 'y', 'o'],
-  o: ['a', 'u', 'e', 'i'],
-  u: ['o', 'a', 'e', 'i'],
-  y: ['i', 'e', 'a'],
-  b: ['p', 'd'],
-  p: ['b', 'q'],
-  c: ['k', 's'],
-  k: ['c', 't'],
-  d: ['b', 't'],
-  t: ['d', 'p'],
-  g: ['j', 'k'],
-  m: ['n', 'w'],
-  n: ['m', 'r'],
-  r: ['l', 'n'],
-  l: ['r', 't'],
-  s: ['c', 'z'],
-};
-
-const CONFUSE_PAIR = {
-  ea: ['ee', 'oo', 'ai', 'oa'],
-  ee: ['ea', 'oo', 'ie', 'ai'],
-  oo: ['ee', 'ou', 'ea', 'oa'],
-  ou: ['ow', 'oo', 'ea', 'au'],
-  ow: ['ou', 'oa', 'aw', 'oo'],
-  ai: ['ay', 'ea', 'ee', 'oi'],
-  ie: ['ei', 'ee', 'ea', 'ai'],
-  ui: ['ue', 'oo', 'ea', 'ie'],
-  ue: ['ui', 'oo', 'ew', 'ea'],
-  ir: ['er', 'ur', 'ar', 'or'],
-  or: ['ar', 'er', 'ir', 'ur'],
-  ar: ['or', 'er', 'ir', 'ur'],
-  ur: ['er', 'ir', 'or', 'ar'],
-  er: ['ar', 'or', 'ir', 'ur'],
-  sh: ['ch', 'th', 'ck'],
-  ch: ['sh', 'th', 'ck'],
-  ck: ['ch', 'sh', 'ng'],
-  ng: ['nk', 'ck', 'nd'],
-  pp: ['bb', 'tt', 'll'],
-  ll: ['rr', 'tt', 'ss'],
-  gg: ['dd', 'bb', 'tt'],
-  zz: ['ss', 'tt', 'll'],
-  ph: ['gh', 'sh', 'ch'],
-  an: ['en', 'on', 'in'],
-};
+// PET 三模式出题引擎（3 车道：每道 1 个选项）
+// 题型：听音选词 / 看词选义 / 例句填空
+import { ALL_WORDS } from './wordbanks.js';
 
 function shuffle(arr) {
   const copy = [...arr];
@@ -56,97 +11,125 @@ function shuffle(arr) {
   return copy;
 }
 
+// 干扰项优先取同词性，保证难度合理；释义相同的词不能当干扰项
 function pickDistractors(target, pool, count = 2) {
-  const others = shuffle(pool.filter((w) => w.id !== target.id));
-  return others.slice(0, count);
+  const others = pool.filter((w) => w.id !== target.id);
+  const samePos = others.filter((w) => w.pos && w.pos === target.pos);
+  const rest = others.filter((w) => !w.pos || w.pos !== target.pos);
+  const picked = [];
+  const used = new Set([target.id]);
+
+  for (const bucket of [samePos, rest]) {
+    for (const w of shuffle(bucket)) {
+      if (picked.length >= count) break;
+      if (used.has(w.id) || w.zh === target.zh) continue;
+      used.add(w.id);
+      picked.push(w);
+    }
+  }
+  return picked;
 }
 
-function makePhonicsDistractors(seg) {
-  const lower = seg.toLowerCase();
-  const table = lower.length === 2 ? CONFUSE_PAIR : CONFUSE_SINGLE;
-  const base = table[lower] || (lower.length === 2 ? ['ea', 'oo', 'ar', 'ee'] : ['a', 'e', 'i', 'o', 'u']);
-  const filtered = shuffle(base.filter((x) => x !== lower));
-  return filtered.slice(0, 2);
+// 词库太小（<3 词）时用全量词表兜底
+function buildDistractorPool(words) {
+  if (words.length >= 3) return words;
+  const ids = new Set(words.map((w) => w.id));
+  return [...words, ...ALL_WORDS.filter((w) => !ids.has(w.id))];
+}
+
+// 把例句里的目标词挖空，大小写不敏感，只替换第一次出现
+function blankOutSentence(sentence, word) {
+  const idx = sentence.toLowerCase().indexOf(word.toLowerCase());
+  if (idx === -1) return null;
+  return sentence.slice(0, idx) + '_____' + sentence.slice(idx + word.length);
 }
 
 /**
- * 为指定世界生成一局 10 题（3 车道：每道 1 个选项）
- * 模式轮换：听音找词 -> 看词选图 -> 自然拼读填空，保持新鲜感
+ * 为一局比赛生成题目（3 车道：每道 1 个选项）
+ * @param {Array} words 本局使用的词库单词（来自 store.currentWords）
+ * @param {object} store 用于读取熟练度做加权
+ * @param {number} count 题目数
  */
-export function generateRoundQuestions(world, store, count = 10) {
-  const words = world.words;
-  // 优先抽复习词 & 熟练度低的词，保证学习有效
+export function generateRoundQuestions(words, store, count = 10) {
+  if (!words || words.length === 0) return [];
+
+  // 优先抽熟练度低的词，保证学习有效
   const weighted = [...words].sort((a, b) => {
     const ma = store.getWordMastery(a.id);
     const mb = store.getWordMastery(b.id);
     return ma - mb + (Math.random() - 0.5) * 1.8;
   });
   const chosen = shuffle(weighted.slice(0, Math.min(count, words.length)));
+  const pool = buildDistractorPool(words);
 
-  const modes = ['listen_word', 'word_picture', 'listen_word', 'phonics_fill', 'word_picture'];
+  const modes = ['listen_word', 'word_to_zh', 'listen_word', 'sentence_fill', 'word_to_zh'];
 
   return chosen.map((item, idx) => {
-    const mode = modes[idx % modes.length];
-    if (mode === 'word_picture') {
-      const distractors = pickDistractors(item, words, 2);
+    let mode = modes[idx % modes.length];
+
+    // 例句填空需要例句且能挖空，否则回退到听音选词
+    let blank = null;
+    if (mode === 'sentence_fill') {
+      const ex = item.ex && item.ex[0];
+      if (ex) blank = blankOutSentence(ex, item.word);
+      if (!blank) mode = 'listen_word';
+    }
+
+    if (mode === 'word_to_zh') {
+      // 看英文，选中文释义
+      const distractors = pickDistractors(item, pool, 2);
       const opts = shuffle([
-        { label: item.zh, emoji: item.emoji, isCorrect: true, style: 'pic' },
-        ...distractors.map((d) => ({ label: d.zh, emoji: d.emoji, isCorrect: false, style: 'pic' })),
+        { label: item.zh, isCorrect: true, style: 'zh' },
+        ...distractors.map((d) => ({ label: d.zh, isCorrect: false, style: 'zh' })),
       ]);
-      const answerIndex = opts.findIndex((o) => o.isCorrect);
       return {
         mode,
-        modeTag: '看词找图',
+        modeTag: '看词选义',
         wordItem: item,
-        promptVisual: '🔊',
+        promptVisual: '📖',
         promptMain: item.word,
-        promptSub: `拼读：${item.phonics}`,
+        promptSub: item.ph ? `/${item.ph}/ · 选出正确的中文意思` : '选出正确的中文意思',
         options: opts,
-        answerIndex,
+        answerIndex: opts.findIndex((o) => o.isCorrect),
         speakText: item.word,
       };
     }
 
-    if (mode === 'phonics_fill' && item.hole) {
-      const [start, len] = item.hole;
-      const seg = item.word.slice(start, start + len);
-      const pre = item.word.slice(0, start);
-      const post = item.word.slice(start + len);
-      const distractors = makePhonicsDistractors(seg);
+    if (mode === 'sentence_fill') {
+      // 例句挖空，选正确的英文单词
+      const distractors = pickDistractors(item, pool, 2);
       const opts = shuffle([
-        { label: seg, emoji: '✨', isCorrect: true, style: 'phonics' },
-        ...distractors.map((d) => ({ label: d, emoji: '🔤', isCorrect: false, style: 'phonics' })),
+        { label: item.word, isCorrect: true, style: 'word' },
+        ...distractors.map((d) => ({ label: d.word, isCorrect: false, style: 'word' })),
       ]);
-      const answerIndex = opts.findIndex((o) => o.isCorrect);
       return {
         mode,
-        modeTag: '自然拼读',
+        modeTag: '例句填空',
         wordItem: item,
-        promptVisual: item.emoji,
-        promptMain: `${pre}${'_'.repeat(len)}${post}`,
-        promptSub: `${item.zh} · 选出缺少的字母`,
+        promptVisual: '✏️',
+        promptMain: blank,
+        promptSub: `${item.zh} · 选出填入空格的单词`,
         options: opts,
-        answerIndex,
+        answerIndex: opts.findIndex((o) => o.isCorrect),
         speakText: item.word,
       };
     }
 
-    // 默认：listen_word（看图听音找英文单词）
-    const distractors = pickDistractors(item, words, 2);
+    // 默认：listen_word（听发音选英文单词）
+    const distractors = pickDistractors(item, pool, 2);
     const opts = shuffle([
-      { label: item.word, emoji: '', isCorrect: true, style: 'word' },
-      ...distractors.map((d) => ({ label: d.word, emoji: '', isCorrect: false, style: 'word' })),
+      { label: item.word, isCorrect: true, style: 'word' },
+      ...distractors.map((d) => ({ label: d.word, isCorrect: false, style: 'word' })),
     ]);
-    const answerIndex = opts.findIndex((o) => o.isCorrect);
     return {
       mode: 'listen_word',
-      modeTag: '听音找词',
+      modeTag: '听音选词',
       wordItem: item,
-      promptVisual: item.emoji,
+      promptVisual: '🔊',
       promptMain: item.zh,
-      promptSub: '听发音，骑进对应的英文门！',
+      promptSub: item.posZh ? `${item.posZh} · 听发音，骑进对应的英文门！` : '听发音，骑进对应的英文门！',
       options: opts,
-      answerIndex,
+      answerIndex: opts.findIndex((o) => o.isCorrect),
       speakText: item.word,
     };
   });

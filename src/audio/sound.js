@@ -8,6 +8,7 @@ export class SoundManager {
     this.bgmFever = false;
     this.starPitchIdx = 0;
     this.enVoice = null;
+    this.speakAudio = null;
     this._initVoices();
   }
 
@@ -15,9 +16,11 @@ export class SoundManager {
     if (typeof window === 'undefined' || !window.speechSynthesis) return;
     const pick = () => {
       const voices = window.speechSynthesis.getVoices();
+      // PET 偏英音，优先 en-GB，再退回任意英文
       this.enVoice =
-        voices.find((v) => /en-US/i.test(v.lang) && /Samantha|Aria|Jenny|Google US English/i.test(v.name)) ||
-        voices.find((v) => /en-US/i.test(v.lang)) ||
+        voices.find((v) => /en-GB/i.test(v.lang) && /Sonia|Daniel|Serena|Google UK English/i.test(v.name)) ||
+        voices.find((v) => /en-GB/i.test(v.lang)) ||
+        voices.find((v) => /en-US/i.test(v.lang) && /Samantha|Aria|Jenny/i.test(v.name)) ||
         voices.find((v) => /^en/i.test(v.lang)) ||
         null;
     };
@@ -204,16 +207,59 @@ export class SoundManager {
     }
   }
 
-  speak(text) {
+  /**
+   * 朗读一个词。
+   * 优先播放 PET 词库里的真实录音（英音 MP3），没有录音时才退回浏览器 TTS。
+   * @param {string} text 要朗读的英文
+   * @param {string} [audioPath] 相对 public 的音频路径，如 'audio/ability-424dbe.mp3'
+   */
+  speak(text, audioPath) {
     if (!this.enabled || !text) return;
+
+    if (audioPath) {
+      try {
+        this._stopSpeakAudio();
+        const audio = new Audio(encodeURI(audioPath));
+        audio.volume = 1.0;
+        this.speakAudio = audio;
+        audio.addEventListener('ended', () => {
+          if (this.speakAudio === audio) this.speakAudio = null;
+        });
+        audio.play().catch(() => {
+          // 播放失败（如自动播放被拦截）时退回 TTS
+          if (this.speakAudio === audio) this.speakAudio = null;
+          this._speakTts(text);
+        });
+        return;
+      } catch {
+        // 落到下面的 TTS 分支
+      }
+    }
+
+    this._speakTts(text);
+  }
+
+  _stopSpeakAudio() {
+    if (this.speakAudio) {
+      try {
+        this.speakAudio.pause();
+        this.speakAudio.currentTime = 0;
+      } catch {
+        // ignore
+      }
+      this.speakAudio = null;
+    }
+  }
+
+  _speakTts(text) {
     if (typeof window === 'undefined' || !window.speechSynthesis) return;
     try {
       window.speechSynthesis.cancel();
       const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = 'en-US';
+      utter.lang = 'en-GB'; // PET 偏英音，与录音保持一致
       if (this.enVoice) utter.voice = this.enVoice;
-      utter.rate = 0.88; // clear & friendly for elementary students
-      utter.pitch = 1.06;
+      utter.rate = 0.92;
+      utter.pitch = 1.02;
       utter.volume = 1.0;
       window.speechSynthesis.speak(utter);
     } catch {

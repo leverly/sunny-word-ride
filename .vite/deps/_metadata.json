@@ -1,8 +1,15 @@
 {
-  "hash": "4fdf5895",
+  "hash": "511dc667",
   "configHash": "7a6be518",
-  "lockfileHash": "e3b0c442",
-  "browserHash": "26160e5b",
-  "optimized": {},
+  "lockfileHash": "97e12b5a",
+  "browserHash": "2248dbef",
+  "optimized": {
+    "three": {
+      "src": "../../node_modules/three/build/three.module.js",
+      "file": "three.js",
+      "fileHash": "6ce7a92d",
+      "needsInterop": false
+    }
+  },
   "chunks": {}
 }

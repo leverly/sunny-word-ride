@@ -1,5 +1,5 @@
-// 本地持久化：星星、关卡星级、单词熟练度、已解锁与穿戴的 3D 装扮
-import { ALL_WORDS } from './worlds.js';
+// 本地持久化：星星、关卡星级、单词熟练度、已解锁与穿戴的 3D 装扮、当前词库与场景
+import { ALL_WORDS, DEFAULT_BANK_ID, getBankById } from './wordbanks.js';
 
 const STORAGE_KEY = 'sunny-word-ride:v1';
 
@@ -25,6 +25,8 @@ function defaultState() {
       space: 0,
     },
     wordMastery: {}, // { [wordId]: number (0..3) }
+    wordBankId: DEFAULT_BANK_ID, // 当前练习词库（难度维度）
+    worldId: 'forest', // 当前选择的 3D 场景（世界维度）
   };
 }
 
@@ -50,6 +52,9 @@ export class GameStore {
         },
         worldBestStars: { ...base.worldBestStars, ...(parsed.worldBestStars || {}) },
         wordMastery: { ...(parsed.wordMastery || {}) },
+        // 旧版本可能残留已废弃的词库/场景 id，失效则回退默认
+        wordBankId: getBankById(parsed.wordBankId || base.wordBankId).id,
+        worldId: parsed.worldId || base.worldId,
       };
     } catch {
       return defaultState();
@@ -68,6 +73,22 @@ export class GameStore {
   get soundOn() { return this.data.soundOn; }
   get speed() { return this.data.speed; }
   get equipped() { return this.data.equipped; }
+  get wordBankId() { return this.data.wordBankId; }
+  get currentBank() { return getBankById(this.data.wordBankId); }
+  get currentWords() { return this.currentBank.words; }
+  get worldId() { return this.data.worldId; }
+
+  setWorldId(worldId) {
+    if (!worldId || worldId === this.data.worldId) return;
+    this.data.worldId = worldId;
+    this.save();
+  }
+
+  setWordBank(bankId) {
+    if (!bankId || bankId === this.data.wordBankId) return;
+    this.data.wordBankId = getBankById(bankId).id;
+    this.save();
+  }
 
   setSoundOn(on) {
     this.data.soundOn = !!on;
@@ -94,8 +115,9 @@ export class GameStore {
     return this.data.wordMastery[wordId] || 0;
   }
 
-  getMasteredCount() {
-    return ALL_WORDS.filter((w) => (this.data.wordMastery[w.id] || 0) >= 1).length;
+  getMasteredCount(bankId) {
+    const words = bankId ? getBankById(bankId).words : ALL_WORDS;
+    return words.filter((w) => (this.data.wordMastery[w.id] || 0) >= 1).length;
   }
 
   getWorldBestStars(worldId) {
