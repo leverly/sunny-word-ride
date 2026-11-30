@@ -1144,3 +1144,21 @@ html, body {
   .item-btn { width: 56px; height: 56px; }
   .ride-tip { font-size: 11px; padding: 5px 12px; }
 }
+
+/* 错题本徽章：有错题时高亮提醒 */
+.mistake-bank {
+  opacity: 0.55;
+  transition: opacity 0.2s ease, transform 0.2s ease, background 0.2s ease;
+}
+
+.mistake-bank.has-mistakes {
+  opacity: 1;
+  background: #ffe4e6;
+  border-color: #ff8fa3;
+  animation: mistakePulse 2.4s ease-in-out infinite;
+}
+
+@keyframes mistakePulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.06); }
+}

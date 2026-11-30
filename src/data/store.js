@@ -24,7 +24,16 @@ function defaultState() {
       town: 0,
       space: 0,
     },
-    wordMastery: {}, // { [wordId]: number (0..3) }
+    // 记忆曲线调度表：{ [wordId]: { box, due, seen, right, wrong, last } }
+    //   box   0..5 熟练盒子（间隔递增）
+    //   due   下次该复习的时间戳（ms）
+    //   seen  累计作答次数
+    //   right 累计答对
+    //   wrong 累计答错
+    //   last  上次作答时间戳（ms）
+    wordSched: {},
+    // 错题本：答错的词 id 集合（答对两次后移出）
+    mistakes: {},
     wordBankId: DEFAULT_BANK_ID, // 当前练习词库（难度维度）
     worldId: 'forest', // 当前选择的 3D 场景（世界维度）
   };
@@ -51,7 +60,8 @@ export class GameStore {
           pets: parsed.unlocked?.pets || base.unlocked.pets,
         },
         worldBestStars: { ...base.worldBestStars, ...(parsed.worldBestStars || {}) },
-        wordMastery: { ...(parsed.wordMastery || {}) },
+        wordSched: { ...(parsed.wordSched || {}) },
+        mistakes: { ...(parsed.mistakes || {}) },
         // 旧版本可能残留已废弃的词库/场景 id，失效则回退默认
         wordBankId: getBankById(parsed.wordBankId || base.wordBankId).id,
         worldId: parsed.worldId || base.worldId,
@@ -105,19 +115,76 @@ export class GameStore {
     this.save();
   }
 
+  // ── 记忆曲线（Leitner 间隔重复）────────────────────────────────
+  // 盒子越大间隔越长；答错立即掉回盒 0，下次必现。
+  static BOX_INTERVALS = [0, 1, 2, 4, 8, 16]; // 天数
+
+  /** 取某词的调度记录（不存在则返回默认值，不写库） */
+  getSched(wordId) {
+    return this.data.wordSched[wordId] || null;
+  }
+
+  /**
+   * 记录一次作答，按记忆曲线推进或回退。
+   * @param {string} wordId 单词 id
+   * @param {boolean} correct 是否答对
+   */
   recordWordResult(wordId, correct) {
-    const cur = this.data.wordMastery[wordId] || 0;
-    this.data.wordMastery[wordId] = correct ? Math.min(3, cur + 1) : Math.max(0, cur - 1);
+    const now = Date.now();
+    const prev = this.data.wordSched[wordId] || { box: 0, due: 0, seen: 0, right: 0, wrong: 0, last: 0 };
+
+    const next = { ...prev, seen: prev.seen + 1, last: now };
+
+    if (correct) {
+      next.right = prev.right + 1;
+      next.box = Math.min(GameStore.BOX_INTERVALS.length - 1, prev.box + 1);
+      // 错题本：连续答对 2 次才移出
+      if (this.data.mistakes[wordId]) {
+        const streak = (this.data.mistakes[wordId].streak || 0) + 1;
+        if (streak >= 2) delete this.data.mistakes[wordId];
+        else this.data.mistakes[wordId] = { streak, at: now };
+      }
+    } else {
+      next.wrong = prev.wrong + 1;
+      next.box = 0; // 答错回到最短间隔
+      // 进错题本（记录连对计数用于出本）
+      this.data.mistakes[wordId] = { streak: 0, at: now };
+    }
+
+    const days = GameStore.BOX_INTERVALS[next.box];
+    // 盒 0 用「马上再来」的短间隔（10 分钟），避免同局重复刷同一个词
+    next.due = now + (days === 0 ? 10 * 60 * 1000 : days * 24 * 60 * 60 * 1000);
+
+    this.data.wordSched[wordId] = next;
     this.save();
   }
 
+  /** 兼容旧接口：把盒子映射成 0..3 的熟练度（用于星级显示） */
   getWordMastery(wordId) {
-    return this.data.wordMastery[wordId] || 0;
+    const sc = this.data.wordSched[wordId];
+    if (!sc) return 0;
+    return Math.min(3, Math.floor(sc.box / 2));
   }
 
+  /** 是否在错题本里 */
+  isMistake(wordId) {
+    return Boolean(this.data.mistakes[wordId]);
+  }
+
+  /** 当前错题数量（可限定词库） */
+  getMistakeCount(bankId) {
+    const ids = new Set(Object.keys(this.data.mistakes));
+    if (!bankId) return ids.size;
+    return getBankById(bankId).words.filter((w) => ids.has(w.id)).length;
+  }
+
+  /** 已掌握 = 盒子 >= 3（连续答对 3 次以上），且不在错题本里 */
   getMasteredCount(bankId) {
     const words = bankId ? getBankById(bankId).words : ALL_WORDS;
-    return words.filter((w) => (this.data.wordMastery[w.id] || 0) >= 1).length;
+    return words.filter((w) => {
+      const sc = this.data.wordSched[w.id];
+      return sc && sc.box >= 3 && !this.data.mistakes[w.id];
+    }).length;
   }
 
   getWorldBestStars(worldId) {

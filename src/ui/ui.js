@@ -130,7 +130,17 @@ export class UIController {
     document.getElementById('home-stars').textContent = String(this.store.stars);
     document.getElementById('home-mastered').textContent = String(this.store.getMasteredCount());
     document.getElementById('home-total').textContent = String(ALL_WORDS.length);
+    this.refreshMistakePill();
     this.renderBankPills();
+  }
+
+  // 错题本数量：只统计当前词库里的错题，答对 2 次自动移出
+  refreshMistakePill() {
+    const n = this.store.getMistakeCount(this.store.wordBankId);
+    const el = document.getElementById('home-mistakes');
+    const pill = document.getElementById('home-mistake-pill');
+    if (el) el.textContent = String(n);
+    if (pill) pill.classList.toggle('has-mistakes', n > 0);
   }
 
   // 首页词库快捷切换
@@ -152,6 +162,7 @@ export class UIController {
         this.activeWorldBookTab = b.id;
         this.renderBankPills();
         this.refreshHomeStatsOnly();
+        this.refreshMistakePill();
       });
       container.appendChild(btn);
     });
