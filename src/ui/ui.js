@@ -68,6 +68,11 @@ export class UIController {
       resultTitle: byId('result-title'),
       resCorrect: byId('res-correct'),
       resPoints: byId('res-points'),
+      resultRank: byId('result-rank'),
+      rankLabel: byId('rank-label'),
+      rankPos: byId('rank-pos'),
+      rankOf: byId('rank-of'),
+      rankBest: byId('rank-best'),
       rmBox: byId('result-mistakes'),
       rmList: byId('rm-list'),
       rmCount: byId('rm-count'),
@@ -743,10 +748,38 @@ export class UIController {
     this.el.resultTitle.textContent =
       res.ratingStars === 3 ? 'Perfect Ride!' : res.ratingStars === 2 ? 'Great Job!' : 'Ride Complete!';
 
+    this.renderRank(res.rank);
     this.renderMistakes(res.history || []);
 
     this.showScreen('result');
     this.playResultAnimations(res);
+  }
+
+  /**
+   * 排名条：最近这次得分在个人榜（历史所有局）里的位置。
+   *
+   * 只显示「第几名 / 共几局」和榜上最高分，不做长列表 ——
+   * 结算卡要塞下错题卡和按钮，孩子也只关心「这次比我以前打得怎么样」。
+   * 第一名且不是首局时换成奖杯 + New best!，让破纪录有即时反馈。
+   */
+  renderRank(rank) {
+    const box = this.el.resultRank;
+    if (!box) return;
+    if (!rank || !rank.total) {
+      box.classList.add('hidden');
+      return;
+    }
+    box.classList.remove('hidden');
+
+    const hero = rank.isBest && rank.total > 1;
+    box.classList.toggle('is-best', hero);
+    this.el.rankLabel.textContent = hero ? 'New best!' : 'Rank';
+    this.el.rankPos.textContent = `#${rank.rank}`;
+    this.el.rankOf.textContent = `of ${rank.total} ride${rank.total === 1 ? '' : 's'}`;
+    this.el.rankBest.textContent = `Best ${rank.best}`;
+    // 冠军用奖杯、其余用奖牌：形状差异让「第几名」不靠颜色也能看懂
+    const use = box.querySelector('.rank-ic use');
+    if (use) use.setAttribute('href', hero ? '#ic-trophy' : '#ic-medal');
   }
 
   /**

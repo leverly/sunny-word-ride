@@ -13,6 +13,9 @@ const GATE_SPAWN_Z = -74;
 // 实际窗口 = 基准 × 题目认知负荷(load) × DDA 系数
 const THINK_BASE = 3.15;
 
+// 每局单词数：一局固定 30 个词，结算后按本局得分排进个人榜
+export const ROUND_SIZE = 30;
+
 export class RideEngine {
   constructor({ world3d, store, sound, callbacks }) {
     this.world3d = world3d;
@@ -68,15 +71,18 @@ export class RideEngine {
     this.world3d.clearEntities();
     this._clearSpeakTimers();
 
-    // 题目来自当前选中的词库，与场景主题解耦
+    // 题目来自当前选中的词库，与场景主题解耦。一局固定 30 个词。
     this.bank = this.store.currentBank;
-    const count = opts.count || 10;
+    const count = opts.count || ROUND_SIZE;
     if (opts.drillMistakes) {
       // 错题专练：只练错题本里的词。
       // 错题不足时用当前词库补齐，保证「专练」永远可进入（按钮不会点了没反应）。
       const wrongIds = this.store.getMistakeIds(this.bank.id);
       const drillWords = this.bank.words.filter((w) => wrongIds.has(w.id));
-      const target = Math.max(4, Math.min(count, Math.max(drillWords.length, 4)));
+      // 专练一局最多 10 个词：正式局是 30 词，但连续练 30 个错词太累，
+      // 这里保留原来的专练长度，不跟着正式局一起放大。
+      const DRILL_MAX = 10;
+      const target = Math.max(4, Math.min(DRILL_MAX, count, Math.max(drillWords.length, 4)));
       let chosen;
       if (drillWords.length >= 4) {
         chosen = drillWords.slice(0, target);
@@ -438,11 +444,28 @@ export class RideEngine {
     this.sound.stopBgm();
     this.sound.playWin();
 
-    const ratingStars = this.correctCount >= 9 ? 3 : this.correctCount >= 6 ? 2 : 1;
+    const total = this.questions.length;
+    // 星级按正确率换算：题量变成 30 后，「9/10」这类绝对门槛会失真
+    const ratingStars =
+      this.correctCount >= Math.ceil(total * 0.9) ? 3
+        : this.correctCount >= Math.ceil(total * 0.6) ? 2
+          : 1;
     const bonus = ratingStars * 5;
     const totalStars = this.roundStars + bonus;
 
     this.store.recordWorldResult(this.worldCfg.id, ratingStars, totalStars);
+    // 记进个人排行榜，拿到本局得分所在名次（结算页展示）。
+    // 错题专练是练习模式（题量随错题数变化），不参与 30 词正式局的排名，
+    // 否则练几道错题永远垫底，孩子看着像是在退步。
+    const rank = this.isDrill
+      ? null
+      : this.store.recordRun({
+        score: totalStars,
+        correct: this.correctCount,
+        total,
+        worldId: this.worldCfg.id,
+        bankId: this.bank?.id,
+      });
 
     this.world3d.rider.triggerCheer();
     this.world3d.vfx.burst(0, 2.8, -1.5, 65);
@@ -456,6 +479,7 @@ export class RideEngine {
       maxCombo: this.maxCombo,
       history: this.history,
       dda: this.dda,
+      rank,
     });
   }
 
@@ -465,8 +489,8 @@ export class RideEngine {
       gateProgress = Math.max(0, Math.min(1, (this.activeGate.z - GATE_SPAWN_Z) / (0 - GATE_SPAWN_Z)));
     }
     return {
-      qNum: Math.min(this.qIndex + 1, this.questions.length || 10),
-      qTotal: this.questions.length || 10,
+      qNum: Math.min(this.qIndex + 1, this.questions.length || ROUND_SIZE),
+      qTotal: this.questions.length || ROUND_SIZE,
       stars: this.roundStars,
       combo: this.combo,
       lane: this.lane,

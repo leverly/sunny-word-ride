@@ -197,7 +197,7 @@
           </button>
           <div class="hud-chip progress-chip">
             <svg class="ic chip-ic flag-ic"><use href="#ic-flag"/></svg>
-            <span id="hud-progress">1 / 10</span>
+            <span id="hud-progress">1 / 30</span>
           </div>
           <div class="hud-chip star-chip">
             <svg class="ic chip-ic star-ic"><use href="#ic-star"/></svg>
@@ -301,7 +301,7 @@
 
         <div class="pause-stats">
           <div class="pause-stat">
-            <span class="ps-val" id="pause-progress">1 / 10</span>
+            <span class="ps-val" id="pause-progress">1 / 30</span>
             <span class="ps-lbl">Progress</span>
           </div>
           <div class="pause-stat">
@@ -347,10 +347,21 @@
         <h2 id="result-title" class="result-title">Ride Complete!</h2>
 
         <p class="result-line">
-          <span id="res-correct">10 / 10</span>
+          <span id="res-correct">0 / 30</span>
           <span class="result-dot">·</span>
           <span id="res-points"><span id="res-points-num">+35</span> <svg class="ic star-inline"><use href="#ic-star"/></svg></span>
         </p>
+
+        <!-- 排名条：最近这次得分在个人榜（历史所有局）里的位置 -->
+        <div id="result-rank" class="result-rank hidden" role="status" aria-live="polite">
+          <span class="rank-ic" aria-hidden="true"><svg class="ic"><use href="#ic-medal"/></svg></span>
+          <span class="rank-text">
+            <span id="rank-label" class="rank-label">Rank</span>
+            <b id="rank-pos" class="rank-pos">#1</b>
+            <span id="rank-of" class="rank-of">of 1 ride</span>
+          </span>
+          <span id="rank-best" class="rank-best">Best 0</span>
+        </div>
 
         <!-- 本局错题卡：可听读、可当场看解析（错题闭环） -->
         <div id="result-mistakes" class="result-mistakes hidden">

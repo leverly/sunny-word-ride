@@ -3,6 +3,9 @@ import { ALL_WORDS, DEFAULT_BANK_ID, getBankById } from './wordbanks.js';
 
 const STORAGE_KEY = 'sunny-word-ride:v1';
 
+// 个人排行榜最多保留的局数：再多也只是一串数字，还会把存档撑大
+const MAX_RUNS = 60;
+
 function defaultState() {
   return {
     stars: 30, // 新手赠送 30 颗星，方便孩子很快体验车库换装！
@@ -41,6 +44,9 @@ function defaultState() {
     wordSched: {},
     // 错题本：答错的词 id 集合（答对两次后移出）
     mistakes: {},
+    // 个人排行榜：每局结束记一条 { at, score, correct, total, worldId, bankId }
+    //   score = 本局总星数（结算页「+N」的那个得分），排名按它从高到低算
+    runs: [],
     wordBankId: DEFAULT_BANK_ID, // 当前练习词库（难度维度）
     worldId: 'forest', // 当前选择的 3D 场景（世界维度）
   };
@@ -70,6 +76,10 @@ export class GameStore {
         volumes: { ...base.volumes, ...(parsed.volumes || {}) },
         wordSched: { ...(parsed.wordSched || {}) },
         mistakes: { ...(parsed.mistakes || {}) },
+        // 旧存档没有排行榜：给空数组即可，第一次结算时自动建榜
+        runs: Array.isArray(parsed.runs)
+          ? parsed.runs.filter((r) => r && Number.isFinite(Number(r.score)))
+          : [],
         // 旧版本可能残留已废弃的词库/场景 id，失效则回退默认
         wordBankId: getBankById(parsed.wordBankId || base.wordBankId).id,
         worldId: parsed.worldId || base.worldId,
@@ -243,6 +253,46 @@ export class GameStore {
     }
     this.data.stars += collectedStars;
     this.save();
+  }
+
+  // ── 个人排行榜 ─────────────────────────────────────────────
+  /**
+   * 记一局成绩，并算出它在个人排行榜上的名次。
+   *
+   * 得分 = 本局总星数（结算页「+N」），跨词库、跨场景统一记一张榜：
+   * 孩子关心的是「这次比我自己以前所有局打得怎么样」。
+   * 同分并列（同分时再比答对数，都相同则共享同一名次）。
+   *
+   * @returns {{rank:number, total:number, best:number, isBest:boolean}}
+   */
+  recordRun({ score, correct = 0, total = 0, worldId, bankId }) {
+    const run = {
+      at: Date.now(),
+      score: Math.max(0, Math.round(Number(score) || 0)),
+      correct: Math.max(0, Math.round(Number(correct) || 0)),
+      total: Math.max(0, Math.round(Number(total) || 0)),
+      worldId: worldId || this.data.worldId,
+      bankId: bankId || this.data.wordBankId,
+    };
+    const runs = this.data.runs;
+    runs.push(run);
+    // 只留最近的 MAX_RUNS 局，避免存档无限膨胀
+    if (runs.length > MAX_RUNS) runs.splice(0, runs.length - MAX_RUNS);
+    this.save();
+    return this.getRunRank(run);
+  }
+
+  /** 某一局在榜上的名次：比我高的局数 + 1 */
+  getRunRank(run) {
+    const runs = this.data.runs;
+    let ahead = 0;
+    let best = 0;
+    for (const r of runs) {
+      if (r.score > best) best = r.score;
+      if (r === run) continue;
+      if (r.score > run.score || (r.score === run.score && r.correct > run.correct)) ahead++;
+    }
+    return { rank: ahead + 1, total: runs.length, best, isBest: ahead === 0 };
   }
 
   isUnlocked(category, id) {
