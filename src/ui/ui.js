@@ -327,8 +327,10 @@ export class UIController {
   updateHud(hud) {
     document.getElementById('hud-progress').textContent = `${hud.qNum} / ${hud.qTotal}`;
     // 星星 / 连击：只在数值增加时闪一下，避免每帧重播动画
-    this._pulseOnIncrease('hud-stars', hud.stars, 'hud-chip star-chip');
-    this._pulseOnIncrease('hud-combo', hud.combo, 'hud-chip combo-chip');
+    // 星星：收一颗滚一下 + 气泡上冒一个 +1
+    this._pulseOnIncrease('hud-stars', hud.stars, { duration: 420, showDelta: true });
+    // 连击：同样滚动，节奏更利落
+    this._pulseOnIncrease('hud-combo', hud.combo, { duration: 200 });
     document.getElementById('gate-dist-fill').style.width = `${Math.round(hud.gateProgress * 100)}%`;
 
     const feverFill = document.getElementById('fever-fill');
@@ -341,15 +343,52 @@ export class UIController {
     this.highlightLaneBtn(hud.lane);
   }
 
-  /** HUD 数字：值增加时给所在 chip 加一次脉冲 */
-  _pulseOnIncrease(elId, value, chipSelector) {
+  /**
+   * HUD 数字（星星 / 连击）更新：值上升时滚动上涨 + 徽章脉冲。
+   *
+   * 注意：updateHud 每帧都会调用，所以「值没变」时必须完全不动 textContent，
+   * 否则每帧重写会把滚动动画打断（看起来就是直接跳）。
+   */
+  _pulseOnIncrease(elId, value, opts = {}) {
     const el = document.getElementById(elId);
     if (!el) return;
-    const prev = el.dataset.val === undefined ? null : Number(el.dataset.val);
     const next = Number(value) || 0;
+    const prevRaw = el.dataset.val;
+    const prev = prevRaw === undefined ? null : Number(prevRaw);
+
+    // 首次渲染：直接落值
+    if (prev === null) {
+      el.dataset.val = String(next);
+      el.textContent = String(next);
+      return;
+    }
+
+    // 值没变：不做任何事（保住正在跑的滚动动画）
+    if (next === prev) return;
+
     el.dataset.val = String(next);
-    el.textContent = String(next);
-    if (prev === null || next <= prev) return;
+
+    // 下降（新一局重置）：立即落值，不滚动
+    if (next < prev) {
+      cancelAnimationFrame(el._rollRaf);
+      el.textContent = String(next);
+      return;
+    }
+
+    // 上升：滚动
+    if (opts.roll !== false) {
+      this._rollNumber(el, prev, next, opts.duration ?? 300);
+    } else {
+      el.textContent = String(next);
+    }
+
+    // 气泡上冒一个「+N」，让加分动作看得见
+    if (opts.showDelta) {
+      this._popDelta(el, next - prev);
+    }
+
+    // 徽章脉冲
+    if (opts.pulse === false) return;
     const chip = el.closest('.hud-chip');
     if (!chip) return;
     chip.classList.remove('chip-pop');
@@ -357,6 +396,35 @@ export class UIController {
     chip.classList.add('chip-pop');
     clearTimeout(chip._popTimer);
     chip._popTimer = setTimeout(() => chip.classList.remove('chip-pop'), 620);
+  }
+
+  /** 在数值气泡上方冒一个「+N」，向上飘并淡出 */
+  _popDelta(el, delta) {
+    const host = el.closest('.hud-chip');
+    if (!host || delta <= 0) return;
+    const tag = document.createElement('span');
+    tag.className = 'hud-delta';
+    tag.textContent = `+${delta}`;
+    host.appendChild(tag);
+    setTimeout(() => tag.remove(), 1100);
+  }
+
+  /** 整数从 from 滚到 to（easeOutCubic）*/
+  _rollNumber(el, from, to, duration) {
+    cancelAnimationFrame(el._rollRaf);
+    const t0 = performance.now();
+    const delta = to - from;
+    const step = (now) => {
+      const t = Math.min(1, (now - t0) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      el.textContent = String(Math.round(from + delta * eased));
+      if (t < 1) {
+        el._rollRaf = requestAnimationFrame(step);
+      } else {
+        el.textContent = String(to);
+      }
+    };
+    el._rollRaf = requestAnimationFrame(step);
   }
 
   highlightLaneBtn(laneIdx) {

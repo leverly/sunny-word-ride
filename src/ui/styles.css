@@ -528,6 +528,7 @@ html, body {
 }
 
 .hud-chip {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -538,6 +539,17 @@ html, body {
   font-size: 17px;
   font-weight: 900;
   box-shadow: var(--shadow-md);
+  /* 数字滚动时保持等宽，避免气泡左右抖动 */
+  font-variant-numeric: tabular-nums;
+}
+
+/* 星星数字：滚动时给一点发光，强调「在涨」 */
+.hud-chip .hud-num,
+#hud-stars,
+#hud-combo {
+  font-variant-numeric: tabular-nums;
+  display: inline-block;
+  min-width: 1ch;
 }
 
 .combo-chip {
@@ -1480,6 +1492,39 @@ html, body {
 .tiny-ui .jump-btn,
 .tiny-ui .dash-btn small,
 .tiny-ui .jump-btn small,
+
+/* 星星气泡下方冒出的「+1」飞字（顶部栏空间不足，所以向下飘） */
+.hud-delta {
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  margin-top: 2px;
+  transform: translateX(-50%);
+  /* 做成小胶囊，保证在天空/草地等任何背景上都清晰 */
+  font-size: 13px;
+  font-weight: 900;
+  line-height: 1;
+  color: #ffffff;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #ffc93c 0%, #ff9500 100%);
+  border: 2px solid #ffffff;
+  box-shadow: 0 3px 8px rgba(255, 149, 0, 0.5);
+  pointer-events: none;
+  white-space: nowrap;
+  z-index: 3;
+  animation: hudDeltaFloat 1.05s cubic-bezier(0.2, 0.9, 0.3, 1) forwards;
+}
+
+/* 先弹出来并稳定停留约 0.6s，最后再淡出——让「+1」看得清 */
+@keyframes hudDeltaFloat {
+  0%   { opacity: 0; transform: translate(-50%, -8px) scale(0.6); }
+  14%  { opacity: 1; transform: translate(-50%, 2px) scale(1.16); }
+  30%  { opacity: 1; transform: translate(-50%, 5px) scale(1.02); }
+  72%  { opacity: 1; transform: translate(-50%, 14px) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, 22px) scale(0.96); }
+}
+
 /* 错题本徽章：有错题时高亮提醒 */
 .mistake-bank {
   opacity: 0.55;
