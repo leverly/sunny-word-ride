@@ -84,9 +84,6 @@ html, body {
 
 .screen button,
 .screen .world-card,
-.screen .garage-opt,
-.screen .wb-card,
-.screen .wb-tab,
 .screen .review-chip,
 .screen .bank-pill,
 .screen .speed-pill {
@@ -304,12 +301,6 @@ html, body {
   justify-content: center;
 }
 
-.home-sub-actions {
-  display: flex;
-  gap: 12px;
-  justify-content: center;
-}
-
 /* ── Screen Header ── */
 .screen-header {
   display: flex;
@@ -414,26 +405,6 @@ html, body {
 }
 
 /* 底部：选择摘要 + 速度 + 开始 */
-.map-bottom-bar {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 26px;
-  margin: 20px auto 0;
-  padding: 14px 30px;
-  background: rgba(255, 255, 255, 0.93);
-  border-radius: 999px;
-  box-shadow: var(--shadow-lg);
-  width: fit-content;
-  max-width: 96vw;
-}
-
-/* 按钮的脉冲放大动画需要额外余量，避免压到左侧摘要 */
-.map-bottom-bar #btn-start-ride {
-  margin-right: 4px;
-}
-
 .map-selection-summary {
   display: inline-flex;
   align-items: center;
@@ -973,167 +944,6 @@ html, body {
   gap: 12px;
 }
 
-/* ── 7. 3D Garage Screen ── */
-#screen-garage {
-  pointer-events: none;
-}
-
-.garage-layout {
-  flex: 1;
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 20px;
-}
-
-.garage-stage-hint {
-  background: rgba(20, 28, 58, 0.52);
-  color: #ffffff;
-  padding: 8px 16px;
-  border-radius: 999px;
-  font-size: 14px;
-  font-weight: 700;
-  backdrop-filter: blur(6px);
-}
-
-.garage-panel {
-  width: 390px;
-  max-width: 100%;
-  background: rgba(255, 253, 247, 0.94);
-  backdrop-filter: blur(10px);
-  border: 4px solid #ffffff;
-  border-radius: 28px;
-  padding: 18px 20px;
-  box-shadow: var(--shadow-lg);
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  pointer-events: auto;
-  align-self: center;
-}
-
-.garage-section h3 {
-  font-size: 15px;
-  font-weight: 900;
-  color: #475569;
-  margin-bottom: 8px;
-}
-
-.garage-options {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 8px;
-}
-
-.garage-opt {
-  border: 3px solid #e2e8f0;
-  background: #ffffff;
-  border-radius: 16px;
-  padding: 10px 12px;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-family: inherit;
-  text-align: left;
-  transition: transform 0.12s, border-color 0.12s;
-}
-
-.garage-opt:hover { transform: translateY(-2px); }
-.garage-opt.equipped {
-  border-color: #2ec46a;
-  background: #ecfdf5;
-}
-.garage-opt.locked {
-  opacity: 0.85;
-}
-
-.garage-opt-icon {
-  font-size: 24px;
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.garage-opt-info {
-  display: flex;
-  flex-direction: column;
-}
-.garage-opt-name { font-size: 14px; font-weight: 900; color: var(--navy); }
-.garage-opt-status { font-size: 12px; font-weight: 800; color: #f59e0b; }
-.garage-opt.equipped .garage-opt-status { color: #16a34a; }
-
-/* ── 8. Interactive Wordbook ── */
-#screen-wordbook {
-  background: rgba(18, 28, 60, 0.56);
-  backdrop-filter: blur(10px);
-  pointer-events: auto;
-}
-
-.wb-tabs {
-  display: flex;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-bottom: 16px;
-}
-
-.wb-tab {
-  border: 3px solid rgba(255, 255, 255, 0.7);
-  background: rgba(255, 255, 255, 0.88);
-  color: var(--navy);
-  font-family: inherit;
-  font-size: 15px;
-  font-weight: 900;
-  padding: 8px 18px;
-  border-radius: 999px;
-  cursor: pointer;
-}
-
-.wb-tab.active {
-  background: #ffd166;
-  border-color: #ffffff;
-  transform: scale(1.05);
-}
-
-.wb-grid {
-  flex: 1;
-  overflow-y: auto;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
-  gap: 12px;
-  max-width: 1080px;
-  width: 100%;
-  margin: 0 auto;
-  padding-bottom: 20px;
-}
-
-.wb-card {
-  background: rgba(255, 253, 247, 0.96);
-  border: 3px solid #ffffff;
-  border-radius: 22px;
-  padding: 14px;
-  text-align: center;
-  cursor: pointer;
-  box-shadow: var(--shadow-md);
-  transition: transform 0.14s;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.wb-card:hover { transform: translateY(-3px) scale(1.02); }
-.wb-card.mastered { border-color: #4ade80; }
-
-.wb-word { font-size: 20px; font-weight: 900; color: var(--navy); }
-.wb-phonics { font-size: 12px; font-weight: 800; color: #38b6ff; }
-.wb-zh { font-size: 14px; font-weight: 800; color: #475569; }
-.wb-stars { font-size: 13px; margin-top: 2px; }
-
 /* Speed lines & onboarding tip & quick dash button */
 .speed-lines {
   position: fixed;
@@ -1228,8 +1038,6 @@ html, body {
   .prompt-card { min-width: 0; width: 100%; }
   .lane-controls { grid-template-columns: repeat(4, minmax(72px, 1fr)); gap: 8px; }
   .lane-btn { font-size: 16px; padding: 10px 6px; }
-  .garage-layout { flex-direction: column; justify-content: flex-end; }
-  .garage-panel { width: 100%; }
 }
 
 /* ── 仅横屏：竖屏时全屏提示 ── */
@@ -1303,7 +1111,6 @@ html, body {
   .bank-pill { font-size: 12px; padding: 5px 9px; }
   .bank-pill small { font-size: 10px; }
   .btn-xl { font-size: 20px; padding: 10px 30px; }
-  .home-sub-actions .btn-secondary { font-size: 13px; padding: 8px 14px; }
   .pill-badge { font-size: 14px; padding: 5px 12px; }
   .icon-btn { width: 38px; height: 38px; font-size: 17px; }
 
@@ -1318,8 +1125,7 @@ html, body {
   .world-stars { font-size: 12px; padding: 2px 8px; }
   .world-name { font-size: 15px; }
   .world-picked { font-size: 11px; padding: 3px 9px; }
-  .map-bottom-bar { margin-top: 0; padding: 4px 12px; }
-  .map-bottom-bar #btn-start-ride { padding: 8px 26px; font-size: 18px; }
+  .map-stage #btn-start-ride { padding: 8px 26px; font-size: 18px; }
 
   /* 骑行 HUD 在矮横屏下收紧，避免溢出 */
   #screen-hud { padding: 8px 12px 10px; }

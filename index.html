@@ -40,15 +40,6 @@
           <span class="btn-icon">🚲</span>
           <span>出发冒险</span>
         </button>
-
-        <div class="home-sub-actions">
-          <button id="btn-open-garage" class="btn-secondary">
-            <span>🎨</span> 骑手车库
-          </button>
-          <button id="btn-open-wordbook" class="btn-secondary">
-            <span>📚</span> 单词图鉴
-          </button>
-        </div>
       </div>
     </section>
 
@@ -63,12 +54,10 @@
       <div class="map-stage">
         <div id="world-grid" class="world-grid"></div>
 
-        <div class="map-bottom-bar">
-          <button id="btn-start-ride" class="btn-primary btn-xl pulse-btn">
-            <span class="btn-icon">🚲</span>
-            <span>开始骑行</span>
-          </button>
-        </div>
+        <button id="btn-start-ride" class="btn-primary btn-xl pulse-btn">
+          <span class="btn-icon">🚲</span>
+          <span>开始骑行</span>
+        </button>
       </div>
     </section>
 
@@ -221,47 +210,6 @@
       </div>
     </section>
 
-    <!-- 7. 3D Garage Screen (Rider / Bike / Pet Customization) -->
-    <section id="screen-garage" class="screen">
-      <div class="screen-header">
-        <button id="btn-garage-back" class="btn-back">← 返回</button>
-        <h2>🎨 骑手车库</h2>
-        <div class="pill-badge star-bank"><span>⭐</span><span id="garage-stars">0</span></div>
-      </div>
-
-      <div class="garage-layout">
-        <div class="garage-stage-hint">👆 左右拖动或欣赏你的 3D 骑手！</div>
-        <div class="garage-panel">
-          <div class="garage-section">
-            <h3>选择动物骑手</h3>
-            <div id="garage-riders" class="garage-options"></div>
-          </div>
-          <div class="garage-section">
-            <h3>座驾涂装</h3>
-            <div id="garage-bikes" class="garage-options"></div>
-          </div>
-          <div class="garage-section">
-            <h3>伴飞小精灵</h3>
-            <div id="garage-pets" class="garage-options"></div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 8. Interactive Wordbook Screen -->
-    <section id="screen-wordbook" class="screen">
-      <div class="screen-header">
-        <button id="btn-wordbook-back" class="btn-back">← 返回</button>
-        <h2>📚 我的单词图鉴</h2>
-        <div class="pill-badge word-bank">
-          <span>✨</span>
-          <span id="wb-progress">0 / 80</span>
-        </div>
-      </div>
-
-      <div id="wb-tabs" class="wb-tabs"></div>
-      <div id="wb-grid" class="wb-grid"></div>
-    </section>
   </div>
 
   <!-- 竖屏提示：本游戏仅支持横屏 -->

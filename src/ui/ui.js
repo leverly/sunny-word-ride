@@ -1,6 +1,5 @@
 import { WORLDS } from '../data/worlds.js';
-import { WORD_BANKS, ALL_WORDS, getBankById } from '../data/wordbanks.js';
-import { RIDERS, BIKES, PETS } from '../data/customization.js';
+import { WORD_BANKS, ALL_WORDS } from '../data/wordbanks.js';
 import { POWERUP_META } from '../world/entities.js';
 
 export class UIController {
@@ -15,8 +14,6 @@ export class UIController {
       map: document.getElementById('screen-map'),
       hud: document.getElementById('screen-hud'),
       result: document.getElementById('screen-result'),
-      garage: document.getElementById('screen-garage'),
-      wordbook: document.getElementById('screen-wordbook'),
     };
     this.currentScreen = 'home';
     this.activeWorldBookTab = this.store.wordBankId;
@@ -39,12 +36,6 @@ export class UIController {
     } else if (name === 'map') {
       this.world3d.setMode('home');
       this.renderWorldMap();
-    } else if (name === 'garage') {
-      this.world3d.setMode('garage');
-      this.renderGarage();
-    } else if (name === 'wordbook') {
-      this.world3d.setMode('home');
-      this.renderWordbook();
     }
   }
 
@@ -55,17 +46,6 @@ export class UIController {
       this.sound.playClick();
       this.showScreen('map');
     });
-    document.getElementById('btn-open-garage').addEventListener('click', () => {
-      this.sound.unlock();
-      this.sound.playClick();
-      this.showScreen('garage');
-    });
-    document.getElementById('btn-open-wordbook').addEventListener('click', () => {
-      this.sound.unlock();
-      this.sound.playClick();
-      this.showScreen('wordbook');
-    });
-
     // 地图页：场景 + 词库都选好后，统一开始
     document.getElementById('btn-start-ride').addEventListener('click', () => {
       this.startSelectedRide();
@@ -83,14 +63,6 @@ export class UIController {
 
     // Back buttons
     document.getElementById('btn-map-back').addEventListener('click', () => {
-      this.sound.playClick();
-      this.showScreen('home');
-    });
-    document.getElementById('btn-garage-back').addEventListener('click', () => {
-      this.sound.playClick();
-      this.showScreen('home');
-    });
-    document.getElementById('btn-wordbook-back').addEventListener('click', () => {
       this.sound.playClick();
       this.showScreen('home');
     });
@@ -152,25 +124,6 @@ export class UIController {
       this.sound.playClick();
       this.showScreen('map');
     });
-
-    // Drag to spin 3D rider in Garage!
-    let dragging = false;
-    let lastX = 0;
-    const canvas = document.getElementById('game-canvas');
-    canvas.addEventListener('pointerdown', (e) => {
-      if (this.currentScreen === 'garage') {
-        dragging = true;
-        lastX = e.clientX;
-      }
-    });
-    window.addEventListener('pointermove', (e) => {
-      if (dragging && this.currentScreen === 'garage') {
-        const dx = e.clientX - lastX;
-        lastX = e.clientX;
-        this.world3d.garageYaw += dx * 0.012;
-      }
-    });
-    window.addEventListener('pointerup', () => { dragging = false; });
   }
 
   refreshHome() {
@@ -251,93 +204,6 @@ export class UIController {
     this.sound.playClick();
     this.lastPlayedWorld = w;
     this.handlers.onStartWorld(w);
-  }
-
-  renderGarage() {
-    document.getElementById('garage-stars').textContent = String(this.store.stars);
-    const eq = this.store.equipped;
-
-    const fillList = (elId, items, catKey, eqKey, renderIcon) => {
-      const el = document.getElementById(elId);
-      el.innerHTML = '';
-      items.forEach((item) => {
-        const unlocked = this.store.isUnlocked(catKey, item.id);
-        const equipped = eq[eqKey] === item.id;
-        const btn = document.createElement('button');
-        btn.className = `garage-opt ${equipped ? 'equipped' : ''} ${!unlocked ? 'locked' : ''}`;
-        const statusText = equipped ? '✔ 已装备' : unlocked ? '点击装备' : `⭐ ${item.cost} 解锁`;
-        btn.innerHTML = `
-          <span class="garage-opt-icon" style="${item.colorHex ? `background:${item.colorHex}` : ''}">${renderIcon(item)}</span>
-          <span class="garage-opt-info">
-            <span class="garage-opt-name">${item.name}</span>
-            <span class="garage-opt-status">${statusText}</span>
-          </span>
-        `;
-        btn.addEventListener('click', () => {
-          const res = this.store.unlockAndEquip(catKey, eqKey, item.id, item.cost);
-          if (res.ok) {
-            this.world3d.setEquipped(this.store.equipped);
-            this.world3d.rider.triggerCheer();
-            if (res.newlyUnlocked) {
-              this.sound.playWin();
-              this.world3d.vfx.burst(0, 1.8, 0, 32);
-              this.showFloatingText(`🎉 解锁 ${item.name}！`, '#ffd166');
-            } else {
-              this.sound.playClick();
-            }
-            this.renderGarage();
-          } else {
-            this.sound.playWrong();
-            this.showFloatingText(`还需要 ${item.cost - this.store.stars} 颗星星哦！`, '#ff85a1');
-          }
-        });
-        el.appendChild(btn);
-      });
-    };
-
-    fillList('garage-riders', RIDERS, 'riders', 'rider', (r) => r.emoji);
-    fillList('garage-bikes', BIKES, 'bikes', 'bike', () => '🚲');
-    fillList('garage-pets', PETS, 'pets', 'pet', (p) => p.emoji);
-  }
-
-  renderWordbook() {
-    const curBank = getBankById(this.activeWorldBookTab);
-    this.activeWorldBookTab = curBank.id;
-    document.getElementById('wb-progress').textContent =
-      `${this.store.getMasteredCount(curBank.id)} / ${curBank.words.length}`;
-
-    const tabsEl = document.getElementById('wb-tabs');
-    tabsEl.innerHTML = '';
-    WORD_BANKS.forEach((b) => {
-      const t = document.createElement('button');
-      t.className = `wb-tab ${b.id === this.activeWorldBookTab ? 'active' : ''}`;
-      t.textContent = `${b.badge} ${b.name}`;
-      t.addEventListener('click', () => {
-        this.sound.playClick();
-        this.activeWorldBookTab = b.id;
-        this.renderWordbook();
-      });
-      tabsEl.appendChild(t);
-    });
-
-    const grid = document.getElementById('wb-grid');
-    grid.innerHTML = '';
-    curBank.words.forEach((item) => {
-      const m = this.store.getWordMastery(item.id);
-      const card = document.createElement('div');
-      card.className = `wb-card ${m >= 1 ? 'mastered' : ''}`;
-      card.innerHTML = `
-        <div class="wb-word">${item.word}</div>
-        <div class="wb-phonics">${item.ph ? `/${item.ph}/` : item.posZh || ''}</div>
-        <div class="wb-zh">${item.zh}</div>
-        <div class="wb-stars">${'⭐'.repeat(m) + '☆'.repeat(3 - m)}</div>
-      `;
-      card.addEventListener('click', () => {
-        this.sound.unlock();
-        this.sound.speak(item.word, item.audio);
-      });
-      grid.appendChild(card);
-    });
   }
 
   showCountdown(text) {
