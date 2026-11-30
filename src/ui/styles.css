@@ -449,6 +449,9 @@ html, body {
 
 /* ── 3. Riding HUD ── */
 #screen-hud {
+  /* 保持 .screen 的全屏绝对定位，同时作为反馈浮层的定位祖先 */
+  position: absolute;
+  inset: 0;
   justify-content: space-between;
   padding: 14px 18px 18px;
 }
@@ -611,19 +614,25 @@ html, body {
 }
 
 /* Gentle feedback banner tucked below prompt card (never blocks center track!) */
+/* 答题反馈：绝对定位浮层，不占布局空间、不遮挡题卡 */
 .feedback-banner {
-  align-self: center;
-  margin-top: 8px;
+  position: absolute;
+  left: 50%;
+  bottom: 92px;
+  transform: translateX(-50%);
   display: inline-flex;
   align-items: center;
   gap: 12px;
-  padding: 10px 20px;
-  border-radius: 20px;
+  padding: 8px 18px;
+  border-radius: 18px;
   border: 3px solid #ffffff;
   box-shadow: var(--shadow-md);
   background: #d8f8e1;
   color: #134e2a;
-  animation: popIn 0.2s ease;
+  pointer-events: none;
+  z-index: 5;
+  max-width: min(520px, 88vw);
+  animation: feedbackPop 0.18s ease;
 }
 
 .feedback-banner.wrong {
@@ -635,9 +644,14 @@ html, body {
   display: none;
 }
 
-.feedback-emoji { font-size: 28px; }
-.feedback-title { font-size: 16px; font-weight: 900; }
-.feedback-detail { font-size: 14px; font-weight: 800; opacity: 0.9; }
+.feedback-emoji { font-size: 24px; }
+.feedback-title { font-size: 15px; font-weight: 900; }
+.feedback-detail { font-size: 13px; font-weight: 800; opacity: 0.9; }
+
+@keyframes feedbackPop {
+  from { opacity: 0; transform: translate(-50%, 8px) scale(0.94); }
+  to { opacity: 1; transform: translateX(-50%) scale(1); }
+}
 
 @keyframes popIn {
   from { opacity: 0; transform: translateY(-8px) scale(0.92); }
@@ -1143,6 +1157,10 @@ html, body {
   .dash-btn, .jump-btn { width: 56px; height: 56px; font-size: 18px; }
   .item-btn { width: 56px; height: 56px; }
   .ride-tip { font-size: 11px; padding: 5px 12px; }
+  .feedback-banner { bottom: 68px; padding: 6px 14px; }
+  .feedback-emoji { font-size: 20px; }
+  .feedback-title { font-size: 13px; }
+  .feedback-detail { font-size: 11px; }
 }
 
 /* 错题本徽章：有错题时高亮提醒 */
