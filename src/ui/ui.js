@@ -71,7 +71,7 @@ export class UIController {
     document.getElementById('btn-pause').addEventListener('click', () => {
       this.sound.playClick();
       this.handlers.onPause();
-      document.getElementById('pause-overlay').classList.remove('hidden');
+      this.showPause();
     });
     document.getElementById('btn-replay-audio').addEventListener('click', () => {
       this.handlers.onReplayAudio();
@@ -124,6 +124,21 @@ export class UIController {
       this.sound.playClick();
       this.showScreen('map');
     });
+  }
+
+  /** 打开暂停弹窗，并把本局实时数据填进去 */
+  showPause() {
+    const ov = document.getElementById('pause-overlay');
+    if (!ov) return;
+    // HUD 上已有最新数值，直接复用
+    const prog = document.getElementById('hud-progress')?.textContent || '';
+    const stars = document.getElementById('hud-stars')?.textContent || '0';
+    const combo = document.getElementById('hud-combo')?.textContent || '0';
+    const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    set('pause-progress', prog);
+    set('pause-stars', stars);
+    set('pause-combo', combo);
+    ov.classList.remove('hidden');
   }
 
   refreshHome() {

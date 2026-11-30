@@ -170,14 +170,46 @@
 
     <!-- 5. Pause Overlay -->
     <div id="pause-overlay" class="overlay hidden">
-      <div class="modal-card">
-        <h2>休息一下 ☕</h2>
-        <p class="modal-sub">随时可以继续骑行！</p>
-        <div class="modal-actions">
-          <button id="btn-resume" class="btn-primary">▶ 继续骑行</button>
-          <button id="btn-restart" class="btn-secondary">🔄 重新本关</button>
-          <button id="btn-quit-map" class="btn-ghost">🗺 返回地图</button>
+      <div class="pause-card">
+        <div class="pause-badge">PAUSED</div>
+
+        <div class="pause-mascot">☕</div>
+        <h2 class="pause-title">休息一下</h2>
+        <p class="pause-sub">喘口气，随时继续</p>
+
+        <div class="pause-stats">
+          <div class="pause-stat">
+            <span class="ps-val" id="pause-progress">1 / 10</span>
+            <span class="ps-lbl">进度</span>
+          </div>
+          <div class="pause-stat">
+            <span class="ps-val" id="pause-stars">0</span>
+            <span class="ps-lbl">星星</span>
+          </div>
+          <div class="pause-stat">
+            <span class="ps-val" id="pause-combo">0</span>
+            <span class="ps-lbl">连击</span>
+          </div>
         </div>
+
+        <div class="pause-actions">
+          <button id="btn-resume" class="pause-btn pause-btn-primary">
+            <span class="pb-icon">▶</span>
+            <span class="pb-text">继续骑行</span>
+          </button>
+          <div class="pause-actions-row">
+            <button id="btn-restart" class="pause-btn pause-btn-ghost">
+              <span class="pb-icon">↻</span>
+              <span class="pb-text">重来</span>
+            </button>
+            <button id="btn-quit-map" class="pause-btn pause-btn-ghost">
+              <span class="pb-icon">🗺</span>
+              <span class="pb-text">选场景</span>
+            </button>
+          </div>
+        </div>
+
+        <p class="pause-hint">按 <kbd>Esc</kbd> 或 <kbd>P</kbd> 也可继续</p>
       </div>
     </div>
 
