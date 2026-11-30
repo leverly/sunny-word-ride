@@ -83,10 +83,79 @@ html, body {
 }
 
 .screen button,
-.screen .world-card,
 .screen .bank-pill,
+.screen .world-pill,
 .screen .speed-pill {
   pointer-events: auto;
+}
+
+/* ── 图标系统：内联 SVG 精灵，替代渲染风格各异的系统 emoji ── */
+.icon-sprite {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+/* 所有图标统一继承 currentColor，尺寸由使用处决定。
+   用 inline-block 而非 block：图标既可能嵌在文字里，也可能作为 flex 子项，
+   block 会让文字内的图标独占一行。 */
+.ic {
+  width: 1em;
+  height: 1em;
+  display: inline-block;
+  vertical-align: -0.14em;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
+/* flex 容器里的图标不需要基线偏移 */
+.ic-badge .ic,
+.hud-chip .chip-ic,
+.speaker-btn .ic,
+.pause-btn .pb-icon,
+.vol-icon .ic,
+.rm-say .ic,
+.feedback-mark .ic,
+.result-btn-home .ic,
+.dash-btn .ic,
+.jump-btn .ic,
+.world-pill-emoji .ic,
+.world-pill-check .ic,
+.bank-chip-badge .ic,
+.pill-icon .ic {
+  vertical-align: 0;
+}
+
+/* 彩色圆章：图标放在有底色的圆里，视觉重量与文字对齐 */
+.ic-badge {
+  width: 1.62em;
+  height: 1.62em;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: inherit;
+  flex-shrink: 0;
+  color: #ffffff;
+  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.14);
+}
+
+.ic-badge .ic {
+  width: 0.92em;
+  height: 0.92em;
+}
+
+.ic-badge.gold {
+  background: linear-gradient(160deg, #ffd75e 0%, #ff9f1c 100%);
+}
+
+.ic-badge.mint {
+  background: linear-gradient(160deg, #5ce08e 0%, #22b463 100%);
+}
+
+.ic-badge.coral {
+  background: linear-gradient(160deg, #ff8a90 0%, #f0454b 100%);
 }
 
 /* ── Common Pills & Buttons ── */
@@ -110,6 +179,7 @@ html, body {
   border-radius: 50%;
   border: 3px solid #ffffff;
   background: rgba(255, 255, 255, 0.94);
+  color: #64748b;
   box-shadow: var(--shadow-md);
   font-size: 22px;
   cursor: pointer;
@@ -225,14 +295,15 @@ html, body {
 }
 
 /* ── 艺术字标题：贴纸风，每字独立配色/角度/动画 ── */
-/* 单行不换行：用 clamp 让字号随视口宽度自适应 */
+/* 单行不换行：字号随「逻辑视口宽度」自适应。
+   不用 vw——竖屏旋转 90° 后 vw 是物理宽度，会让标题小掉一半。 */
 .title-cn {
   display: flex;
   flex-wrap: nowrap;
   align-items: flex-end;
   justify-content: center;
   gap: 1px;
-  font-size: clamp(30px, 5.2vw, 58px);
+  font-size: clamp(34px, calc(var(--vp-w, 100vw) * 0.072), 92px);
   font-weight: 900;
   font-family: "Arial Rounded MT Bold", "Nunito", "Baloo 2",
                "Hiragino Sans GB", "PingFang SC", system-ui, sans-serif;
@@ -344,161 +415,195 @@ html, body {
   opacity: 1;
 }
 
-.bank-pills.home-bank-pills {
+/* 设置面板里的词库选择：三列等宽，与音量区同宽 */
+.bank-pills.settings-bank-pills {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px 10px;
-  width: min(560px, 92vw);
+  gap: 8px;
+  width: 100%;
 }
 
-.home-bank-pills .bank-pill {
+.settings-bank-pills .bank-pill {
   justify-content: center;
+  padding: 8px 8px;
+  font-size: 12.5px;
+  border-width: 2px;
+  min-width: 0;
+  /* 三档词库名都不该折行——宁可卡片加宽，也不要 B2 / Plus 上下断开 */
+  white-space: nowrap;
 }
 
-/* ── Screen Header ── */
-.screen-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 18px;
+.settings-bank-pills .bank-pill > span,
+.settings-bank-pills .bank-pill small {
+  white-space: nowrap;
 }
 
-.screen-header h2 {
-  font-size: 28px;
-  font-weight: 900;
-  color: #ffffff;
-  text-shadow: 0 3px 10px rgba(20, 30, 70, 0.35);
+.bank-pill-badge .ic {
+  width: 1.1em;
+  height: 1.1em;
+  vertical-align: -0.18em;
 }
 
-/* ── 2. World Map (场景 / 词库 双维度) ── */
-#screen-map {
-  background: rgba(18, 28, 60, 0.42);
-  backdrop-filter: blur(8px);
-  pointer-events: auto;
-  overflow-y: auto;
+.settings-bank-pills .bank-pill-badge,
+.settings-bank-pills .bank-pill small {
+  flex-shrink: 0;
 }
 
-.map-stage {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 18px;
-  width: 100%;
-  max-width: 820px;
-  margin: 0 auto;
+.settings-bank-pills .bank-pill small {
+  font-size: 10px;
 }
 
-.world-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
-  width: 100%;
+/* 极窄屏兜底：宽度实在不够时允许词量徽章换到下一行，
+   但名称本身仍不折行（绝不出现 B2 / Plus 上下断开） */
+@media (max-width: 380px) {
+  .settings-bank-pills .bank-pill {
+    flex-wrap: wrap;
+    row-gap: 1px;
+    padding: 6px 4px;
+    font-size: 11.5px;
+  }
 }
 
-.world-card {
-  position: relative;
-  border-radius: 22px;
-  padding: 14px 16px;
-  color: #ffffff;
-  border: 4px solid rgba(255, 255, 255, 0.55);
-  box-shadow: var(--shadow-md);
+/* 首页顶栏的词库胶囊：只展示当前词库，点击进设置 */
+.bank-chip {
+  gap: 7px;
   cursor: pointer;
-  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+  font-family: inherit;
+  padding: 8px 16px;
+  transition: transform 0.14s ease;
+}
+
+.bank-chip:hover { transform: translateY(-2px); }
+.bank-chip:active { transform: scale(0.96); }
+
+.bank-chip-badge {
+  font-size: 1.05em;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--gold);
+}
+
+.bank-chip-badge .ic {
+  width: 1em;
+  height: 1em;
+}
+
+/* ── 2. 首页：场景选择（首页唯一的一组选择） ── */
+.home-section {
   display: flex;
   flex-direction: column;
+  align-items: center;
+  gap: 9px;
+}
+
+.home-section-title {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   gap: 6px;
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #fff6d0;
+  text-shadow: 0 2px 6px rgba(10, 18, 45, 0.55);
+}
+
+.home-section-title .ic {
+  width: 1.15em;
+  height: 1.15em;
+  color: #ffd166;
+}
+
+/* 场景胶囊：一排四个，字与图标都比原来大一档，触控更稳 */
+.world-pills {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  /* 宽度给足，保证 "Candy Valley" 这类长名不换行、不被截断 */
+  width: min(1120px, calc(var(--vp-w, 100vw) * 0.96));
+}
+
+.world-pill {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 14px 16px;
+  border-radius: 22px;
+  border: 3px solid rgba(255, 255, 255, 0.5);
+  background: var(--world-bg, #38b6ff);
+  color: #ffffff;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: var(--shadow-md);
+  transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
   overflow: hidden;
 }
 
-.world-card:hover {
-  transform: translateY(-3px) scale(1.015);
+.world-pill:hover {
+  transform: translateY(-2px);
 }
 
-.world-card.selected {
+.world-pill.active {
   border-color: #ffd166;
   box-shadow: 0 0 0 3px rgba(255, 209, 102, 0.55), var(--shadow-lg);
-  transform: translateY(-3px);
+  transform: translateY(-2px);
 }
 
-.world-card-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.world-emoji {
+.world-pill-emoji {
   font-size: 34px;
-  filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.2));
-}
-
-.world-stars {
-  font-size: 14px;
-  background: rgba(0, 0, 0, 0.22);
-  padding: 3px 10px;
-  border-radius: 999px;
-}
-
-.world-name {
-  font-size: 19px;
-  font-weight: 900;
-}
-
-.world-picked {
-  margin-top: 2px;
-  align-self: flex-start;
-  background: rgba(255, 255, 255, 0.9);
-  color: var(--navy);
-  font-weight: 900;
-  font-size: 12px;
-  padding: 4px 12px;
-  border-radius: 999px;
-}
-
-.world-card.selected .world-picked {
-  background: #ffd166;
-}
-
-/* 底部：选择摘要 + 速度 + 开始 */
-.map-selection-summary {
+  line-height: 1;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  font-size: 14px;
-  font-weight: 900;
-  color: var(--navy);
+  justify-content: center;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.25));
 }
 
-.sel-plus {
-  opacity: 0.45;
-}
-
-.mode-label {
-  font-weight: 900;
-  font-size: 15px;
-}
-
-.speed-pills {
-  display: flex;
-  gap: 8px;
-}
-
-.speed-pill {
-  border: none;
-  background: #eef2ff;
-  color: var(--navy);
-  font-family: inherit;
-  font-weight: 800;
-  font-size: 14px;
-  padding: 7px 14px;
-  border-radius: 999px;
-  cursor: pointer;
-  transition: all 0.14s ease;
-}
-
-.speed-pill.active {
-  background: linear-gradient(135deg, #38b6ff, #6c63ff);
+/* 图标必须与卡片底色有对比：四张卡都是高饱和实底，用白色最稳 */
+.world-pill-emoji .ic {
+  width: 0.92em;
+  height: 0.92em;
   color: #ffffff;
-  box-shadow: 0 3px 10px rgba(56, 182, 255, 0.45);
+  opacity: 0.96;
+}
+
+.world-pill-check .ic {
+  width: 0.72em;
+  height: 0.72em;
+}
+
+.world-pill-name {
+  font-size: 18px;
+  font-weight: 900;
+  line-height: 1.1;
+  /* 卡宽足够时单行显示；极窄屏才允许换行，不出现省略号 */
+  white-space: nowrap;
+  text-shadow: 0 1px 3px rgba(10, 18, 45, 0.45);
+}
+
+/* 选中勾：占位但隐藏，避免选中瞬间布局跳动，也不压住场景名 */
+.world-pill-check {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-size: 13px;
+  font-weight: 900;
+  color: #7a4a00;
+  background: #ffd166;
+  border-radius: 999px;
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  visibility: hidden;
+}
+
+.world-pill.active .world-pill-check {
+  visibility: visible;
 }
 
 /* ── 3. Riding HUD ── */
@@ -543,6 +648,25 @@ html, body {
   font-variant-numeric: tabular-nums;
 }
 
+/* HUD chip 内图标：与数字视觉重量一致 */
+.hud-chip .chip-ic {
+  width: 1.05em;
+  height: 1.05em;
+}
+
+.hud-chip .flag-ic {
+  color: #6b7280;
+}
+
+.hud-chip .star-ic {
+  color: #ffb703;
+  filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.14));
+}
+
+.hud-chip .flame-ic {
+  color: #ff6b35;
+}
+
 /* 星星数字：滚动时给一点发光，强调「在涨」 */
 .hud-chip .hud-num,
 #hud-stars,
@@ -572,9 +696,17 @@ html, body {
 }
 
 .fever-label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   font-size: 12px;
   font-weight: 900;
   margin-bottom: 4px;
+}
+
+.fever-label .ic {
+  width: 1.15em;
+  height: 1.15em;
 }
 
 .fever-bar {
@@ -642,12 +774,18 @@ html, body {
   border-radius: 50%;
   border: none;
   background: #fff3b0;
+  color: #a16207;
   font-size: 18px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   transition: transform 0.12s;
+}
+
+.speaker-btn .ic {
+  width: 0.92em;
+  height: 0.92em;
 }
 .speaker-btn:hover { transform: scale(1.12); }
 
@@ -662,6 +800,15 @@ html, body {
   line-height: 1;
   min-width: 52px;
   text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #7c3aed;
+}
+
+.prompt-visual .ic {
+  width: 0.78em;
+  height: 0.78em;
 }
 
 .prompt-main {
@@ -710,7 +857,22 @@ html, body {
   display: none;
 }
 
-.feedback-emoji { font-size: 24px; }
+.feedback-emoji {
+  font-size: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffb703;
+}
+
+.feedback-emoji .ic {
+  width: 1em;
+  height: 1em;
+}
+
+.feedback-banner.wrong .feedback-emoji {
+  color: #2f8f5b;
+}
 .feedback-title { font-size: 15px; font-weight: 900; }
 .feedback-detail { font-size: 13px; font-weight: 800; opacity: 0.9; }
 
@@ -743,18 +905,23 @@ html, body {
   border: 4px solid #ffffff;
   border-radius: 22px;
   background: rgba(255, 255, 255, 0.92);
-  padding: 12px 14px;
+  /* 角标是绝对定位的，padding 由 .lane-label 统一控制，避免双重留白 */
+  padding: 6px 8px;
   cursor: pointer;
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 8px;
+  justify-content: flex-start;
+  gap: 7px;
   font-family: inherit;
   font-size: 20px;
   font-weight: 900;
   color: var(--navy);
   box-shadow: 0 5px 0 rgba(31, 37, 68, 0.18), var(--shadow-md);
   transition: transform 0.12s ease, background 0.12s ease;
+  /* 选项是中文释义：允许换行，别把「令人愉快的」截成「令人愉…」 */
+  text-align: left;
+  /* 释义可能很长，给足高度（具体行数由 JS 缩字号保证不溢出） */
+  min-height: 3.1em;
 }
 
 .lane-btn[data-lane="0"] { border-bottom: 6px solid var(--coral); }
@@ -762,15 +929,19 @@ html, body {
 .lane-btn[data-lane="2"] { border-bottom: 6px solid #2ec46a; }
 .lane-btn[data-lane="3"] { border-bottom: 6px solid var(--sky); }
 
-/* 车道形状标记：色觉障碍友好 —— 状态/身份不只靠颜色区分 */
+/* 车道形状标记：色觉障碍友好 —— 状态/身份不只靠颜色区分。
+   现在选项是中文释义，标记与序号改为角落小徽标，把整条宽度让给文字。 */
 .lane-mark {
-  width: 18px;
-  height: 18px;
-  border-radius: 5px;
+  position: absolute;
+  left: 7px;
+  top: 7px;
+  width: 15px;
+  height: 15px;
+  border-radius: 4px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 12px;
+  font-size: 9px;
   line-height: 1;
   color: #ffffff;
   flex-shrink: 0;
@@ -787,25 +958,34 @@ html, body {
 }
 
 .lane-key {
-  width: 24px;
-  height: 24px;
+  position: absolute;
+  right: 6px;
+  bottom: 5px;
+  width: 17px;
+  height: 17px;
   border-radius: 50%;
   background: #eef2ff;
   color: #475569;
-  font-size: 13px;
+  font-size: 10px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  opacity: 0.75;
 }
 
 .lane-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 14px;
+  /* 中文释义不截断：由 JS 按实际宽度自动缩字号（见 ui.js fitLaneLabels）。
+     这里只保证可换行，绝不 ellipsis —— 选项被截掉等于题目无解。 */
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  line-height: 1.16;
+  font-size: 15px;
   min-width: 0;
   flex: 1;
+  /* 左上角有形状标记、右下角有快捷键序号，两边都要留出避让宽度，
+     否则「教师」这种两字释义会被角标压住。 */
+  padding: 1.35em 1.5em 0.15em 1.55em;
 }
 
 .jump-btn {
@@ -825,7 +1005,7 @@ html, body {
   box-shadow: 0 6px 0 #1d84cc, var(--shadow-md);
   transition: transform 0.12s;
 }
-.jump-btn span { font-size: 22px; line-height: 1; }
+.jump-btn .ic { font-size: 24px; }
 .jump-btn small { font-size: 13px; }
 .jump-btn:active { transform: translateY(3px) scale(0.95); }
 
@@ -902,6 +1082,10 @@ html, body {
 /* 咖啡杯：轻轻上下浮动 */
 .pause-mascot {
   font-size: 46px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #b06a3b;
   line-height: 1;
   margin-top: 6px;
   animation: coffeeFloat 2.6s ease-in-out infinite;
@@ -1121,10 +1305,22 @@ html, body {
 .result-stars-row {
   display: flex;
   justify-content: center;
+  align-items: center;
   gap: 4px;
   font-size: 62px;
   line-height: 1;
   filter: drop-shadow(0 6px 12px rgba(255, 183, 3, 0.42));
+}
+
+/* 结算页星星：未获得低饱和，获得后填金色（与 HUD 同一个矢量星） */
+.result-stars-row .rstar .ic {
+  width: 0.92em;
+  height: 0.92em;
+  color: #e3e8ef;
+}
+
+.result-stars-row .rstar.earned .ic {
+  color: #ffb703;
 }
 
 .result-title {
@@ -1149,7 +1345,22 @@ html, body {
 }
 
 #res-correct { color: #2563eb; }
-#res-points { color: #f59e0b; }
+/* 分数 + 星：作为 flex 子项不能被压缩换行，星形图标与数字始终同一行 */
+#res-points {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+  white-space: nowrap;
+  color: #f59e0b;
+}
+.result-line .star-inline {
+  width: 1.05em;
+  height: 1.05em;
+  color: #ffb703;
+  vertical-align: -0.12em;
+}
+
 .result-dot { color: #cbd5e1; font-weight: 900; }
 
 .result-actions {
@@ -1188,6 +1399,25 @@ html, body {
   box-shadow: 0 4px 0 #dbe4f2;
 }
 .result-btn-ghost:active { box-shadow: 0 1px 0 #dbe4f2; }
+
+/* 回首页：图标按钮，不抢 Next 的主视觉 */
+.result-btn-home {
+  flex: 0 0 auto;
+  padding: 13px 16px;
+  font-size: 18px;
+  line-height: 1;
+  color: var(--navy);
+  background: #ffffff;
+  border: 3px solid #e6ecf7;
+  box-shadow: 0 4px 0 #dbe4f2;
+}
+.result-btn-home:active { box-shadow: 0 1px 0 #dbe4f2; }
+
+.result-btn-home .ic {
+  width: 1.05em;
+  height: 1.05em;
+  color: #475569;
+}
 
 /* Speed lines & onboarding tip & quick dash button */
 .speed-lines {
@@ -1261,6 +1491,10 @@ html, body {
   transition: transform 0.12s ease;
 }
 
+.dash-btn .ic {
+  font-size: 26px;
+}
+
 .dash-btn small {
   font-size: 11px;
   margin-top: 2px;
@@ -1272,7 +1506,6 @@ html, body {
 
 /* Responsive */
 @media (max-width: 780px) {
-  .world-grid { grid-template-columns: 1fr; overflow-y: auto; }
   .hud-top { grid-template-columns: 1fr; }
   .hud-left, .hud-right { justify-content: center; }
   .prompt-card { min-width: 0; width: 100%; }
@@ -1311,12 +1544,22 @@ html, body {
 
 /* 横屏但屏幕较矮（手机横放）：整体收紧首页，避免内容被裁切 */
 /* 紧凑布局：由 JS 按逻辑视口打 .compact-ui（手机横放 / 竖放旋转后）*/
-.compact-ui #screen-home { padding: 10px 16px 12px; }.compact-ui .home-main { gap: 12px; }.compact-ui .game-title { padding: 2px 6px; }.compact-ui .title-cn { font-size: clamp(20px, 4.6vw, 32px); gap: 0; }.compact-ui .title-cn .ch {
+.compact-ui #screen-home { padding: 10px 16px 12px; }.compact-ui .home-main { gap: 8px; }.compact-ui .game-title { padding: 2px 6px; }
+  /* 标题字号跟「逻辑宽度」走：竖屏时画面旋转 90°，vw 是旋转前的物理宽度，
+     用它算出来的字号只有真实宽度的一半左右，标题会小得看不清。 */
+.compact-ui .title-cn { font-size: clamp(28px, calc(var(--vp-w, 844px) * 0.058), 54px); gap: 0; }.compact-ui .title-cn .ch {
     -webkit-text-stroke-width: 2px;
     text-shadow: 0 2px 0 #1b2456, 0 4px 0 rgba(27,36,86,.5), 0 6px 10px rgba(10,18,45,.4);
-  }.compact-ui .title-en { font-size: 10px; letter-spacing: 0.2em; margin-top: 6px; padding: 2px 10px; }.compact-ui .bank-pills.home-bank-pills { width: min(460px, 84vw); gap: 6px 8px; }.compact-ui .bank-pill { font-size: 12px; padding: 5px 9px; }.compact-ui .bank-pill small { font-size: 10px; }.compact-ui .btn-xl { font-size: 20px; padding: 10px 30px; }.compact-ui .pill-badge { font-size: 14px; padding: 5px 12px; }.compact-ui .icon-btn { width: 38px; height: 38px; font-size: 17px; }
-  /* 场景页在矮横屏下收紧，保证「开始骑行」可见 */
-.compact-ui #screen-map { padding: 10px 16px 12px; }.compact-ui .screen-header { margin-bottom: 8px; }.compact-ui .screen-header h2 { font-size: 20px; }.compact-ui .map-stage { gap: 10px; max-width: 700px; }.compact-ui .world-grid { gap: 10px; }.compact-ui .world-card { padding: 10px 12px; border-radius: 16px; gap: 4px; }.compact-ui .world-emoji { font-size: 26px; }.compact-ui .world-stars { font-size: 12px; padding: 2px 8px; }.compact-ui .world-name { font-size: 15px; }.compact-ui .world-picked { font-size: 11px; padding: 3px 9px; }.compact-ui .map-stage #btn-start-ride { padding: 8px 26px; font-size: 18px; }
+  }.compact-ui .title-en { font-size: 10px; letter-spacing: 0.2em; margin-top: 6px; padding: 2px 10px; }
+  /* 手机端：home-main 是贴底锚定（margin-top: auto），所以要整体上移只能靠
+     底部 margin 把内容抬离屏幕底边——缩小 section 间隔只会让标题往下跑，
+     卡片反而纹丝不动。标题高度再用「标题—卡片间隔」微调补偿。 */
+.compact-ui .home-main { margin: auto 0 clamp(20px, calc(var(--vp-h, 390px) * 0.085), 56px); }
+.compact-ui .home-section { margin-top: clamp(8px, calc(var(--vp-h, 390px) * 0.11), 60px); }
+  /* 竖屏时画面被旋转，vw 对应的是旋转前的物理宽度，必须用 --vp-w 才是逻辑宽度 */
+.compact-ui .bank-pill { font-size: 12px; padding: 5px 9px; }.compact-ui .bank-pill small { font-size: 10px; }.compact-ui .btn-xl { font-size: 20px; padding: 10px 30px; }.compact-ui .pill-badge { font-size: 14px; padding: 5px 12px; }.compact-ui .icon-btn { width: 38px; height: 38px; font-size: 17px; }
+  /* 首页只剩场景一组选择：矮横屏下略收紧，但保持比原先更醒目的尺寸 */
+.compact-ui .home-section { gap: 6px; }.compact-ui .home-section-title { font-size: 12px; letter-spacing: 0.12em; }.compact-ui .world-pills { width: min(760px, calc(var(--vp-w, 844px) * 0.86)); gap: 9px; }.compact-ui .world-pill { padding: 10px 12px; border-radius: 17px; border-width: 2px; gap: 8px; }.compact-ui .world-pill-emoji { font-size: 26px; }.compact-ui .world-pill-name { font-size: 15.5px; }.compact-ui .world-pill-check { width: 16px; height: 16px; font-size: 10.5px; }
   /* 骑行 HUD 在矮横屏下收紧，避免溢出 */
 .compact-ui #screen-hud { padding: 8px 12px 10px; }.compact-ui .hud-top { gap: 8px; }.compact-ui .hud-chip { font-size: 13px; padding: 4px 10px; }.compact-ui .prompt-card { padding: 8px 12px; }.compact-ui .prompt-main { font-size: 22px; }.compact-ui .prompt-sub { font-size: 11px; }.compact-ui .prompt-visual { font-size: 26px; }.compact-ui .fever-box { min-width: 96px; padding: 4px 9px; }.compact-ui .fever-label { font-size: 10px; }.compact-ui .hud-bottom { gap: 8px; padding-bottom: 2px; }.compact-ui .lane-controls { grid-template-columns: repeat(4, minmax(64px, 1fr)); gap: 7px; }.compact-ui .lane-btn { font-size: 14px; padding: 8px 5px; min-height: 0; }.compact-ui .dash-btn, .compact-ui .jump-btn { width: 56px; height: 56px; font-size: 18px; }.compact-ui .ride-tip { font-size: 11px; padding: 5px 12px; }.compact-ui .feedback-banner { bottom: 68px; padding: 6px 14px; }.compact-ui .feedback-emoji { font-size: 20px; }.compact-ui .feedback-title { font-size: 13px; }.compact-ui .feedback-detail { font-size: 11px; }
   /* 暂停弹窗：矮横屏下压扁，保证完整可见 */
@@ -1461,26 +1704,49 @@ html, body {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px;
   flex: 1;
-  max-width: 62%;
+  /* 选项是中文释义，比英文单词长得多：把整行宽度都给选项，
+     否则每个按钮只有 ~90px，长释义被迫缩到 10px 反而看不清。 */
+  max-width: none;
 }
 
 .compact-ui .lane-btn {
   font-size: 13px;
-  padding: 7px 4px;
+  padding: 6px 6px 6px 5px;
   border-width: 3px;
   border-radius: 14px;
   gap: 4px;
-  min-height: 0;
+  min-height: 44px;
+}
+
+.compact-ui .lane-mark {
+  width: 12px;
+  height: 12px;
+  font-size: 7px;
+  left: 4px;
+  top: 4px;
+  border-radius: 3px;
 }
 
 .compact-ui .lane-key {
-  width: 19px;
-  height: 19px;
-  font-size: 11px;
+  width: 15px;
+  height: 15px;
+  font-size: 9px;
+  right: 4px;
+  bottom: 3px;
 }
 
 .compact-ui .lane-label {
-  font-size: 12px;
+  font-size: 12.5px;
+  line-height: 1.14;
+  padding-left: 1px;
+  padding-right: 10px;
+}
+
+/* 暂停/设置按钮里的图标：与文字基线对齐 */
+.pause-btn .pb-icon {
+  width: 1.15em;
+  height: 1.15em;
+  flex-shrink: 0;
 }
 
 /* 5) 开局提示：手机空间太窄，直接隐藏（操作按钮本身已够直观） */
@@ -1557,21 +1823,33 @@ html, body {
 }
 
 .tiny-ui .lane-btn {
-  padding: 5px 3px;
+  padding: 5px 4px 5px 3px;
   font-size: 12px;
   border-radius: 11px;
   /* 极矮屏也要守住 44px 触控下限（WCAG 2.2 / 菲茨定律） */
   min-height: 44px;
 }
 
+.tiny-ui .lane-mark {
+  width: 10px;
+  height: 10px;
+  font-size: 6px;
+  left: 3px;
+  top: 3px;
+}
+
 .tiny-ui .lane-key {
-  width: 16px;
-  height: 16px;
-  font-size: 10px;
+  width: 13px;
+  height: 13px;
+  font-size: 8px;
+  right: 3px;
+  bottom: 2px;
 }
 
 .tiny-ui .lane-label {
   font-size: 11px;
+  line-height: 1.12;
+  padding-right: 8px;
 }
 
 .tiny-ui .dash-btn,
@@ -1742,6 +2020,11 @@ html, body {
   flex-shrink: 0;
   line-height: 1;
 }
+.feedback-mark .ic {
+  width: 0.72em;
+  height: 0.72em;
+}
+
 .feedback-mark.ok { background: #128a4b; }
 .feedback-mark.no { background: #c2410c; }
 .feedback-banner.wrong {
@@ -1781,11 +2064,21 @@ html, body {
 .rm-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 5px;
   font-size: 12.5px;
   font-weight: 900;
   color: #a3324a;
   margin-bottom: 6px;
+}
+
+.rm-head > span:first-of-type {
+  flex: 1;
+}
+
+.rm-head .ic {
+  width: 1.1em;
+  height: 1.1em;
+  flex-shrink: 0;
 }
 
 .rm-count {
@@ -1821,11 +2114,17 @@ html, body {
   border-radius: 50%;
   border: none;
   background: #ffe0e6;
+  color: #a3324a;
   cursor: pointer;
-  font-size: 13px;
+  font-size: 14px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+}
+
+.rm-say .ic {
+  width: 0.85em;
+  height: 0.85em;
 }
 .rm-say:active { transform: scale(0.92); }
 
@@ -1879,6 +2178,11 @@ html, body {
 }
 .result-btn-drill.hidden { display: none; }
 
+.result-btn-drill .ic {
+  width: 1.1em;
+  height: 1.1em;
+}
+
 .result-break-tip {
   margin-top: 12px;
   font-size: 12px;
@@ -1891,13 +2195,31 @@ html, body {
 }
 .result-break-tip.hidden { display: none; }
 
-/* ── 设置面板：三路音量 + 动效偏好 ── */
+.result-break-tip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.result-break-tip .ic {
+  width: 1.15em;
+  height: 1.15em;
+  flex-shrink: 0;
+}
+
+/* ── 设置面板：词库 + 三路音量 + 动效偏好 ── */
 /* 层级高于暂停层（同为 overlay，z-index 30），从暂停进设置时不被盖住 */
 #settings-overlay { z-index: 40; }
 
 .settings-card {
   position: relative;
-  width: min(400px, 92vw);
+  display: flex;
+  flex-direction: column;
+  /* 比暂停卡更宽：三档词库要在一行里排开，440px 会把 B2 Plus / B3 Sprint 挤成两行 */
+  width: min(580px, calc(var(--vp-w, 100vw) * 0.92));
+  /* 卡片本身不滚动也不裁切，否则顶部斜贴的 SETTINGS 徽章会被切掉 */
+  max-height: calc(var(--vp-h, 100vh) * 0.92);
   padding: 28px 24px 20px;
   border-radius: 30px;
   background: radial-gradient(circle at 50% 0%, #ffffff 0%, #f7fbff 50%, #eaf3ff 100%);
@@ -1906,6 +2228,71 @@ html, body {
   animation: pauseIn 0.3s cubic-bezier(0.34, 1.56, 0.64, 1) both;
   text-align: center;
 }
+
+/* 矮屏（手机横放）时只让内容区滚动：徽章、圆角、Done 按钮都留在原位 */
+.settings-body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* 卡片是 flex 纵向布局，按钮默认会被拉成整条——保持居中的胶囊宽度 */
+.settings-card > .pause-btn {
+  align-self: center;
+  flex-shrink: 0;
+  min-width: 168px;
+  margin-top: 4px;
+}
+
+.settings-section {
+  margin: 14px 0 4px;
+  text-align: left;
+}
+
+/* 小号全大写标签里的图标要放大一档才认得出（书本 15px 会被看成暂停键） */
+.settings-section-title .ic {
+  width: 1.45em;
+  height: 1.45em;
+  /* .ic 默认 display:block，在居中标题里会独占一行并甩到最左，这里改回行内 */
+  display: inline-block;
+  vertical-align: -0.34em;
+}
+
+.settings-section-title {
+  /* .ic 是 display:block，这里用 flex 让图标与文字同一行居中 */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #7c8aa5;
+  margin-bottom: 8px;
+  text-align: center;
+}
+
+.settings-hint {
+  margin-top: 7px;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #94a3b8;
+  text-align: center;
+}
+
+/* 矮横屏（手机横放）：压缩纵向留白，但保持词库一行不折行 */
+.compact-ui .settings-card {
+  width: min(560px, calc(var(--vp-w, 844px) * 0.94));
+  padding: 18px 18px 12px;
+  border-radius: 24px;
+}
+.compact-ui .settings-card .pause-title { font-size: 21px; margin-top: 2px; }
+.compact-ui .settings-section { margin: 8px 0 2px; }
+.compact-ui .settings-hint { margin-top: 5px; }
+.compact-ui .vol-rows { gap: 7px; margin: 10px 0 8px; }
+.compact-ui .vol-row,
+.compact-ui .toggle-row { font-size: 12.5px; }
 
 .vol-rows {
   display: flex;
@@ -1926,7 +2313,18 @@ html, body {
   color: var(--navy);
 }
 
-.vol-icon { font-size: 15px; text-align: center; }
+.vol-icon {
+  font-size: 15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #64748b;
+}
+
+.vol-icon .ic {
+  width: 1.2em;
+  height: 1.2em;
+}
 .vol-name { white-space: nowrap; }
 
 .vol-slider {
@@ -1962,7 +2360,8 @@ html, body {
 }
 
 /* 开关：不用颜色单独表意，用滑块位置 + 文案 */
-.toggle-row { grid-template-columns: 22px 1fr auto; cursor: pointer; }
+/* text-align 显式左对齐：否则继承卡片的 center，标签和上面的音量行错位 */
+.toggle-row { grid-template-columns: 22px 1fr auto; cursor: pointer; text-align: left; }
 
 .toggle-input {
   position: absolute;
@@ -2029,7 +2428,7 @@ html, body {
 
 /* 焦点可见性（键盘可达性，WCAG 2.4.7） */
 .screen button:focus-visible,
-.world-card:focus-visible,
+.world-pill:focus-visible,
 .bank-pill:focus-visible,
 .vol-slider:focus-visible {
   outline: 4px solid #1d4ed8;

@@ -22,7 +22,7 @@ export const LEVELS = [
     name: 'B1 Core',
     enName: 'B1 Preliminary Core',
     grade: 'PET · must-know',
-    badge: '🥉',
+    icon: 'ic-medal',
     accent: '#2ec46a',
     desc: 'The most common PET words — start here.',
   },
@@ -31,7 +31,7 @@ export const LEVELS = [
     name: 'B2 Plus',
     enName: 'B2 Upper Intermediate',
     grade: 'PET · extended',
-    badge: '🥈',
+    icon: 'ic-medal',
     accent: '#38b6ff',
     desc: 'Biggest set — most reading and listening words.',
   },
@@ -40,17 +40,34 @@ export const LEVELS = [
     name: 'B3 Sprint',
     enName: 'B3 Exam Stretch',
     grade: 'PET · stretch',
-    badge: '🥇',
+    icon: 'ic-medal',
     accent: '#a855f7',
     desc: 'Trickier words for a higher score.',
   },
 ];
 
+/**
+ * 释义消毒：源词表里混进了 `<br />`、`<美>` 这类标记和「n. 」词性前缀。
+ * 这些都会原样画到答题卡上（变成乱码/尖括号），所以在数据层统一清掉。
+ */
+export function cleanZh(zh) {
+  return String(zh || '')
+    .replace(/<br\s*\/?>/gi, '；')
+    .replace(/<[^>]*>/g, '')          // <美> / <英> 这类地域标注
+    .replace(/&nbsp;/g, ' ')
+    // 词性前缀可能出现在开头，也可能跟在 <br /> 后面变成第二段
+    .replace(/(^|[；;，,])\s*(?:n|v|vt|vi|adj|adv|prep|conj|pron|det|num|int)\.\s*/gi, '$1')
+    .replace(/[<>]/g, '')
+    .replace(/；+/g, '；')
+    .replace(/^[；\s]+|[；\s]+$/g, '')
+    .trim();
+}
+
 function toWord(raw) {
   return {
     id: raw.w,
     word: raw.w,
-    zh: raw.zh || '',
+    zh: cleanZh(raw.zh),
     pos: raw.pos || '',
     posZh: raw.posZh || '',
     ph: raw.ph || '',

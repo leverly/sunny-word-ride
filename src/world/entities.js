@@ -180,7 +180,7 @@ function makeTreasureChest() {
   return g;
 }
 
-// ── 3-Lane Rainbow Word Gate (supports Boss Golden Treasure Gate + Magic Wand!) ──
+// ── Rainbow Word Gate: one option card per lane (supports Boss Golden Treasure Gate + Magic Wand!) ──
 export class WordGate {
   constructor(question, z, isBoss = false) {
     this.question = question;

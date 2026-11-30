@@ -14,7 +14,6 @@ export class UIController {
 
     this.screens = {
       home: document.getElementById('screen-home'),
-      map: document.getElementById('screen-map'),
       hud: document.getElementById('screen-hud'),
       result: document.getElementById('screen-result'),
     };
@@ -91,26 +90,22 @@ export class UIController {
     if (name === 'home') {
       this.world3d.setMode('home');
       this.refreshHome();
-    } else if (name === 'map') {
-      this.world3d.setMode('home');
-      this.renderWorldMap();
     }
   }
 
   _bindEvents() {
-    // Home buttons
+    // Home: 场景 + 词库都选好后直接开始骑行
     document.getElementById('btn-play').addEventListener('click', () => {
-      this.sound.unlock();
-      this.sound.playClick();
-      this.showScreen('map');
-    });
-    // 地图页：场景 + 词库都选好后，统一开始
-    document.getElementById('btn-start-ride').addEventListener('click', () => {
       this.startSelectedRide();
     });
 
-    // 设置面板（三路音量 + 动效偏好）
+    // 设置面板（词库 + 三路音量 + 动效偏好）
     document.getElementById('btn-settings').addEventListener('click', () => {
+      this.sound.playClick();
+      this.openSettings();
+    });
+    // 首页顶栏的词库胶囊：点它直接进设置换词库
+    document.getElementById('btn-bank-chip').addEventListener('click', () => {
       this.sound.playClick();
       this.openSettings();
     });
@@ -124,12 +119,6 @@ export class UIController {
       this.openSettings();
     });
     this._bindVolumeSliders();
-
-    // Back buttons
-    document.getElementById('btn-map-back').addEventListener('click', () => {
-      this.sound.playClick();
-      this.showScreen('home');
-    });
 
     // HUD controls
     document.getElementById('btn-pause').addEventListener('click', () => {
@@ -167,26 +156,38 @@ export class UIController {
       this.sound.playClick();
       this.el.pauseOverlay.classList.add('hidden');
       this.handlers.onQuitToMap();
-      this.showScreen('map');
+      this.showScreen('home');
     });
 
     // Result screen buttons
     document.getElementById('btn-replay-world').addEventListener('click', () => {
       this.sound.playClick();
-      this.handlers.onStartWorld(this.lastPlayedWorld);
+      this.startWorldFromResult(this.lastPlayedWorld);
     });
     document.getElementById('btn-next-world').addEventListener('click', () => {
       this.sound.playClick();
       const idx = WORLDS.findIndex((w) => w.id === this.lastPlayedWorld.id);
-      const next = WORLDS[(idx + 1) % WORLDS.length];
-      this.handlers.onStartWorld(next);
+      this.startWorldFromResult(WORLDS[(idx + 1) % WORLDS.length]);
     });
 
     // 错题专练：只跑错题本里的词
     this.el.btnDrill.addEventListener('click', () => {
       this.sound.playClick();
-      this.handlers.onStartWorld(this.lastPlayedWorld, { drillMistakes: true });
+      this.startWorldFromResult(this.lastPlayedWorld, { drillMistakes: true });
     });
+
+    // 结算页回首页：地图页已并入首页，这里给一条明确的回程
+    document.getElementById('btn-result-home').addEventListener('click', () => {
+      this.sound.playClick();
+      this.handlers.onQuitToMap();
+      this.showScreen('home');
+    });
+  }
+
+  /** 结算页直接开局：顺手把场景写回存档，返回首页时场景胶囊与刚才玩的一致 */
+  startWorldFromResult(world, opts) {
+    this.store.setWorldId(world.id);
+    this.handlers.onStartWorld(world, opts);
   }
 
   _bindVolumeSliders() {
@@ -240,11 +241,15 @@ export class UIController {
 
   refreshHome() {
     document.getElementById('home-total').textContent = String(ALL_WORDS.length);
+    // 首页背景就是当前场景的实时 3D 预览：选场景立刻生效，退出对局也回到这里
+    const w = WORLDS.find((x) => x.id === this.store.worldId) || WORLDS[0];
+    this.world3d.setWorldTheme(w);
     // 三项正向指标：数字滚动 + 变化脉冲
     this.animateStat('home-stars', this.store.stars, 'star-bank');
     this.animateStat('home-mastered', this.store.getMasteredCount(), 'word-bank');
     this.refreshMistakePill();
     this.renderBankPills();
+    this.renderWorldPills();
   }
 
   /**
@@ -317,9 +322,25 @@ export class UIController {
     if (pill) pill.classList.toggle('has-mistakes', n > 0);
   }
 
-  // 首页词库快捷切换
+  // 首页词库展示 + 设置面板词库切换
+  //   首页只显示「当前用哪套词」，切换入口在设置里——首页不再出现两组选择。
   renderBankPills() {
-    const container = document.getElementById('home-bank-pills');
+    this.renderHomeBankChip();
+    this.renderSettingsBankPills();
+  }
+
+  /** 首页顶栏的小胶囊：当前词库徽章 + 名称，点一下直接开设置 */
+  renderHomeBankChip() {
+    const bank = WORD_BANKS.find((b) => b.id === this.store.wordBankId) || WORD_BANKS[0];
+    const badgeEl = document.getElementById('home-bank-badge');
+    const nameEl = document.getElementById('home-bank-name');
+    if (badgeEl) badgeEl.innerHTML = `<svg class="ic"><use href="#${bank.icon}"/></svg>`;
+    if (nameEl) nameEl.textContent = bank.name;
+  }
+
+  /** 设置面板里的词库选择器（含词量） */
+  renderSettingsBankPills() {
+    const container = document.getElementById('settings-bank-pills');
     if (!container) return;
     container.innerHTML = '';
     WORD_BANKS.forEach((b) => {
@@ -328,7 +349,7 @@ export class UIController {
       btn.className = `bank-pill ${active ? 'active' : ''}`;
       btn.style.setProperty('--bank-accent', b.accent);
       btn.setAttribute('aria-pressed', String(active));
-      btn.innerHTML = `<span class="bank-pill-badge">${b.badge}</span><span>${b.name}</span><small>${b.words.length}</small>`;
+      btn.innerHTML = `<span class="bank-pill-badge"><svg class="ic"><use href="#${b.icon}"/></svg></span><span>${b.name}</span><small>${b.words.length}</small>`;
       btn.addEventListener('click', () => {
         if (b.id === this.store.wordBankId) return;
         this.sound.unlock();
@@ -347,47 +368,42 @@ export class UIController {
     this.animateStat('home-mastered', this.store.getMasteredCount(), 'word-bank');
   }
 
-  renderWorldMap() {
-    document.getElementById('map-stars').textContent = String(this.store.stars);
-    this.renderWorldPicker();
-  }
-
-  // 维度一：3D 场景（只换皮肤，与题目无关）
-  renderWorldPicker() {
-    const grid = document.getElementById('world-grid');
-    grid.innerHTML = '';
+  /**
+   * 首页场景选择：只换 3D 皮肤，与题目无关。
+   *
+   * 用一排紧凑的胶囊卡而不是大卡片——首页还要同时容纳标题、词库和开始按钮，
+   * 手机上横屏逻辑高度只有 ~390px，大卡片会把「Let's Go」挤出屏幕。
+   */
+  renderWorldPills() {
+    const wrap = document.getElementById('home-world-pills');
+    if (!wrap) return;
+    wrap.innerHTML = '';
     const selectedId = this.store.worldId;
 
     WORLDS.forEach((w) => {
-      const best = this.store.getWorldBestStars(w.id);
-      const starsStr = '⭐'.repeat(best) + '☆'.repeat(3 - best);
       const selected = w.id === selectedId;
-      const card = document.createElement('div');
-      card.className = `world-card ${selected ? 'selected' : ''}`;
-      card.style.background = w.cardBg;
-      card.setAttribute('role', 'button');
-      card.setAttribute('tabindex', '0');
-      card.setAttribute('aria-pressed', String(selected));
-      card.innerHTML = `
-        <div class="world-card-top">
-          <span class="world-emoji">${w.badge}</span>
-          <span class="world-stars" aria-label="${best} of 3 stars">${starsStr}</span>
-        </div>
-        <div class="world-name">${w.name}</div>
-        <div class="world-picked">${selected ? '✔ Selected' : 'Tap to pick'}</div>
+      const btn = document.createElement('button');
+      btn.className = `world-pill ${selected ? 'active' : ''}`;
+      btn.style.setProperty('--world-bg', w.cardBg);
+      btn.style.setProperty('--world-accent', w.accent);
+      btn.setAttribute('aria-pressed', String(selected));
+      btn.setAttribute('aria-label', w.name);
+      btn.title = w.desc;
+      btn.innerHTML = `
+        <span class="world-pill-emoji"><svg class="ic"><use href="#${w.icon}"/></svg></span>
+        <span class="world-pill-name">${w.name}</span>
+        <span class="world-pill-check" aria-hidden="true"><svg class="ic"><use href="#ic-check"/></svg></span>
       `;
-      const pick = () => {
+      btn.addEventListener('click', () => {
         if (this.store.worldId === w.id) return;
         this.sound.unlock();
         this.sound.playClick();
         this.store.setWorldId(w.id);
-        this.renderWorldPicker();
-      };
-      card.addEventListener('click', pick);
-      card.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); }
+        // 首页背景就是这个场景的 3D 预览：点一下立刻换肤，所见即所得
+        this.world3d.setWorldTheme(w);
+        this.renderWorldPills();
       });
-      grid.appendChild(card);
+      wrap.appendChild(btn);
     });
   }
 
@@ -415,20 +431,75 @@ export class UIController {
     if (isBoss) card.classList.add('boss');
 
     this.el.hudProgress.textContent = `${num} / ${total}`;
-    this.el.promptModeTag.textContent = isBoss ? '🏆 FINAL GATE' : q.modeTag;
-    this.el.promptVisual.textContent = q.promptVisual;
+    this.el.promptModeTag.textContent = isBoss ? 'FINAL GATE' : q.modeTag;
+    // 题面图标用矢量精灵渲染，不再依赖 emoji 字体（各平台画风差异大）
+    const icon = q.promptIcon || 'ic-ear';
+    this.el.promptVisual.innerHTML = `<svg class="ic"><use href="#${icon}"/></svg>`;
     this.el.promptMain.textContent = q.promptMain;
-    this.el.promptSub.textContent = isBoss ? 'Correct opens the chest +12⭐' : q.promptSub;
+    this.el.promptSub.textContent = isBoss ? 'Correct opens the chest +12 stars' : q.promptSub;
 
     q.options.forEach((opt, i) => {
       const lbl = this.el.laneLabels[i];
       if (lbl) lbl.textContent = opt.label;
     });
+    this.fitLaneLabels();
 
     // 题卡入场：旧内容退场不遮挡新题预读
     card.classList.remove('prompt-in');
     void card.offsetWidth;
     card.classList.add('prompt-in');
+  }
+
+  /**
+   * 中文释义自适应字号：在不截断的前提下尽量大。
+   *
+   * 车道选项现在是「令人恐惧的；引起突然惊恐的」这类长释义，固定字号必然溢出——
+   * 而选项被截掉就等于题目无解。做法是从「CSS 给的理想字号」往小试，
+   * 取第一个能完整放下的字号，再按最多行数把四个按钮拉成等高。
+   *
+   * 起点取 CSS 计算值（而不是硬编码 16px）：手机端 CSS 本来就把字号压到 11–13px，
+   * 从这里往小试才不会反而把文字放大到看不下。
+   *
+   * 只在换题时调用（不是每帧），一次量高度对性能无影响。
+   */
+  fitLaneLabels() {
+    let maxRows = 1;
+    let lineH = 0;
+
+    const results = this.el.laneLabels.map((lbl) => {
+      if (!lbl) return null;
+      const box = lbl.closest('.lane-btn');
+      if (!box) return null;
+      box.style.minHeight = '';
+      lbl.style.fontSize = '';
+
+      // 宽度为 0：还没布局（或不在 HUD），跳过测量
+      if (!lbl.clientWidth) return null;
+
+      // 以 CSS 计算字号为起点，向下按 0.5px 递减，最多降到 9px。
+      // 判定标准是「文字没被裁掉」（scrollHeight 不超过可视高度），
+      // 行数只用来把四个按钮拉成等高，不作为取舍条件。
+      const base = parseFloat(getComputedStyle(lbl).fontSize) || 16;
+      let chosen = 9;
+      for (let fs = base; fs >= 9; fs -= 0.5) {
+        lbl.style.fontSize = `${fs}px`;
+        chosen = fs;
+        if (lbl.scrollHeight <= lbl.clientHeight + 1) break;
+      }
+
+      const lh = parseFloat(getComputedStyle(lbl).lineHeight) || chosen * 1.16;
+      const rows = Math.max(1, Math.round(lbl.clientHeight / lh));
+      lineH = Math.max(lineH, lh);
+      maxRows = Math.max(maxRows, rows);
+      return { box };
+    });
+
+    if (lineH) {
+      const h = Math.max(44, Math.round(maxRows * lineH + 16));
+      results.forEach((r) => {
+        if (r) r.box.style.minHeight = `${h}px`;
+      });
+    }
   }
 
   showRideTip() {
@@ -568,14 +639,17 @@ export class UIController {
     });
   }
 
-  showFeedback({ correct, emoji, title, detail }) {
+  showFeedback({ correct, title, detail }) {
     const banner = this.el.feedbackBanner;
     banner.classList.remove('hidden', 'wrong', 'right');
     banner.classList.add(correct ? 'right' : 'wrong');
-    // 色觉障碍友好：保留有魅力的庆祝表情（Appeal），同时叠加 ✓/✗ 符号，
+    // 色觉障碍友好：保留有魅力的庆祝表情（Appeal），同时叠加 ✓/✗ 图标，
     // 使「对/错」在灰度或色盲下依然可辨——不依赖颜色单一通道。
-    this.el.feedbackEmoji.textContent = emoji || (correct ? '🎉' : '💡');
-    this.el.feedbackMark.textContent = correct ? '✓' : '✗';
+    const fbIcon = correct ? 'ic-star' : 'ic-leaf';
+    this.el.feedbackEmoji.innerHTML = `<svg class="ic"><use href="#${fbIcon}"/></svg>`;
+    // ✓/✗ 用矢量图标（与全站图标系统一致），不依赖 emoji 字体渲染
+    const mark = correct ? 'ic-check' : 'ic-cross';
+    this.el.feedbackMark.innerHTML = `<svg class="ic"><use href="#${mark}"/></svg>`;
     this.el.feedbackMark.className = `feedback-mark ${correct ? 'ok' : 'no'}`;
     this.el.feedbackTitle.textContent = title;
     this.el.feedbackDetail.textContent = detail;
@@ -641,7 +715,7 @@ export class UIController {
       const w = h.wordItem;
       const picked = h.picked && h.picked !== w.word && h.picked !== w.zh ? h.picked : '';
       li.innerHTML = `
-        <button class="rm-say" aria-label="Play ${w.word}">🔊</button>
+        <button class="rm-say" aria-label="Play ${w.word}"><svg class="ic"><use href="#ic-sound"/></svg></button>
         <span class="rm-word">${w.word}</span>
         <span class="rm-ph">${w.ph ? `/${w.ph}/` : ''}</span>
         <span class="rm-zh">${w.zh}${picked ? ` <em class="rm-picked">≠ ${picked}</em>` : ''}</span>
@@ -684,9 +758,11 @@ export class UIController {
       row.innerHTML = '';
       for (let i = 0; i < 3; i++) {
         const sp = document.createElement('span');
-        sp.className = 'rstar' + (i < res.ratingStars ? ' earned' : '');
+        const earned = i < res.ratingStars;
+        sp.className = 'rstar' + (earned ? ' earned' : '');
         sp.style.setProperty('--i', String(i));
-        sp.textContent = i < res.ratingStars ? '⭐' : '☆';
+        // 与 HUD 共用同一个矢量星，避免「同一概念两种画法」
+        sp.innerHTML = `<svg class="ic"><use href="#ic-star"/></svg>`;
         row.appendChild(sp);
       }
     }
@@ -706,15 +782,15 @@ export class UIController {
       requestAnimationFrame(step);
     }
 
-    // 摘要行：收获星星
-    const pointsEl = this.el.resPoints;
+    // 摘要行：收获星星（数字单独滚动，星形图标保持矢量不变形）
+    const pointsEl = document.getElementById('res-points-num') || this.el.resPoints;
     if (pointsEl) {
       const target = res.totalStars;
       const t0 = performance.now();
       const step = (now) => {
         const t = Math.min(1, (now - t0) / 900);
         const eased = 1 - Math.pow(1 - t, 3);
-        pointsEl.textContent = `+${Math.round(target * eased)} ⭐`;
+        pointsEl.textContent = `+${Math.round(target * eased)}`;
         if (t < 1) requestAnimationFrame(step);
       };
       requestAnimationFrame(step);

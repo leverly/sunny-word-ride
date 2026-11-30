@@ -1,5 +1,8 @@
 import * as THREE from 'three';
-import { toonMat, glossMat, makeCanvasTexture, ROAD_WIDTH, getCurveOffset } from './toon.js';
+import { toonMat, glossMat, makeCanvasTexture, ROAD_WIDTH, LANE_X, getCurveOffset } from './toon.js';
+
+// 分隔线画在相邻车道中心的中点：n 条车道 → n-1 条线
+const LANE_DIVIDERS = LANE_X.slice(1).map((x, i) => (LANE_X[i] + x) / 2);
 
 let _softDotTex = null;
 function getSoftDotTexture() {
@@ -325,9 +328,9 @@ export class SceneryManager {
         slice.add(curb);
       });
 
-      // Lane dividers (3 lanes => 2 divider lines at x = -1.65 and +1.65)
+      // Lane dividers: n lanes => n-1 divider lines, at each gap between lane centres
       if (i % 2 === 0) {
-        [-1.65, 1.65].forEach((lx) => {
+        LANE_DIVIDERS.forEach((lx) => {
           const dash = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.04, 3.2), dashMat);
           dash.position.set(lx, 0.03, 0);
           slice.add(dash);

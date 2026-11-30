@@ -4,6 +4,7 @@ import { World3D } from './world/world.js';
 import { RideEngine } from './game/engine.js';
 import { UIController } from './ui/ui.js';
 import { viewport, syncLayoutFlags } from './ui/viewport.js';
+import { LANE_COUNT } from './world/toon.js';
 
 function main() {
   // 逻辑视口标记（紧凑布局 / 旋转适配都依赖它）
@@ -142,7 +143,7 @@ function main() {
     } else if (Math.hypot(dx, dy) < 22) {
       // Tap a lane directly; tapping the same lane again dashes
       const ratio = p1.x / w;
-      const laneIdx = Math.max(0, Math.min(3, Math.floor(ratio * 4)));
+      const laneIdx = Math.max(0, Math.min(LANE_COUNT - 1, Math.floor(ratio * LANE_COUNT)));
       engine.setLane(laneIdx, true);
     }
   });

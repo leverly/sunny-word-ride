@@ -56,6 +56,9 @@ export class RideEngine {
 
     // ── 当场救赎：答错的词 3 题后重现 ──
     this.redemptions = []; // [{ wordItem, at }]
+
+    // ── 单词自动重读的定时器（换题/暂停/结束时必须清掉）──
+    this._speakTimers = [];
   }
 
   startWorld(worldCfg, opts = {}) {
@@ -63,6 +66,7 @@ export class RideEngine {
     this.world3d.setWorldTheme(worldCfg);
     this.world3d.setMode('ride');
     this.world3d.clearEntities();
+    this._clearSpeakTimers();
 
     // 题目来自当前选中的词库，与场景主题解耦
     this.bank = this.store.currentBank;
@@ -122,6 +126,7 @@ export class RideEngine {
   pause() {
     if (this.state === 'riding') {
       this.state = 'paused';
+      this._clearSpeakTimers();
       this.sound.stopBgm();
     }
   }
@@ -130,11 +135,14 @@ export class RideEngine {
     if (this.state === 'paused') {
       this.state = 'riding';
       this.sound.startBgm(this.isFever);
+      // 暂停期间可能已经忘了题面，回来后立刻重读一遍
+      if (this.activeGate && !this.activeGate.resolved) this._speakCurrentWord();
     }
   }
 
   stop() {
     this.state = 'idle';
+    this._clearSpeakTimers();
     this.sound.stopBgm();
     this.world3d.clearEntities();
     this.activeGate = null;
@@ -213,9 +221,40 @@ export class RideEngine {
   }
 
   replayAudio() {
-    if (this.activeGate?.question?.speakText) {
-      this.sound.speak(this.activeGate.question.speakText, this.activeGate.question.wordItem?.audio);
-    }
+    this._speakCurrentWord();
+  }
+
+  /** 朗读当前题目的单词（点喇叭 / R 键 / 自动重播都走这里） */
+  _speakCurrentWord() {
+    const q = this.activeGate?.question;
+    if (!q?.speakText) return;
+    this.sound.speak(q.speakText, q.wordItem?.audio);
+  }
+
+  /**
+   * 每题朗读三次：题目出现时一次，之后间隔再补两次。
+   *
+   * 只听一遍对小学生（尤其非母语）远远不够：孩子可能正在换道/跳跃分了神，
+   * 或者第一遍没反应过来。多读几遍相当于「自带回放」，而且不打断骑行。
+   */
+  _autoSpeak(q) {
+    this._clearSpeakTimers();
+    this._speakCurrentWord();
+    // 两次补读的时间点错开，避免和音效撞在一起变成噪音
+    [1500, 3400].forEach((delay) => {
+      const t = setTimeout(() => {
+        // 已经换题 / 结算 / 暂停，就不再补读旧词
+        if (this.state !== 'riding') return;
+        if (this.activeGate?.question !== q || this.activeGate.resolved) return;
+        this._speakCurrentWord();
+      }, delay);
+      this._speakTimers.push(t);
+    });
+  }
+
+  _clearSpeakTimers() {
+    this._speakTimers.forEach(clearTimeout);
+    this._speakTimers = [];
   }
 
   /** 本局应给这个题目多长的思考窗口 */
@@ -269,11 +308,11 @@ export class RideEngine {
       this.holdSlow = 0;
     }
 
-    this.sound.speak(q.speakText, q.wordItem?.audio);
+    this._autoSpeak(q);
     this.cb.onQuestionChange(q, this.qIndex + 1, this.questions.length, isBoss);
   }
 
-  /** 把答错的词排进「当场救赎」队列：3 题后以另一题型重现 */
+  /** 把答错的词排进「当场救赎」队列：3 题后以同一题型重现 */
   _scheduleRedemption(wordItem) {
     if (this.redemptions.some((r) => r.wordItem.id === wordItem.id)) return;
 
@@ -294,16 +333,16 @@ export class RideEngine {
     }
     if (slot === -1) return;
 
-    // 救赎题沿用受害题的题型方向，但避开拼写题（刚答错的词不该立刻考精确产出）
-    const victim = this.questions[slot];
-    const mode = victim.mode === 'word_to_zh' ? 'word_to_zh' : 'listen_word';
-    this.questions[slot] = buildQuestion(wordItem, this.bank.words, mode, this.store);
+    // 只有一种题型，直接重建；选项会重新洗牌，孩子记不住上次的正确位置
+    this.questions[slot] = buildQuestion(wordItem, this.bank.words);
     this.redemptions.push({ wordItem, at: slot });
   }
 
   _resolveGate(gate) {
     const wasDash = this.dashActive;
     this.dashActive = false;
+    // 本题已判定：停掉还没到点的补读，别再念上一题的词
+    this._clearSpeakTimers();
     const q = gate.question;
     const correct = this.lane === q.answerIndex;
 
@@ -350,15 +389,14 @@ export class RideEngine {
 
       // 成长型思维文案：夸节奏与进步，不夸「聪明」
       const praise = gate.isBoss
-        ? '🏆 Chest opened!'
+        ? 'Chest opened!'
         : wasDash ? '⚡ Quick answer!' : this.combo >= 5 ? 'MEGA COMBO!' : this.combo >= 3 ? 'Nice rhythm!' : 'Correct!';
       this.cb.onFeedback({
         correct: true,
-        emoji: gate.isBoss ? '👑' : this.combo >= 3 ? '🌟' : '🎉',
-        title: `${praise} +${earned}⭐`,
+        title: `${praise} +${earned}`,
         detail: `${q.wordItem.word}${q.wordItem.ph ? ` /${q.wordItem.ph}/` : ''} · ${q.wordItem.zh}`,
       });
-      this.cb.onFloatingText(`+${earned} ⭐`, '#ffd166');
+      this.cb.onFloatingText(`+${earned}`, '#ffd166');
       this.nextGateDelay = gate.isBoss ? 1.4 : 1.05;
     } else {
       this.combo = 0;
@@ -376,7 +414,6 @@ export class RideEngine {
       const rightLabel = q.options[q.answerIndex]?.label || '';
       this.cb.onFeedback({
         correct: false,
-        emoji: '💡',
         title: 'Almost — here it is',
         detail: `${q.wordItem.word}${q.wordItem.ph ? ` /${q.wordItem.ph}/` : ''} = ${q.wordItem.zh}${pickedLabel && pickedLabel !== rightLabel ? ` (you picked ${pickedLabel})` : ''}`,
       });
@@ -393,6 +430,7 @@ export class RideEngine {
 
   _finishRound() {
     this.state = 'result';
+    this._clearSpeakTimers();
     // 结算前清掉可能还挂着的倒计时/暂停遮罩，避免盖住结算卡
     this.cb.onCountdown(null);
     document.getElementById('pause-overlay')?.classList.add('hidden');
@@ -484,7 +522,7 @@ export class RideEngine {
           this.roundStars += val;
           this.sound.playStar();
           this.world3d.vfx.burst(sx, sy, 0, 8, [0xffd93d, 0xffffff, 0xff9f1c]);
-          this.cb.onFloatingText(`+${val}⭐`, '#ffe66d');
+          this.cb.onFloatingText(`+${val}`, '#ffe66d');
         },
         onRamp: () => {
           this.world3d.rider.triggerRampLaunch();
@@ -502,7 +540,7 @@ export class RideEngine {
           this.roundStars += 2;
           this.sound.playConeJump();
           this.world3d.vfx.burst(cx, 1.2, 0, 14, [0xffd166, 0x5ef2ff]);
-          this.cb.onFloatingText('🤸 Jumped! +2⭐', '#5ef2ff');
+          this.cb.onFloatingText('🤸 Jumped! +2', '#5ef2ff');
         },
         onConeBump: () => {
           this.world3d.rider.triggerWobble();
