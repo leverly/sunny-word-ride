@@ -454,25 +454,7 @@ export class RiderRig {
     this.petAnchor.add(this.pet.root);
     this.petAnchor.position.set(1.05, 1.85, 0.15);
 
-    // ── 3D Powerup Visual Auras on Rider ──
-    // 1. Bubble Shield sphere
-    this.shieldBubble = new THREE.Mesh(
-      new THREE.SphereGeometry(1.42, 22, 18),
-      new THREE.MeshStandardMaterial({
-        color: 0x72efdd,
-        emissive: 0x38b6ff,
-        emissiveIntensity: 0.35,
-        roughness: 0.1,
-        metalness: 0.1,
-        transparent: true,
-        opacity: 0.34,
-        depthWrite: false,
-      }),
-    );
-    this.shieldBubble.position.set(0, 1.15, 0);
-    this.shieldBubble.visible = false;
-    this.bikeBody.add(this.shieldBubble);
-
+    // ── 3D Boost Visuals ──
     // 2. Dash Boost Flames (shooting from backpack!)
     this.rocketFlames = new THREE.Group();
     this.rocketFlames.position.set(0, 1.32, 0.56);
@@ -524,7 +506,7 @@ export class RiderRig {
     this.wobbleTimer = 0.75;
   }
 
-  update(dt, time, { speed = 16, lateralVel = 0, fever = false, showcase = false, shield = false, dashing = false }) {
+  update(dt, time, { speed = 16, lateralVel = 0, fever = false, showcase = false, dashing = false }) {
     // Jump physics
     if (this.jumpY > 0 || this.jumpVy > 0) {
       this.jumpVy -= 30 * dt;
@@ -640,15 +622,6 @@ export class RiderRig {
       w.mesh.rotation.z = w.side * (0.45 + Math.sin(time * 26) * 0.55);
     });
 
-    // Update 3D powerup auras
-    if (this.shieldBubble) {
-      this.shieldBubble.visible = shield;
-      if (shield) {
-        const pulse = 1 + Math.sin(time * 6) * 0.04;
-        this.shieldBubble.scale.setScalar(pulse);
-        this.shieldBubble.rotation.y = time * 1.2;
-      }
-    }
     if (this.rocketFlames) {
       this.rocketFlames.visible = dashing;
       if (dashing) {

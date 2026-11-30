@@ -4,16 +4,6 @@ import {
   LANE_X, LANE_COLORS, LANE_HEX, getCurveOffset,
 } from './toon.js';
 
-export const POWERUP_META = {
-  shield: { id: 'shield', name: 'Shield', icon: '🛡️', color: 0x38b6ff, hex: '#38b6ff', kind: 'auto', desc: 'Blocks one wrong answer' },
-  wand:   { id: 'wand',   name: 'Wand', icon: '✨', color: 0xa855f7, hex: '#a855f7', kind: 'active', desc: 'Clears one wrong gate (E)' },
-};
-
-
-/**
- * 在门牌上绘制自适应文本：
- * 先尝试单行缩放，仍放不下就按字符折成两行（中文友好），再逐级缩小。
- */
 function drawFittedText(ctx, text, cx, cy, maxWidth, maxSize = 96, minSize = 34) {
   const FONT = (fs) => `900 ${fs}px system-ui, -apple-system, "PingFang SC", "Noto Sans SC", sans-serif`;
 
@@ -311,7 +301,7 @@ export class WordGate {
   }
 }
 
-// ── Track Extras: Stars, Ramps, Powerups, Boost Pads, Jumpable Cones ──
+// ── Track Extras: Stars, Ramps, Boost Pads, Jumpable Cones ──
 function makeStarGeo() {
   const shape = new THREE.Shape();
   for (let i = 0; i < 10; i++) {
@@ -326,29 +316,11 @@ function makeStarGeo() {
   return geo;
 }
 
-function makePowerupBadgeTex(meta) {
-  return makeCanvasTexture(192, 192, (ctx, w, h) => {
-    ctx.fillStyle = meta.hex;
-    ctx.beginPath();
-    ctx.arc(w / 2, h / 2, w / 2 - 8, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.lineWidth = 12;
-    ctx.strokeStyle = '#ffffff';
-    ctx.stroke();
-
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.font = '88px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
-    ctx.fillText(meta.icon, w / 2, h / 2 + 4);
-  });
-}
-
 export class TrackExtras {
   constructor(scene) {
     this.scene = scene;
     this.stars = [];
     this.ramps = [];
-    this.powerups = [];
     this.boostPads = [];
     this.cones = [];
 
@@ -359,12 +331,10 @@ export class TrackExtras {
   clear() {
     this.stars.forEach((s) => this.scene.remove(s.mesh));
     this.ramps.forEach((r) => this.scene.remove(r.mesh));
-    this.powerups.forEach((p) => { this.scene.remove(p.mesh); p.tex?.dispose(); });
     this.boostPads.forEach((b) => this.scene.remove(b.mesh));
     this.cones.forEach((c) => this.scene.remove(c.mesh));
     this.stars = [];
     this.ramps = [];
-    this.powerups = [];
     this.boostPads = [];
     this.cones = [];
   }
@@ -411,38 +381,6 @@ export class TrackExtras {
     this.ramps.push({ mesh: group, laneIdx, baseX: LANE_X[laneIdx], z, triggered: false });
   }
 
-  spawnPowerup(type, laneIdx, z) {
-    const meta = POWERUP_META[type] || POWERUP_META.shield;
-    const group = new THREE.Group();
-
-    // Glowing halo ring
-    const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(0.86, 0.08, 10, 24),
-      toonMat(meta.color, { emissive: meta.color, emissiveIntensity: 0.6 }),
-    );
-    group.add(ring);
-
-    // Front icon disc
-    const tex = makePowerupBadgeTex(meta);
-    const badge = new THREE.Mesh(
-      new THREE.CircleGeometry(0.68, 20),
-      new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide }),
-    );
-    group.add(badge);
-
-    // Subtle ground beacon
-    const glow = new THREE.Mesh(
-      new THREE.CircleGeometry(0.85, 16),
-      new THREE.MeshBasicMaterial({ color: meta.color, transparent: true, opacity: 0.35 }),
-    );
-    glow.rotation.x = -Math.PI / 2;
-    glow.position.y = -1.25;
-    group.add(glow);
-
-    this.scene.add(group);
-    this.powerups.push({ mesh: group, ring, tex, type, laneIdx, baseX: LANE_X[laneIdx], z, collected: false });
-  }
-
   spawnBoostPad(laneIdx, z) {
     const group = new THREE.Group();
     const base = new THREE.Mesh(
@@ -482,7 +420,6 @@ export class TrackExtras {
     const {
       onStar = () => {},
       onRamp = () => {},
-      onPowerup = () => {},
       onBoostPad = () => {},
       onConeJump = () => {},
       onConeBump = () => {},
@@ -527,30 +464,6 @@ export class TrackExtras {
       if (r.z > 10) {
         this.scene.remove(r.mesh);
         this.ramps.splice(i, 1);
-      }
-    }
-
-    // 3. Collectible Powerups
-    for (let i = this.powerups.length - 1; i >= 0; i--) {
-      const p = this.powerups[i];
-      p.z += dz;
-      const off = getCurveOffset(p.z, curveX, curveY);
-      p.mesh.position.set(p.baseX + off.x, 1.32 + off.y + Math.sin(time * 4.2 + i) * 0.18, p.z);
-      p.ring.rotation.y = time * 3.5;
-      p.ring.rotation.x = Math.sin(time * 2.5) * 0.4;
-
-      if (!p.collected && Math.abs(p.z) < 1.6 && Math.abs(p.baseX - riderX) < 1.55) {
-        p.collected = true;
-        this.scene.remove(p.mesh);
-        p.tex?.dispose();
-        this.powerups.splice(i, 1);
-        onPowerup(p.type, p.baseX);
-        continue;
-      }
-      if (p.z > 8) {
-        this.scene.remove(p.mesh);
-        p.tex?.dispose();
-        this.powerups.splice(i, 1);
       }
     }
 

@@ -799,47 +799,6 @@ html, body {
 .jump-btn small { font-size: 13px; }
 .jump-btn:active { transform: translateY(3px) scale(0.95); }
 
-.item-btn {
-  width: 78px;
-  height: 78px;
-  border-radius: 50%;
-  border: 4px solid #fff8d6;
-  background: linear-gradient(180deg, #c084fc 0%, #8338ec 100%);
-  color: #ffffff;
-  font-family: inherit;
-  font-weight: 900;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  box-shadow: 0 6px 0 #5b21b6, 0 0 22px rgba(168, 85, 247, 0.65);
-  animation: gentlePulse 1.3s infinite ease-in-out;
-}
-.item-btn.hidden { display: none; }
-.item-btn span { font-size: 26px; line-height: 1; }
-.item-btn small { font-size: 11px; margin-top: 2px; }
-
-.buffs-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.buff-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 5px 12px;
-  border-radius: 999px;
-  font-size: 13px;
-  font-weight: 900;
-  color: #ffffff;
-  border: 2px solid #ffffff;
-  box-shadow: var(--shadow-md);
-}
-.buff-pill.shield { background: linear-gradient(135deg, #38b6ff, #00b4d8); }
-
 .prompt-card.boss {
   border-color: #ffd166;
   background: linear-gradient(180deg, #fffdf0 0%, #fff3c4 100%);
@@ -1277,7 +1236,7 @@ html, body {
   /* 场景页在矮横屏下收紧，保证「开始骑行」可见 */
 .compact-ui #screen-map { padding: 10px 16px 12px; }.compact-ui .screen-header { margin-bottom: 8px; }.compact-ui .screen-header h2 { font-size: 20px; }.compact-ui .map-stage { gap: 10px; max-width: 700px; }.compact-ui .world-grid { gap: 10px; }.compact-ui .world-card { padding: 10px 12px; border-radius: 16px; gap: 4px; }.compact-ui .world-emoji { font-size: 26px; }.compact-ui .world-stars { font-size: 12px; padding: 2px 8px; }.compact-ui .world-name { font-size: 15px; }.compact-ui .world-picked { font-size: 11px; padding: 3px 9px; }.compact-ui .map-stage #btn-start-ride { padding: 8px 26px; font-size: 18px; }
   /* 骑行 HUD 在矮横屏下收紧，避免溢出 */
-.compact-ui #screen-hud { padding: 8px 12px 10px; }.compact-ui .hud-top { gap: 8px; }.compact-ui .hud-chip { font-size: 13px; padding: 4px 10px; }.compact-ui .prompt-card { padding: 8px 12px; }.compact-ui .prompt-main { font-size: 22px; }.compact-ui .prompt-sub { font-size: 11px; }.compact-ui .prompt-visual { font-size: 26px; }.compact-ui .fever-box { min-width: 96px; padding: 4px 9px; }.compact-ui .fever-label { font-size: 10px; }.compact-ui .hud-bottom { gap: 8px; padding-bottom: 2px; }.compact-ui .lane-controls { grid-template-columns: repeat(4, minmax(64px, 1fr)); gap: 7px; }.compact-ui .lane-btn { font-size: 14px; padding: 8px 5px; min-height: 0; }.compact-ui .dash-btn, .compact-ui .jump-btn { width: 56px; height: 56px; font-size: 18px; }.compact-ui .item-btn { width: 56px; height: 56px; }.compact-ui .ride-tip { font-size: 11px; padding: 5px 12px; }.compact-ui .feedback-banner { bottom: 68px; padding: 6px 14px; }.compact-ui .feedback-emoji { font-size: 20px; }.compact-ui .feedback-title { font-size: 13px; }.compact-ui .feedback-detail { font-size: 11px; }
+.compact-ui #screen-hud { padding: 8px 12px 10px; }.compact-ui .hud-top { gap: 8px; }.compact-ui .hud-chip { font-size: 13px; padding: 4px 10px; }.compact-ui .prompt-card { padding: 8px 12px; }.compact-ui .prompt-main { font-size: 22px; }.compact-ui .prompt-sub { font-size: 11px; }.compact-ui .prompt-visual { font-size: 26px; }.compact-ui .fever-box { min-width: 96px; padding: 4px 9px; }.compact-ui .fever-label { font-size: 10px; }.compact-ui .hud-bottom { gap: 8px; padding-bottom: 2px; }.compact-ui .lane-controls { grid-template-columns: repeat(4, minmax(64px, 1fr)); gap: 7px; }.compact-ui .lane-btn { font-size: 14px; padding: 8px 5px; min-height: 0; }.compact-ui .dash-btn, .compact-ui .jump-btn { width: 56px; height: 56px; font-size: 18px; }.compact-ui .ride-tip { font-size: 11px; padding: 5px 12px; }.compact-ui .feedback-banner { bottom: 68px; padding: 6px 14px; }.compact-ui .feedback-emoji { font-size: 20px; }.compact-ui .feedback-title { font-size: 13px; }.compact-ui .feedback-detail { font-size: 11px; }
   /* 暂停弹窗：矮横屏下压扁，保证完整可见 */
 .compact-ui .pause-card { padding: 14px 20px 10px; border-radius: 24px; width: min(520px, 94vw); }.compact-ui .pause-badge { top: -11px; padding: 3px 16px; font-size: 9.5px; }.compact-ui .pause-mascot { font-size: 30px; margin-top: 0; }.compact-ui .pause-title { font-size: 20px; margin-top: 2px; }.compact-ui .pause-sub { font-size: 11px; }.compact-ui .pause-stats { margin: 9px 0 10px; gap: 7px; }.compact-ui .pause-stat { padding: 6px 2px; border-radius: 12px; border-width: 2px; }.compact-ui .ps-val { font-size: 15px; }.compact-ui .ps-lbl { font-size: 9px; }.compact-ui .pause-actions { gap: 7px; }.compact-ui .pause-btn-primary { padding: 9px 16px; font-size: 15px; box-shadow: 0 4px 0 #c96a00, 0 8px 16px rgba(255,149,0,.4); }.compact-ui .pause-btn-primary .pb-icon { width: 19px; height: 19px; font-size: 11px; }.compact-ui .pause-btn-ghost { padding: 7px 10px; font-size: 12px; border-width: 2px; box-shadow: 0 3px 0 #dbe4f2; }.compact-ui .pause-hint { margin-top: 8px; font-size: 9.5px; }
 
@@ -1444,19 +1403,8 @@ html, body {
 
 .compact-ui .dash-btn,
 .compact-ui .jump-btn,
-.compact-ui .item-btn {
-  width: 48px;
-  height: 48px;
-  font-size: 16px;
-  border-width: 3px;
-}
-
 .compact-ui .dash-btn small,
 .compact-ui .jump-btn small,
-.compact-ui .item-btn small {
-  font-size: 9px;
-}
-
 /* 5) 开局提示：手机竖屏空间太窄，直接隐藏（操作按钮本身已够直观） */
 .compact-ui .ride-tip {
   display: none;
@@ -1530,18 +1478,8 @@ html, body {
 
 .tiny-ui .dash-btn,
 .tiny-ui .jump-btn,
-.tiny-ui .item-btn {
-  width: 42px;
-  height: 42px;
-  font-size: 14px;
-}
-
 .tiny-ui .dash-btn small,
 .tiny-ui .jump-btn small,
-.tiny-ui .item-btn small {
-  font-size: 8px;
-}
-
 /* 错题本徽章：有错题时高亮提醒 */
 .mistake-bank {
   opacity: 0.55;

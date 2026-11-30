@@ -115,20 +115,6 @@ export class SoundManager {
     notes.forEach((n, i) => this._tone(n, 0.2, 'triangle', 0.13, i * 0.06));
   }
 
-  playPowerup() {
-    this._tone(587, 0.11, 'sine', 0.15, 0, 880);
-    this._tone(880, 0.18, 'triangle', 0.14, 0.08, 1175);
-  }
-
-  playShieldSave() {
-    this._tone(440, 0.15, 'sine', 0.16, 0, 740);
-    this._tone(660, 0.2, 'triangle', 0.14, 0.09, 988);
-  }
-
-  playMagicWand() {
-    [784, 988, 1175, 1568].forEach((f, i) => this._tone(f, 0.14, 'sine', 0.12, i * 0.045));
-  }
-
   playBoostPad() {
     this._tone(420, 0.22, 'triangle', 0.15, 0, 1120);
   }

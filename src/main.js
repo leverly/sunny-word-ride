@@ -46,7 +46,6 @@ function main() {
     onLanePick: (laneIdx) => engine.setLane(laneIdx, true),
     onDash: () => engine.dashToGate(),
     onJump: () => engine.jump(),
-    onUseItem: () => engine.useActiveItem(),
     onReplayAudio: () => engine.replayAudio(),
     onPause: () => engine.pause(),
     onResume: () => engine.resume(),
@@ -77,9 +76,6 @@ function main() {
       e.preventDefault();
     } else if (k === 'enter' || k === 'arrowdown' || k === 's') {
       engine.dashToGate();
-      e.preventDefault();
-    } else if (k === 'e' || k === 'q' || k === 'shift') {
-      engine.useActiveItem();
       e.preventDefault();
     } else if (k === 'r') {
       engine.replayAudio();
@@ -136,14 +132,6 @@ function main() {
       const ratio = p1.x / w;
       const laneIdx = Math.max(0, Math.min(3, Math.floor(ratio * 4)));
       engine.setLane(laneIdx, true);
-    }
-  });
-
-  // Right-click anywhere on canvas to trigger active powerup
-  canvas.addEventListener('contextmenu', (e) => {
-    if (ui.currentScreen === 'hud') {
-      e.preventDefault();
-      engine.useActiveItem();
     }
   });
 

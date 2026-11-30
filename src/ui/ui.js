@@ -1,13 +1,12 @@
 import { WORLDS } from '../data/worlds.js';
 import { WORD_BANKS, ALL_WORDS } from '../data/wordbanks.js';
-import { POWERUP_META } from '../world/entities.js';
 
 export class UIController {
-  constructor({ store, sound, world3d, onStartWorld, onLanePick, onDash, onJump, onUseItem, onReplayAudio, onPause, onResume, onRestart, onQuitToMap }) {
+  constructor({ store, sound, world3d, onStartWorld, onLanePick, onDash, onJump, onReplayAudio, onPause, onResume, onRestart, onQuitToMap }) {
     this.store = store;
     this.sound = sound;
     this.world3d = world3d;
-    this.handlers = { onStartWorld, onLanePick, onDash, onJump, onUseItem, onReplayAudio, onPause, onResume, onRestart, onQuitToMap };
+    this.handlers = { onStartWorld, onLanePick, onDash, onJump, onReplayAudio, onPause, onResume, onRestart, onQuitToMap };
 
     this.screens = {
       home: document.getElementById('screen-home'),
@@ -81,9 +80,6 @@ export class UIController {
     });
     document.getElementById('btn-dash').addEventListener('click', () => {
       this.handlers.onDash();
-    });
-    document.getElementById('btn-use-item').addEventListener('click', () => {
-      this.handlers.onUseItem();
     });
     document.querySelectorAll('#lane-controls .lane-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -341,30 +337,6 @@ export class UIController {
 
     const speedLines = document.getElementById('speed-lines');
     if (speedLines) speedLines.classList.toggle('active', Boolean(hud.boosted));
-
-    // Active buffs pills
-    const buffsEl = document.getElementById('buffs-row');
-    if (buffsEl) {
-      let html = '';
-      if (hud.hasShield) html += `<span class="buff-pill shield">🛡️ Shield</span>`;
-      if (buffsEl.dataset.prev !== html) {
-        buffsEl.dataset.prev = html;
-        buffsEl.innerHTML = html;
-      }
-    }
-
-    // Active item button
-    const itemBtn = document.getElementById('btn-use-item');
-    if (itemBtn) {
-      if (hud.heldItem && POWERUP_META[hud.heldItem]) {
-        const meta = POWERUP_META[hud.heldItem];
-        itemBtn.classList.remove('hidden');
-        document.getElementById('item-btn-icon').textContent = meta.icon;
-        document.getElementById('item-btn-label').textContent = `${meta.id === 'wand' ? 'CLEAR' : 'BOOST'} E`;
-      } else {
-        itemBtn.classList.add('hidden');
-      }
-    }
 
     this.highlightLaneBtn(hud.lane);
   }

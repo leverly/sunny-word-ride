@@ -141,11 +141,9 @@ export class World3D {
       targetLane = 1,
       speed = 14,
       fever = false,
-      shield = false,
       dashing = false,
       onStar = () => {},
       onRamp = () => {},
-      onPowerup = () => {},
       onBoostPad = () => {},
       onConeJump = () => {},
       onConeBump = () => {},
@@ -176,7 +174,6 @@ export class World3D {
       lateralVel: isRide ? lateralVel : 0,
       fever: fever || dashing,
       showcase: !isRide,
-      shield,
       dashing,
     });
 
@@ -204,7 +201,7 @@ export class World3D {
       this.extras.update(
         dt, time, speed, this.curveX, this.curveY,
         this.riderX, this.rider.jumpY,
-        { onStar, onRamp, onPowerup, onBoostPad, onConeJump, onConeBump },
+        { onStar, onRamp, onBoostPad, onConeJump, onConeBump },
       );
     }
 

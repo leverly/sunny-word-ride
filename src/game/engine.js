@@ -1,6 +1,5 @@
 import { generateRoundQuestions } from '../data/questions.js';
 import { LANE_X, LANE_COUNT } from '../world/toon.js';
-import { POWERUP_META } from '../world/entities.js';
 
 const SPEED_MAP = {
   easy: 15.0,
@@ -9,7 +8,6 @@ const SPEED_MAP = {
 };
 
 const GATE_SPAWN_Z = -74;
-const POWERUP_TYPES = ['shield', 'wand'];
 
 export class RideEngine {
   constructor({ world3d, store, sound, callbacks }) {
@@ -30,12 +28,9 @@ export class RideEngine {
     this.feverTimer = 0;
     this.feverCharge = 0; // 0..3
 
-    // Powerups & track boosts
-    this.hasShield = false;
+    // Track boosts
     this.boostPadTimer = 0;
     this.dashActive = false;
-    this.wandArmed = false;
-    this.heldItem = null; // null | 'wand'
 
 
     this.combo = 0;
@@ -66,11 +61,8 @@ export class RideEngine {
     this.slowmoTimer = 0;
     this.feverTimer = 0;
     this.feverCharge = 0;
-    this.hasShield = false;
     this.boostPadTimer = 0;
     this.dashActive = false;
-    this.wandArmed = false;
-    this.heldItem = null;
 
     this.combo = 0;
     this.maxCombo = 0;
@@ -161,31 +153,6 @@ export class RideEngine {
     }
   }
 
-  useActiveItem() {
-    if (this.state !== 'riding' || !this.heldItem) return;
-
-    if (this.heldItem === 'wand') {
-      if (this.activeGate && !this.activeGate.resolved) {
-        const removed = this.activeGate.eliminateOneWrong();
-        if (removed !== -1) {
-          this.heldItem = null;
-          this.wandArmed = false;
-          this.sound.playMagicWand();
-          this.world3d.vfx.burst(LANE_X[removed], 2.5, this.activeGate.z, 24, [0xa855f7, 0xffd166, 0xffffff]);
-          this.cb.onFloatingText('✨ Wrong gate cleared!', '#c084fc');
-          this.cb.onHudUpdate(this.getHudState());
-        }
-      } else {
-        this.heldItem = null;
-        this.wandArmed = true;
-        this.sound.playMagicWand();
-        this.cb.onFloatingText('✨ Wand armed for next gate', '#c084fc');
-        this.cb.onHudUpdate(this.getHudState());
-      }
-      return;
-    }
-  }
-
   replayAudio() {
     if (this.activeGate?.question?.speakText) {
       this.sound.speak(this.activeGate.question.speakText, this.activeGate.question.wordItem?.audio);
@@ -202,14 +169,6 @@ export class RideEngine {
     const isBoss = this.qIndex === this.questions.length - 1;
     const gate = this.world3d.spawnGate(q, GATE_SPAWN_Z, isBoss);
     this.activeGate = gate;
-
-    if (this.wandArmed) {
-      this.wandArmed = false;
-      const removed = gate.eliminateOneWrong();
-      if (removed !== -1) {
-        this.cb.onFloatingText('✨ Wand cleared a wrong gate!', '#c084fc');
-      }
-    }
 
     if (isBoss) {
       this.cb.onFloatingText('🏆 FINAL GATE!', '#ffd166');
@@ -231,50 +190,19 @@ export class RideEngine {
       this.world3d.extras.spawnCone(otherLane, -28);
     }
 
-    // Spawn a 3D collectible powerup orb (~70% chance!)
-    if (Math.random() < 0.70) {
-      const pType = POWERUP_TYPES[Math.floor(Math.random() * POWERUP_TYPES.length)];
-      this.world3d.extras.spawnPowerup(pType, otherLane, -44);
-    }
-
     this.sound.speak(q.speakText, q.wordItem?.audio);
     this.cb.onQuestionChange(q, this.qIndex + 1, this.questions.length, isBoss);
-  }
-
-  _onPowerupPickup(type, px) {
-    const meta = POWERUP_META[type];
-    this.sound.playPowerup();
-    this.world3d.vfx.burst(px, 1.5, 0, 22, [meta.color, 0xffffff, 0xffd166]);
-
-    if (type === 'shield') {
-      this.hasShield = true;
-      this.cb.onFloatingText('🛡️ Shield up!', meta.hex);
-    } else {
-      // Active item: wand
-      this.heldItem = type;
-      this.cb.onFloatingText(`${meta.icon} ${meta.name}! (press E)`, meta.hex);
-    }
-    this.cb.onHudUpdate(this.getHudState());
   }
 
   _resolveGate(gate) {
     const wasDash = this.dashActive;
     this.dashActive = false;
     const q = gate.question;
-    let correct = this.lane === q.answerIndex;
-    let shieldSaved = false;
-
-    // Bubble shield absorbs 1 mistake & keeps combo alive!
-    if (!correct && this.hasShield) {
-      this.hasShield = false;
-      shieldSaved = true;
-      this.sound.playShieldSave();
-      this.world3d.vfx.burst(LANE_X[this.lane], 1.6, 0, 28, [0x72efdd, 0x38b6ff, 0xffffff]);
-    }
+    const correct = this.lane === q.answerIndex;
 
     gate.reveal(this.lane);
     this.store.recordWordResult(q.wordItem.id, correct);
-    this.history.push({ wordItem: q.wordItem, correct: correct || shieldSaved });
+    this.history.push({ wordItem: q.wordItem, correct });
 
     if (correct) {
       this.correctCount++;
@@ -313,19 +241,6 @@ export class RideEngine {
       });
       this.cb.onFloatingText(`+${earned} ⭐`, '#ffd166');
       this.nextGateDelay = gate.isBoss ? 1.4 : 1.05;
-    } else if (shieldSaved) {
-      this.slowmoTimer = 1.1;
-      setTimeout(() => {
-        if (this.state === 'riding') this.sound.speak(q.wordItem.word, q.wordItem.audio);
-      }, 220);
-      this.cb.onFeedback({
-        correct: false,
-        emoji: '🛡️',
-        title: 'Shield blocked it! Combo saved',
-        detail: `Answer: ${q.wordItem.word}${q.wordItem.ph ? ` /${q.wordItem.ph}/` : ''} = ${q.wordItem.zh}`,
-      });
-      this.cb.onFloatingText('🛡️ Shielded!', '#38b6ff');
-      this.nextGateDelay = 1.65;
     } else {
       this.combo = 0;
       this.feverCharge = 0;
@@ -392,8 +307,6 @@ export class RideEngine {
       fever: this.isFever,
       feverRatio: this.isFever ? this.feverTimer / 10.0 : this.feverCharge / 3.0,
       gateProgress,
-      hasShield: this.hasShield,
-      heldItem: this.heldItem,
       dashing: this.dashActive,
       boosted: this.isFever || this.dashActive || this.boostPadTimer > 0,
     };
@@ -437,7 +350,6 @@ export class RideEngine {
         targetLane: this.lane,
         speed: spd,
         fever: this.isFever,
-        shield: this.hasShield,
         dashing: this.dashActive,
         onStar: (sx, sy) => {
           const val = this.isFever ? 2 : 1;
@@ -452,7 +364,6 @@ export class RideEngine {
           this.world3d.vfx.burst(LANE_X[this.lane], 0.8, 0, 20, [0xff6b8b, 0xffe66d, 0x38b6ff]);
           this.cb.onFloatingText('🚀 Big air!', '#5ef2ff');
         },
-        onPowerup: (type, px) => this._onPowerupPickup(type, px),
         onBoostPad: () => {
           this.boostPadTimer = 1.6;
           this.sound.playBoostPad();
