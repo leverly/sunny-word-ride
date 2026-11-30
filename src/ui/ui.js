@@ -303,7 +303,7 @@ export class UIController {
 
   setQuestion(q, num, total, isBoss = false) {
     const card = document.getElementById('prompt-card');
-    card.classList.remove('boss', 'balloon');
+    card.classList.remove('boss');
     if (isBoss) card.classList.add('boss');
 
     document.getElementById('hud-progress').textContent = `${num} / ${total}`;
@@ -326,32 +326,6 @@ export class UIController {
     tip.classList.remove('hidden');
     clearTimeout(this.rideTipTimer);
     this.rideTipTimer = setTimeout(() => tip.classList.add('hidden'), 5000);
-  }
-
-  updateBalloonDash(dash) {
-    const card = document.getElementById('prompt-card');
-    card.classList.remove('boss');
-    card.classList.add('balloon');
-
-    document.getElementById('prompt-mode-tag').textContent = '🎈 SPELL DASH';
-    document.getElementById('prompt-visual').textContent = '🎈';
-    const hits = dash.hits || [];
-    const cur = dash.currentWave ?? dash.matchedCount ?? 0;
-    const slotsHtml = dash.letters
-      .map((ch, i) => {
-        const h = hits[i];
-        const cls = h === 'hit' ? 'done' : h === 'miss' ? 'miss' : i === cur ? 'next' : '';
-        const text = (h === 'hit' || h === 'miss' || i === cur) ? ch.toUpperCase() : '?';
-        return `<span class="spell-slot ${cls}">${text}</span>`;
-      })
-      .join('');
-    document.getElementById('prompt-main').innerHTML = `<div class="spell-slots">${slotsHtml}</div>`;
-    document.getElementById('prompt-sub').textContent = `${dash.wordItem.zh} · Pop the glowing letters!`;
-
-    ['1', '2', '3', '4'].forEach((t, i) => {
-      const lbl = document.getElementById(`lane-label-${i}`);
-      if (lbl) lbl.textContent = t;
-    });
   }
 
   updateHud(hud) {

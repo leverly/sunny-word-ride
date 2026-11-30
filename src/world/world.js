@@ -149,8 +149,6 @@ export class World3D {
       onBoostPad = () => {},
       onConeJump = () => {},
       onConeBump = () => {},
-      onBalloon = () => {},
-      onBalloonWavePassed = () => {},
     } = rideState || {};
 
     const isRide = this.mode === 'ride';
@@ -206,7 +204,7 @@ export class World3D {
       this.extras.update(
         dt, time, speed, this.curveX, this.curveY,
         this.riderX, this.rider.jumpY,
-        { onStar, onRamp, onPowerup, onBoostPad, onConeJump, onConeBump, onBalloon, onBalloonWavePassed },
+        { onStar, onRamp, onPowerup, onBoostPad, onConeJump, onConeBump },
       );
     }
 

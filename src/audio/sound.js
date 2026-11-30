@@ -129,11 +129,6 @@ export class SoundManager {
     [784, 988, 1175, 1568].forEach((f, i) => this._tone(f, 0.14, 'sine', 0.12, i * 0.045));
   }
 
-  playBalloonPop(step = 0) {
-    const base = 523 + step * 75;
-    this._tone(base, 0.09, 'sine', 0.16, 0, base * 1.45);
-  }
-
   playBoostPad() {
     this._tone(420, 0.22, 'triangle', 0.15, 0, 1120);
   }

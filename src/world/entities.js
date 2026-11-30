@@ -311,7 +311,7 @@ export class WordGate {
   }
 }
 
-// ── Track Extras: Stars, Ramps, Powerups, Boost Pads, Jumpable Cones, Letter Balloons ──
+// ── Track Extras: Stars, Ramps, Powerups, Boost Pads, Jumpable Cones ──
 function makeStarGeo() {
   const shape = new THREE.Shape();
   for (let i = 0; i < 10; i++) {
@@ -343,23 +343,6 @@ function makePowerupBadgeTex(meta) {
   });
 }
 
-function makeBalloonLetterTex(letter, bgHex) {
-  return makeCanvasTexture(192, 192, (ctx, w, h) => {
-    ctx.fillStyle = bgHex;
-    ctx.beginPath();
-    ctx.arc(w / 2, h / 2, w / 2 - 6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.lineWidth = 10;
-    ctx.strokeStyle = '#ffffff';
-    ctx.stroke();
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '900 108px system-ui, -apple-system, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(letter.toUpperCase(), w / 2, h / 2 + 6);
-  });
-}
-
 export class TrackExtras {
   constructor(scene) {
     this.scene = scene;
@@ -368,7 +351,6 @@ export class TrackExtras {
     this.powerups = [];
     this.boostPads = [];
     this.cones = [];
-    this.balloons = [];
 
     this.starGeo = makeStarGeo();
     this.starMat = toonMat(0xffd93d, { emissive: 0xffaa00, emissiveIntensity: 0.45 });
@@ -380,13 +362,11 @@ export class TrackExtras {
     this.powerups.forEach((p) => { this.scene.remove(p.mesh); p.tex?.dispose(); });
     this.boostPads.forEach((b) => this.scene.remove(b.mesh));
     this.cones.forEach((c) => this.scene.remove(c.mesh));
-    this.balloons.forEach((b) => { this.scene.remove(b.mesh); b.tex?.dispose(); });
     this.stars = [];
     this.ramps = [];
     this.powerups = [];
     this.boostPads = [];
     this.cones = [];
-    this.balloons = [];
   }
 
   spawnStarLine(laneIdx, startZ, count = 4, arcHigh = false) {
@@ -498,49 +478,6 @@ export class TrackExtras {
     this.cones.push({ mesh: group, laneIdx, baseX: LANE_X[laneIdx], z, resolved: false });
   }
 
-  spawnLetterBalloon(letter, isTarget, laneIdx, z, waveIdx = 0) {
-    const bgHex = LANE_HEX[laneIdx] || LANE_HEX[0];
-    const group = new THREE.Group();
-
-    const balloon = new THREE.Mesh(
-      new THREE.SphereGeometry(0.88, 16, 14),
-      glossMat(new THREE.Color(bgHex), { roughness: 0.22, emissive: new THREE.Color(bgHex), emissiveIntensity: 0.18 }),
-    );
-    balloon.scale.set(1.0, 1.12, 0.95);
-    balloon.castShadow = true;
-    group.add(balloon);
-
-    // String hanging down
-    const string = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.02, 0.02, 1.15, 6),
-      new THREE.MeshBasicMaterial({ color: 0xffffff }),
-    );
-    string.position.y = -1.3;
-    group.add(string);
-
-    // Front letter disc
-    const tex = makeBalloonLetterTex(letter, bgHex);
-    const badge = new THREE.Mesh(
-      new THREE.CircleGeometry(0.68, 20),
-      new THREE.MeshBasicMaterial({ map: tex }),
-    );
-    badge.position.z = 0.86;
-    group.add(badge);
-
-    this.scene.add(group);
-    this.balloons.push({
-      mesh: group,
-      tex,
-      letter: letter.toLowerCase(),
-      isTarget,
-      waveIdx,
-      laneIdx,
-      baseX: LANE_X[laneIdx],
-      z,
-      popped: false,
-    });
-  }
-
   update(dt, time, speed, curveX, curveY, riderX, riderY, opts) {
     const {
       onStar = () => {},
@@ -549,8 +486,6 @@ export class TrackExtras {
       onBoostPad = () => {},
       onConeJump = () => {},
       onConeBump = () => {},
-      onBalloon = () => {},
-      onBalloonWavePassed = () => {},
     } = opts;
     const dz = speed * dt;
 
@@ -657,29 +592,6 @@ export class TrackExtras {
       }
     }
 
-    // 6. Floating Letter Balloons (Letter Balloon Dash!)
-    for (let i = this.balloons.length - 1; i >= 0; i--) {
-      const b = this.balloons[i];
-      b.z += dz;
-      const off = getCurveOffset(b.z, curveX, curveY);
-      b.mesh.position.set(b.baseX + off.x, 1.9 + off.y + Math.sin(time * 3.8 + i) * 0.24, b.z);
-
-      if (!b.popped && Math.abs(b.z) < 1.65 && Math.abs(b.baseX - riderX) < 1.65) {
-        b.popped = true;
-        this.scene.remove(b.mesh);
-        b.tex?.dispose();
-        this.balloons.splice(i, 1);
-        onBalloon(b.letter, b.baseX, b.waveIdx);
-        continue;
-      }
-      if (b.z > 3.2) {
-        const passedWave = b.waveIdx;
-        this.scene.remove(b.mesh);
-        b.tex?.dispose();
-        this.balloons.splice(i, 1);
-        onBalloonWavePassed(passedWave);
-      }
-    }
   }
 }
 

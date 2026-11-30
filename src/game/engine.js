@@ -10,7 +10,6 @@ const SPEED_MAP = {
 
 const GATE_SPAWN_Z = -74;
 const POWERUP_TYPES = ['shield', 'wand'];
-const ALPHA = 'abcdefghijklmnopqrstuvwxyz';
 
 export class RideEngine {
   constructor({ world3d, store, sound, callbacks }) {
@@ -38,8 +37,6 @@ export class RideEngine {
     this.wandArmed = false;
     this.heldItem = null; // null | 'wand'
 
-    // Letter Balloon Dash mini-game state
-    this.balloonDash = null; // { wordItem, letters, matchedCount, endTimer }
 
     this.combo = 0;
     this.maxCombo = 0;
@@ -63,7 +60,6 @@ export class RideEngine {
     this.questions = generateRoundQuestions(this.bank.words, this.store, 10);
     this.qIndex = 0;
     this.activeGate = null;
-    this.balloonDash = null;
 
     this.lane = 1;
     this.baseSpeed = SPEED_MAP[this.store.speed] || SPEED_MAP.normal;
@@ -109,7 +105,6 @@ export class RideEngine {
     this.sound.stopBgm();
     this.world3d.clearEntities();
     this.activeGate = null;
-    this.balloonDash = null;
   }
 
   get isFever() {
@@ -122,7 +117,6 @@ export class RideEngine {
     if (this.isFever) spd *= 1.18;
     if (this.boostPadTimer > 0) spd *= 1.25;
     if (this.dashActive) spd *= 2.35;
-    if (this.balloonDash) spd *= 0.88; // steady pace for crisp balloon catching!
     if (this.slowmoTimer > 0) spd *= 0.38;
     return spd;
   }
@@ -150,7 +144,7 @@ export class RideEngine {
   }
 
   dashToGate() {
-    if (this.state !== 'riding' || this.dashActive || this.balloonDash) return;
+    if (this.state !== 'riding' || this.dashActive) return;
     if (this.activeGate && !this.activeGate.resolved && this.activeGate.z < -6) {
       this.dashActive = true;
       this.sound.playDash();
@@ -193,123 +187,14 @@ export class RideEngine {
   }
 
   replayAudio() {
-    if (this.balloonDash) {
-      this.sound.speak(this.balloonDash.wordItem.word, this.balloonDash.wordItem.audio);
-    } else if (this.activeGate?.question?.speakText) {
+    if (this.activeGate?.question?.speakText) {
       this.sound.speak(this.activeGate.question.speakText, this.activeGate.question.wordItem?.audio);
-    }
-  }
-
-  _startBalloonDash() {
-    // 从当前词库挑一个 3-5 字母的单词（短语不参与拼词）
-    const words = (this.bank?.words || this.store.currentWords).filter((w) => !w.phrase);
-    const pool = words.filter((w) => w.word.length >= 3 && w.word.length <= 5);
-    const wordItem = pool[Math.floor(Math.random() * pool.length)] || words[0] || this.bank.words[0];
-    const letters = wordItem.word.toLowerCase().split('');
-
-    this.balloonDash = {
-      wordItem,
-      letters,
-      hits: letters.map(() => null), // null | 'hit' | 'miss'
-      currentWave: 0,
-      matchedCount: 0,
-      endTimer: 0,
-      finished: false,
-    };
-
-    // Spawn 1 wave of 3 balloons per letter (spaced 22m apart)
-    letters.forEach((ch, idx) => {
-      const z = -36 - idx * 22;
-      const targetLane = Math.floor(Math.random() * LANE_COUNT);
-      for (let lane = 0; lane < LANE_COUNT; lane++) {
-        if (lane === targetLane) {
-          this.world3d.extras.spawnLetterBalloon(ch, true, lane, z, idx);
-        } else {
-          let decoy = ALPHA[Math.floor(Math.random() * ALPHA.length)];
-          if (decoy === ch) decoy = 'x';
-          this.world3d.extras.spawnLetterBalloon(decoy, false, lane, z, idx);
-        }
-      }
-    });
-
-    this.sound.playFever();
-    this.sound.speak(wordItem.word, wordItem.audio);
-    this.cb.onFloatingText('🎈 SPELL DASH!', '#ff6bcb');
-    this.cb.onBalloonDashUpdate(this.balloonDash);
-  }
-
-  _finishBalloonDashIfReady() {
-    if (!this.balloonDash || this.balloonDash.finished) return;
-    if (this.balloonDash.hits.every((h) => h !== null)) {
-      this.balloonDash.finished = true;
-      this.balloonDash.endTimer = 1.25;
-      const total = this.balloonDash.letters.length;
-      const hits = this.balloonDash.matchedCount;
-      if (hits === total) {
-        this.roundStars += 10;
-        this.store.recordWordResult(this.balloonDash.wordItem.id, true);
-        this.world3d.rider.triggerCheer();
-        this.world3d.vfx.burst(LANE_X[this.lane], 2.4, -0.5, 48);
-        this.sound.playWin();
-        this.cb.onFloatingText('🎉 Perfect spell! +10⭐', '#ffd166');
-      } else if (hits >= Math.ceil(total / 2)) {
-        this.roundStars += 4;
-        this.world3d.rider.triggerCheer();
-        this.sound.playCorrect(2);
-        this.cb.onFloatingText(`👏 ${hits}/${total} letters +4⭐`, '#5ef2ff');
-      } else {
-        this.cb.onFloatingText(`Remember: ${this.balloonDash.wordItem.word}`, '#ffb703');
-      }
-      this.sound.speak(this.balloonDash.wordItem.word, this.balloonDash.wordItem.audio);
-      this.cb.onBalloonDashUpdate(this.balloonDash);
-    }
-  }
-
-  _onBalloonHit(letter, bx, waveIdx) {
-    if (!this.balloonDash || this.balloonDash.finished) return;
-    if (this.balloonDash.hits[waveIdx] !== null) return;
-    const expected = this.balloonDash.letters[waveIdx];
-
-    if (letter === expected) {
-      this.balloonDash.hits[waveIdx] = 'hit';
-      this.balloonDash.matchedCount++;
-      this.balloonDash.currentWave = Math.max(this.balloonDash.currentWave, waveIdx + 1);
-      this.sound.playBalloonPop(this.balloonDash.matchedCount);
-      this.world3d.vfx.burst(bx, 1.9, 0, 18, [0xff595e, 0xffd166, 0x2ec46a, 0x38b6ff]);
-      this.roundStars += 2;
-      this.cb.onFloatingText(`🎈 ${letter.toUpperCase()} +2⭐`, '#2ec46a');
-    } else {
-      this.balloonDash.hits[waveIdx] = 'miss';
-      this.balloonDash.currentWave = Math.max(this.balloonDash.currentWave, waveIdx + 1);
-      this.sound.playWrong();
-      this.world3d.vfx.burst(bx, 1.9, 0, 8, [0x94a3b8, 0xffffff]);
-      this.cb.onFloatingText(`It was ${expected.toUpperCase()} — next!`, '#ffb703');
-    }
-    this.cb.onBalloonDashUpdate(this.balloonDash);
-    this._finishBalloonDashIfReady();
-  }
-
-  _onBalloonWavePassed(waveIdx) {
-    if (!this.balloonDash || this.balloonDash.finished) return;
-    if (this.balloonDash.hits[waveIdx] === null) {
-      this.balloonDash.hits[waveIdx] = 'miss';
-      this.balloonDash.currentWave = Math.max(this.balloonDash.currentWave, waveIdx + 1);
-      this.cb.onBalloonDashUpdate(this.balloonDash);
-      this._finishBalloonDashIfReady();
     }
   }
 
   _spawnNextGate() {
     if (this.qIndex >= this.questions.length) {
       this._finishRound();
-      return;
-    }
-
-    // Trigger Letter Balloon Dash bonus round after Q4 and Q8!
-    if ((this.qIndex === 4 || this.qIndex === 8) && !this._dashDoneFor?.has(this.qIndex)) {
-      if (!this._dashDoneFor) this._dashDoneFor = new Set();
-      this._dashDoneFor.add(this.qIndex);
-      this._startBalloonDash();
       return;
     }
 
@@ -530,7 +415,6 @@ export class RideEngine {
       }
       if (this.countdownTimer <= -0.35) {
         this.state = 'riding';
-        this._dashDoneFor = new Set();
         this.cb.onCountdown(null);
         this.sound.startBgm(false);
         this._spawnNextGate();
@@ -587,26 +471,7 @@ export class RideEngine {
           this.sound.playWrong();
           this.cb.onFloatingText('Press Space to jump!', '#ffb703');
         },
-        onBalloon: (letter, bx, waveIdx) => this._onBalloonHit(letter, bx, waveIdx),
-        onBalloonWavePassed: (waveIdx) => this._onBalloonWavePassed(waveIdx),
       });
-
-      // Handle Letter Balloon Dash completion or end of all balloons
-      if (this.balloonDash) {
-        if (this.balloonDash.finished) {
-          this.balloonDash.endTimer -= dt;
-          if (this.balloonDash.endTimer <= 0) {
-            this.balloonDash = null;
-            this.world3d.extras.balloons.forEach((b) => { this.world3d.scene.remove(b.mesh); b.tex?.dispose(); });
-            this.world3d.extras.balloons = [];
-            this._spawnNextGate();
-          }
-        } else if (this.world3d.extras.balloons.length === 0) {
-          // All waves passed
-          this.balloonDash = null;
-          this._spawnNextGate();
-        }
-      }
 
       if (this.activeGate) {
         if (!this.activeGate.resolved) {
@@ -620,7 +485,7 @@ export class RideEngine {
         }
       }
 
-      if (!this.balloonDash && (!this.activeGate || this.activeGate.resolved) && this.nextGateDelay > 0) {
+      if ((!this.activeGate || this.activeGate.resolved) && this.nextGateDelay > 0) {
         this.nextGateDelay -= dt;
         if (this.nextGateDelay <= 0) {
           this._spawnNextGate();

@@ -11,34 +11,50 @@ function shuffle(arr) {
   return copy;
 }
 
-// 干扰项优先取同词性，保证难度合理。
-// 关键约束：释义相同/近似的词绝不能当干扰项，否则会出现多个正确答案。
+// 释义归一化：去掉标点空格，便于比对「一个」vs「一个 」
+const normZh = (z) => String(z || '').replace(/[\s；;，,。.、\/]/g, '').toLowerCase();
+
+/**
+ * 挑选干扰项，保证「唯一正确答案」。
+ *
+ * 三层优先级，逐层放宽，但任何一层都不得引入与目标同义的词：
+ *   1. 同词性 + 释义不同
+ *   2. 任意词性 + 释义不同
+ *   3. 全量词表兜底（词库太小时）
+ *
+ * 返回的选项数可能少于 count（极小词库确实凑不齐），
+ * 调用方会据实际数量决定题目是否可用。
+ */
 function pickDistractors(target, pool, count = 3) {
-  const others = pool.filter((w) => w.id !== target.id);
-  const samePos = others.filter((w) => w.pos && w.pos === target.pos);
-  const rest = others.filter((w) => !w.pos || w.pos !== target.pos);
+  const seenIds = new Set([target.id]);
+  const seenLabels = new Set([normZh(target.zh)]);
   const picked = [];
-  const used = new Set([target.id]);
-  const usedLabels = new Set([target.zh]);
 
-  // 释义归一化：去掉标点空格，便于比对「一个」vs「一个 」这类
-  const norm = (z) => String(z || '').replace(/[\s；;，,。.、\/]/g, '');
-  const targetNorm = norm(target.zh);
-
-  for (const bucket of [samePos, rest]) {
-    for (const w of shuffle(bucket)) {
-      if (picked.length >= count) break;
-      if (used.has(w.id)) continue;
-      const wNorm = norm(w.zh);
-      // 完全同义、或归一化后相同 → 跳过
-      if (!wNorm || wNorm === targetNorm) continue;
-      // 释义串已用过（防止两个干扰项释义也相同）→ 跳过
-      if (usedLabels.has(wNorm)) continue;
-      used.add(w.id);
-      usedLabels.add(wNorm);
+  const tryTake = (candidates) => {
+    for (const w of shuffle(candidates)) {
+      if (picked.length >= count) return;
+      if (seenIds.has(w.id)) continue;
+      const lab = normZh(w.zh);
+      // 无释义、与目标同义、与已选选项同义 → 一律跳过
+      if (!lab || seenLabels.has(lab)) continue;
+      seenIds.add(w.id);
+      seenLabels.add(lab);
       picked.push(w);
     }
+  };
+
+  const others = pool.filter((w) => w.id !== target.id);
+
+  // 1) 同词性优先
+  tryTake(others.filter((w) => w.pos && w.pos === target.pos));
+  // 2) 其他词性
+  tryTake(others.filter((w) => !w.pos || w.pos !== target.pos));
+
+  // 3) 词库太小时用全量词表兜底（仍排除同义）
+  if (picked.length < count) {
+    tryTake(ALL_WORDS.filter((w) => !seenIds.has(w.id)));
   }
+
   return picked;
 }
 

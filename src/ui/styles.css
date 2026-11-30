@@ -843,42 +843,6 @@ html, body {
   background: linear-gradient(90deg, #ff9f1c, #ff595e);
 }
 
-.prompt-card.balloon {
-  border-color: #ff85a1;
-  background: linear-gradient(180deg, #fff7fb 0%, #ffe4f0 100%);
-  box-shadow: 0 0 24px rgba(255, 93, 143, 0.45), var(--shadow-lg);
-}
-.prompt-card.balloon .prompt-mode-tag {
-  background: linear-gradient(90deg, #ff5d8f, #a855f7);
-}
-
-.spell-slots {
-  display: inline-flex;
-  gap: 6px;
-  align-items: center;
-}
-.spell-slot {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 40px;
-  border-radius: 10px;
-  background: #e2e8f0;
-  color: #64748b;
-  font-size: 24px;
-  font-weight: 900;
-}
-.spell-slot.done {
-  background: #2ec46a;
-  color: #ffffff;
-}
-.spell-slot.next {
-  background: #ffd166;
-  color: #4d2200;
-  box-shadow: 0 0 0 3px #ff9f1c;
-}
-
 /* ── Overlays (Countdown / Pause) ── */
 .overlay {
   position: fixed;
@@ -1257,13 +1221,6 @@ html, body {
 
 .dash-btn:active {
   transform: translateY(3px) scale(0.95);
-}
-
-.spell-slot.miss {
-  background: #e2e8f0;
-  border-color: #94a3b8;
-  color: #64748b;
-  text-decoration: line-through;
 }
 
 /* Responsive */

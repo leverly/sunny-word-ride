@@ -20,7 +20,6 @@ function main() {
     callbacks: {
       onCountdown: (txt) => ui?.showCountdown(txt),
       onQuestionChange: (q, num, total, isBoss) => ui?.setQuestion(q, num, total, isBoss),
-      onBalloonDashUpdate: (dash) => ui?.updateBalloonDash(dash),
       onLaneChange: (lane) => ui?.highlightLaneBtn(lane),
       onHudUpdate: (hud) => ui?.updateHud(hud),
       onFeedback: (fb) => ui?.showFeedback(fb),
