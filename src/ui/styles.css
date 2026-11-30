@@ -216,30 +216,75 @@ html, body {
   text-align: center;
 }
 
+/* 标题不再需要深色背衬：彩色艺术字自带描边，直接浮在场景上更醒目 */
 .game-title {
   display: flex;
   flex-direction: column;
+  align-items: center;
   line-height: 1.1;
-  padding: 14px 34px 12px;
-  border-radius: 26px;
-  background: rgba(20, 30, 70, 0.34);
-  backdrop-filter: blur(6px);
-  text-shadow: 0 3px 12px rgba(10, 18, 45, 0.55);
+  padding: 4px 10px 2px;
 }
 
+/* ── 艺术字标题：贴纸风，每字独立配色/角度/动画 ── */
 .title-cn {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2px;
   font-size: 54px;
   font-weight: 900;
-  color: #ffffff;
-  letter-spacing: 0.02em;
+  font-family: "Hiragino Sans GB", "PingFang SC", "Heiti SC",
+               "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+  letter-spacing: 0;
+  line-height: 1;
+}
+
+.title-cn .ch {
+  display: inline-block;
+  color: #fff;
+  /* 粗描边 + 立体投影，做出贴纸厚度感 */
+  -webkit-text-stroke: 3px #1b2456;
+  paint-order: stroke fill;
+  text-shadow:
+    0 3px 0 #1b2456,
+    0 6px 0 rgba(27, 36, 86, 0.55),
+    0 10px 16px rgba(10, 18, 45, 0.45);
+  transform: rotate(var(--rot, 0deg)) translateY(var(--dy, 0px));
+  animation: chPop 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) backwards;
+  animation-delay: calc(var(--i) * 0.07s + 0.1s);
+}
+
+/* 每字不同色相 + 轻微角度抖动，形成活泼的错落感 */
+/* 选择器带上 .title-cn 前缀，确保覆盖 .title-cn .ch 的 color */
+.title-cn .ch-1 { --rot: -6deg;  --dy: 4px;  color: #ff6b8b; }
+.title-cn .ch-2 { --rot: 3deg;   --dy: -2px; color: #ffd166; }
+.title-cn .ch-3 { --rot: -2deg;  --dy: 3px;  color: #5ee6a8; }
+.title-cn .ch-4 { --rot: 5deg;   --dy: -3px; color: #7cc8ff; }
+.title-cn .ch-5 { --rot: -4deg;  --dy: 2px;  color: #c084fc; }
+.title-cn .ch-6 { --rot: 2deg;   --dy: -2px; color: #ffb703; }
+.title-cn .ch-7 { --rot: -3deg;  --dy: 4px;  color: #ff8fab; }
+
+/* 每字再加一层暖色高光，模拟糖果反光 */
+.title-cn .ch::after { content: none; }
+
+@keyframes chPop {
+  from { opacity: 0; transform: rotate(var(--rot, 0deg)) translateY(calc(var(--dy, 0px) + 18px)) scale(0.6); }
+  to   { opacity: 1; transform: rotate(var(--rot, 0deg)) translateY(var(--dy, 0px)) scale(1); }
 }
 
 .title-en {
-  font-size: 15px;
+  align-self: center;
+  margin-top: 10px;
+  font-size: 13px;
   font-weight: 900;
-  color: #ffe9a8;
-  letter-spacing: 0.22em;
-  margin-top: 6px;
+  color: #fff6d0;
+  letter-spacing: 0.3em;
+  text-indent: 0.3em; /* 抵消末字多出的字距，视觉居中 */
+  padding: 3px 14px;
+  border-radius: 999px;
+  background: rgba(255, 209, 102, 0.18);
+  border: 2px solid rgba(255, 233, 168, 0.55);
+  text-shadow: 0 1px 4px rgba(10, 18, 45, 0.5);
 }
 
 .bank-pills {
@@ -1118,9 +1163,13 @@ html, body {
 @media (orientation: landscape) and (max-height: 500px) {
   #screen-home { padding: 10px 16px 12px; }
   .home-main { gap: 12px; }
-  .game-title { padding: 8px 22px 7px; border-radius: 18px; }
-  .title-cn { font-size: 32px; }
-  .title-en { font-size: 11px; letter-spacing: 0.18em; margin-top: 3px; }
+  .game-title { padding: 2px 6px; }
+  .title-cn { font-size: 32px; gap: 1px; }
+  .title-cn .ch {
+    -webkit-text-stroke-width: 2px;
+    text-shadow: 0 2px 0 #1b2456, 0 4px 0 rgba(27,36,86,.5), 0 6px 10px rgba(10,18,45,.4);
+  }
+  .title-en { font-size: 10px; letter-spacing: 0.2em; margin-top: 6px; padding: 2px 10px; }
   .bank-pills.home-bank-pills { width: min(460px, 84vw); gap: 6px 8px; }
   .bank-pill { font-size: 12px; padding: 5px 9px; }
   .bank-pill small { font-size: 10px; }
