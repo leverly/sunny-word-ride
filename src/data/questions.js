@@ -151,11 +151,11 @@ export function generateRoundQuestions(words, store, count = 10) {
       ]);
       return {
         mode,
-        modeTag: '看词选义',
+        modeTag: 'WORD → MEANING',
         wordItem: item,
         promptVisual: '📖',
         promptMain: item.word,
-        promptSub: item.ph ? `/${item.ph}/ · 选出正确的中文意思` : '选出正确的中文意思',
+        promptSub: item.ph ? `/${item.ph}/` : 'Pick the meaning',
         options: opts,
         answerIndex: opts.findIndex((o) => o.isCorrect),
         speakText: item.word,
@@ -169,11 +169,11 @@ export function generateRoundQuestions(words, store, count = 10) {
     ]);
     return {
       mode: 'listen_word',
-      modeTag: '听音选词',
+      modeTag: 'LISTEN',
       wordItem: item,
       promptVisual: '🔊',
       promptMain: item.zh,
-      promptSub: item.posZh ? `${item.posZh} · 听发音，骑进对应的英文门！` : '听发音，骑进对应的英文门！',
+      promptSub: 'Listen and pick the word',
       options: opts,
       answerIndex: opts.findIndex((o) => o.isCorrect),
       speakText: item.word,

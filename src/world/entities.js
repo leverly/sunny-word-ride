@@ -5,8 +5,8 @@ import {
 } from './toon.js';
 
 export const POWERUP_META = {
-  shield: { id: 'shield', name: '泡泡护盾', icon: '🛡️', color: 0x38b6ff, hex: '#38b6ff', kind: 'auto', desc: '抵挡一次答错保连击' },
-  wand:   { id: 'wand',   name: '魔法排除棒', icon: '✨', color: 0xa855f7, hex: '#a855f7', kind: 'active', desc: '按E消除一个错误门' },
+  shield: { id: 'shield', name: 'Shield', icon: '🛡️', color: 0x38b6ff, hex: '#38b6ff', kind: 'auto', desc: 'Blocks one wrong answer' },
+  wand:   { id: 'wand',   name: 'Wand', icon: '✨', color: 0xa855f7, hex: '#a855f7', kind: 'active', desc: 'Clears one wrong gate (E)' },
 };
 
 

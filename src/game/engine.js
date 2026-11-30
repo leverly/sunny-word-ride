@@ -155,7 +155,7 @@ export class RideEngine {
       this.dashActive = true;
       this.sound.playDash();
       this.world3d.vfx.burst(LANE_X[this.lane], 1.1, 0.3, 18, [0xffd166, 0x38b6ff, 0xffffff]);
-      this.cb.onFloatingText('⚡ 极速冲门抢答！', '#ffd166');
+      this.cb.onFloatingText('⚡ DASH!', '#ffd166');
       this.cb.onHudUpdate(this.getHudState());
     }
   }
@@ -178,14 +178,14 @@ export class RideEngine {
           this.wandArmed = false;
           this.sound.playMagicWand();
           this.world3d.vfx.burst(LANE_X[removed], 2.5, this.activeGate.z, 24, [0xa855f7, 0xffd166, 0xffffff]);
-          this.cb.onFloatingText('✨ 消除一个错误门！', '#c084fc');
+          this.cb.onFloatingText('✨ Wrong gate cleared!', '#c084fc');
           this.cb.onHudUpdate(this.getHudState());
         }
       } else {
         this.heldItem = null;
         this.wandArmed = true;
         this.sound.playMagicWand();
-        this.cb.onFloatingText('✨ 魔法棒已蓄力，下道门自动生效！', '#c084fc');
+        this.cb.onFloatingText('✨ Wand armed for next gate', '#c084fc');
         this.cb.onHudUpdate(this.getHudState());
       }
       return;
@@ -234,7 +234,7 @@ export class RideEngine {
 
     this.sound.playFever();
     this.sound.speak(wordItem.word, wordItem.audio);
-    this.cb.onFloatingText('🎈 拼词气球冲刺！', '#ff6bcb');
+    this.cb.onFloatingText('🎈 SPELL DASH!', '#ff6bcb');
     this.cb.onBalloonDashUpdate(this.balloonDash);
   }
 
@@ -251,14 +251,14 @@ export class RideEngine {
         this.world3d.rider.triggerCheer();
         this.world3d.vfx.burst(LANE_X[this.lane], 2.4, -0.5, 48);
         this.sound.playWin();
-        this.cb.onFloatingText('🎉 完美拼词！+10⭐', '#ffd166');
+        this.cb.onFloatingText('🎉 Perfect spell! +10⭐', '#ffd166');
       } else if (hits >= Math.ceil(total / 2)) {
         this.roundStars += 4;
         this.world3d.rider.triggerCheer();
         this.sound.playCorrect(2);
-        this.cb.onFloatingText(`👏 拼中 ${hits}/${total} 字母 +4⭐`, '#5ef2ff');
+        this.cb.onFloatingText(`👏 ${hits}/${total} letters +4⭐`, '#5ef2ff');
       } else {
-        this.cb.onFloatingText(`记住单词 ${this.balloonDash.wordItem.word} 哦！`, '#ffb703');
+        this.cb.onFloatingText(`Remember: ${this.balloonDash.wordItem.word}`, '#ffb703');
       }
       this.sound.speak(this.balloonDash.wordItem.word, this.balloonDash.wordItem.audio);
       this.cb.onBalloonDashUpdate(this.balloonDash);
@@ -283,7 +283,7 @@ export class RideEngine {
       this.balloonDash.currentWave = Math.max(this.balloonDash.currentWave, waveIdx + 1);
       this.sound.playWrong();
       this.world3d.vfx.burst(bx, 1.9, 0, 8, [0x94a3b8, 0xffffff]);
-      this.cb.onFloatingText(`这波是 ${expected.toUpperCase()}，继续冲下一波！`, '#ffb703');
+      this.cb.onFloatingText(`It was ${expected.toUpperCase()} — next!`, '#ffb703');
     }
     this.cb.onBalloonDashUpdate(this.balloonDash);
     this._finishBalloonDashIfReady();
@@ -322,12 +322,12 @@ export class RideEngine {
       this.wandArmed = false;
       const removed = gate.eliminateOneWrong();
       if (removed !== -1) {
-        this.cb.onFloatingText('✨ 蓄力魔法棒消除一个错误门！', '#c084fc');
+        this.cb.onFloatingText('✨ Wand cleared a wrong gate!', '#c084fc');
       }
     }
 
     if (isBoss) {
-      this.cb.onFloatingText('🏆 终点黄金宝箱门！', '#ffd166');
+      this.cb.onFloatingText('🏆 FINAL GATE!', '#ffd166');
     }
 
     // Spawn rich track elements along the approach (tighter & livelier!)
@@ -363,11 +363,11 @@ export class RideEngine {
 
     if (type === 'shield') {
       this.hasShield = true;
-      this.cb.onFloatingText('🛡️ 获得泡泡护盾！', meta.hex);
+      this.cb.onFloatingText('🛡️ Shield up!', meta.hex);
     } else {
       // Active item: wand
       this.heldItem = type;
-      this.cb.onFloatingText(`${meta.icon} 获得${meta.name}！(按E使用)`, meta.hex);
+      this.cb.onFloatingText(`${meta.icon} ${meta.name}! (press E)`, meta.hex);
     }
     this.cb.onHudUpdate(this.getHudState());
   }
@@ -408,7 +408,7 @@ export class RideEngine {
           this.feverCharge = 0;
           this.sound.playFever();
           this.sound.setBgmFever(true);
-          this.cb.onFloatingText('🌈 彩虹超级加速！', '#ff6bcb');
+          this.cb.onFloatingText('🌈 FEVER!', '#ff6bcb');
         }
       }
 
@@ -418,8 +418,8 @@ export class RideEngine {
       this.sound.playCorrect(this.combo);
 
       const praise = gate.isBoss
-        ? '🏆 黄金宝箱开启！'
-        : wasDash ? '⚡ 闪电抢答成功！' : this.combo >= 5 ? '超级连击！太神啦！' : this.combo >= 3 ? '棒极了！继续冲！' : '答对啦！真聪明！';
+        ? '🏆 Chest opened!'
+        : wasDash ? '⚡ Quick answer!' : this.combo >= 5 ? 'MEGA COMBO!' : this.combo >= 3 ? 'On fire!' : 'Correct!';
       this.cb.onFeedback({
         correct: true,
         emoji: gate.isBoss ? '👑' : this.combo >= 3 ? '🌟' : '🎉',
@@ -436,10 +436,10 @@ export class RideEngine {
       this.cb.onFeedback({
         correct: false,
         emoji: '🛡️',
-        title: '泡泡护盾帮你挡住啦！连击保住了！',
-        detail: `正确答案：${q.wordItem.word}${q.wordItem.ph ? ` /${q.wordItem.ph}/` : ''} = ${q.wordItem.zh}`,
+        title: 'Shield blocked it! Combo saved',
+        detail: `Answer: ${q.wordItem.word}${q.wordItem.ph ? ` /${q.wordItem.ph}/` : ''} = ${q.wordItem.zh}`,
       });
-      this.cb.onFloatingText('🛡️ 护盾守护！', '#38b6ff');
+      this.cb.onFloatingText('🛡️ Shielded!', '#38b6ff');
       this.nextGateDelay = 1.65;
     } else {
       this.combo = 0;
@@ -455,7 +455,7 @@ export class RideEngine {
       this.cb.onFeedback({
         correct: false,
         emoji: '💡',
-        title: '没关系，记住它哦！',
+        title: 'It’s ok — remember it',
         detail: `${q.wordItem.word}${q.wordItem.ph ? ` /${q.wordItem.ph}/` : ''} = ${q.wordItem.zh}`,
       });
       this.nextGateDelay = 1.85;
@@ -563,26 +563,26 @@ export class RideEngine {
           this.world3d.rider.triggerRampLaunch();
           this.sound.playRamp();
           this.world3d.vfx.burst(LANE_X[this.lane], 0.8, 0, 20, [0xff6b8b, 0xffe66d, 0x38b6ff]);
-          this.cb.onFloatingText('🚀 飞跃跳台！', '#5ef2ff');
+          this.cb.onFloatingText('🚀 Big air!', '#5ef2ff');
         },
         onPowerup: (type, px) => this._onPowerupPickup(type, px),
         onBoostPad: () => {
           this.boostPadTimer = 1.6;
           this.sound.playBoostPad();
           this.world3d.vfx.burst(LANE_X[this.lane], 0.5, 0, 16, [0x00f5d4, 0xfff3b0]);
-          this.cb.onFloatingText('⚡ 彩虹加速带！', '#00f5d4');
+          this.cb.onFloatingText('⚡ Speed pad!', '#00f5d4');
         },
         onConeJump: (cx) => {
           this.roundStars += 2;
           this.sound.playConeJump();
           this.world3d.vfx.burst(cx, 1.2, 0, 14, [0xffd166, 0x5ef2ff]);
-          this.cb.onFloatingText('🤸 酷炫跨跳 +2⭐', '#5ef2ff');
+          this.cb.onFloatingText('🤸 Jumped! +2⭐', '#5ef2ff');
         },
         onConeBump: () => {
           this.world3d.rider.triggerWobble();
           this.world3d.shake(0.12);
           this.sound.playWrong();
-          this.cb.onFloatingText('按空格跳过去哦！', '#ffb703');
+          this.cb.onFloatingText('Press Space to jump!', '#ffb703');
         },
         onBalloon: (letter, bx, waveIdx) => this._onBalloonHit(letter, bx, waveIdx),
         onBalloonWavePassed: (waveIdx) => this._onBalloonWavePassed(waveIdx),

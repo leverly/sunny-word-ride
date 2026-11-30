@@ -273,7 +273,7 @@ export class UIController {
           <span class="world-stars">${starsStr}</span>
         </div>
         <div class="world-name">${w.name}</div>
-        <div class="world-picked">${selected ? '✔ 已选择' : '点击选择'}</div>
+        <div class="world-picked">${selected ? '✔ Selected' : 'Tap to pick'}</div>
       `;
       card.addEventListener('click', () => {
         if (this.store.worldId === w.id) return;
@@ -311,10 +311,10 @@ export class UIController {
     if (isBoss) card.classList.add('boss');
 
     document.getElementById('hud-progress').textContent = `${num} / ${total}`;
-    document.getElementById('prompt-mode-tag').textContent = isBoss ? '🏆 黄金宝箱终极门' : q.modeTag;
+    document.getElementById('prompt-mode-tag').textContent = isBoss ? '🏆 FINAL GATE' : q.modeTag;
     document.getElementById('prompt-visual').textContent = q.promptVisual;
     document.getElementById('prompt-main').textContent = q.promptMain;
-    document.getElementById('prompt-sub').textContent = isBoss ? '答对开启黄金宝箱 +12⭐！' : q.promptSub;
+    document.getElementById('prompt-sub').textContent = isBoss ? 'Correct opens the chest +12⭐' : q.promptSub;
 
     q.options.forEach((opt, i) => {
       const lbl = document.getElementById(`lane-label-${i}`);
@@ -337,7 +337,7 @@ export class UIController {
     card.classList.remove('boss');
     card.classList.add('balloon');
 
-    document.getElementById('prompt-mode-tag').textContent = '🎈 拼词气球冲刺';
+    document.getElementById('prompt-mode-tag').textContent = '🎈 SPELL DASH';
     document.getElementById('prompt-visual').textContent = '🎈';
     const hits = dash.hits || [];
     const cur = dash.currentWave ?? dash.matchedCount ?? 0;
@@ -350,9 +350,9 @@ export class UIController {
       })
       .join('');
     document.getElementById('prompt-main').innerHTML = `<div class="spell-slots">${slotsHtml}</div>`;
-    document.getElementById('prompt-sub').textContent = `${dash.wordItem.zh} · 撞破黄色高亮字母气球！`;
+    document.getElementById('prompt-sub').textContent = `${dash.wordItem.zh} · Pop the glowing letters!`;
 
-    ['1道', '2道', '3道', '4道'].forEach((t, i) => {
+    ['1', '2', '3', '4'].forEach((t, i) => {
       const lbl = document.getElementById(`lane-label-${i}`);
       if (lbl) lbl.textContent = t;
     });
@@ -376,7 +376,7 @@ export class UIController {
     const buffsEl = document.getElementById('buffs-row');
     if (buffsEl) {
       let html = '';
-      if (hud.hasShield) html += `<span class="buff-pill shield">🛡️ 护盾</span>`;
+      if (hud.hasShield) html += `<span class="buff-pill shield">🛡️ Shield</span>`;
       if (buffsEl.dataset.prev !== html) {
         buffsEl.dataset.prev = html;
         buffsEl.innerHTML = html;
@@ -390,7 +390,7 @@ export class UIController {
         const meta = POWERUP_META[hud.heldItem];
         itemBtn.classList.remove('hidden');
         document.getElementById('item-btn-icon').textContent = meta.icon;
-        document.getElementById('item-btn-label').textContent = `${meta.id === 'wand' ? '消除' : '火箭'} E`;
+        document.getElementById('item-btn-label').textContent = `${meta.id === 'wand' ? 'CLEAR' : 'BOOST'} E`;
       } else {
         itemBtn.classList.add('hidden');
       }
@@ -452,9 +452,9 @@ export class UIController {
     document.getElementById('result-stars-row').textContent =
       '⭐'.repeat(res.ratingStars) + '☆'.repeat(3 - res.ratingStars);
     document.getElementById('result-title').textContent =
-      res.ratingStars === 3 ? '🏆 超级骑行小冠军！' : res.ratingStars === 2 ? '🎉 表现太棒啦！' : '💪 勇敢完成冒险！';
+      res.ratingStars === 3 ? '🏆 Perfect Ride!' : res.ratingStars === 2 ? '🎉 Great Job!' : '💪 Ride Complete!';
     document.getElementById('result-subtitle').textContent =
-      `${res.worldCfg.badge} ${res.worldCfg.name} · 通关成功`;
+      `${res.worldCfg.badge} ${res.worldCfg.name} · Cleared`;
 
     const chips = document.getElementById('result-word-chips');
     chips.innerHTML = '';

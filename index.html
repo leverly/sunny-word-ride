@@ -25,19 +25,24 @@
           <span class="pill-icon">📖</span>
           <span id="home-mastered">0</span>/<span id="home-total">0</span>
         </div>
-        <div class="pill-badge mistake-bank" id="home-mistake-pill" title="错题本：答错过的词会优先出现在下一局">
+        <div class="pill-badge mistake-bank" id="home-mistake-pill" title="Words you got wrong — they come back first">
           <span class="pill-icon">📕</span>
           <span id="home-mistakes">0</span>
         </div>
-        <button id="btn-sound-home" class="icon-btn" title="音效开关">🔊</button>
+        <button id="btn-sound-home" class="icon-btn" title="Sound on / off">🔊</button>
       </div>
 
       <div class="home-main">
         <h1 class="game-title">
-          <span class="title-cn">
-            <span class="ch ch-1" style="--i:0">背</span><span class="ch ch-2" style="--i:1">单</span><span class="ch ch-3" style="--i:2">词</span><span class="ch ch-4" style="--i:3">这</span><span class="ch ch-5" style="--i:4">么</span><span class="ch ch-6" style="--i:5">有</span><span class="ch ch-7" style="--i:6">趣</span>
+          <span class="title-cn" aria-label="Words Are Fun">
+            <span class="ch ch-1" style="--i:0">W</span><span class="ch ch-2" style="--i:1">O</span><span class="ch ch-3" style="--i:2">R</span><span class="ch ch-4" style="--i:3">D</span><span class="ch ch-5" style="--i:4">S</span>
           </span>
-          <span class="title-en">WORDS ARE FUN</span>
+          <span class="title-cn title-cn-2">
+            <span class="ch ch-6" style="--i:5">A</span><span class="ch ch-7" style="--i:6">R</span><span class="ch ch-1" style="--i:7">E</span>
+          </span>
+          <span class="title-cn title-cn-3">
+            <span class="ch ch-3" style="--i:8">F</span><span class="ch ch-4" style="--i:9">U</span><span class="ch ch-5" style="--i:10">N</span>
+          </span>
         </h1>
 
         <div id="home-bank-pills" class="bank-pills home-bank-pills"></div>
@@ -52,8 +57,8 @@
     <!-- 2. World / Level Map Screen -->
     <section id="screen-map" class="screen">
       <div class="screen-header">
-        <button id="btn-map-back" class="btn-back">← 返回</button>
-        <h2>选择场景</h2>
+        <button id="btn-map-back" class="btn-back">← Back</button>
+        <h2>Pick a Scene</h2>
         <div class="pill-badge star-bank"><span>⭐</span><span id="map-stars">0</span></div>
       </div>
 
@@ -62,7 +67,7 @@
 
         <button id="btn-start-ride" class="btn-primary btn-xl pulse-btn">
           <span class="btn-icon">🚲</span>
-          <span>开始骑行</span>
+          <span>Start Ride</span>
         </button>
       </div>
     </section>
@@ -72,7 +77,7 @@
       <div id="speed-lines" class="speed-lines"></div>
       <div class="hud-top">
         <div class="hud-left">
-          <button id="btn-pause" class="icon-btn sm" title="暂停">⏸</button>
+          <button id="btn-pause" class="icon-btn sm" title="Pause">⏸</button>
           <div class="hud-chip progress-chip">
             <span>🏁</span>
             <span id="hud-progress">1 / 10</span>
@@ -87,17 +92,17 @@
         <div class="hud-center">
           <div id="prompt-card" class="prompt-card">
             <div class="prompt-top-row">
-              <span id="prompt-mode-tag" class="prompt-mode-tag">听音找词</span>
+              <span id="prompt-mode-tag" class="prompt-mode-tag">LISTEN</span>
               <div class="gate-dist-track">
                 <div id="gate-dist-fill" class="gate-dist-fill"></div>
               </div>
-              <button id="btn-replay-audio" class="speaker-btn" title="重听发音 (R)">🔊</button>
+              <button id="btn-replay-audio" class="speaker-btn" title="Replay audio (R)">🔊</button>
             </div>
             <div class="prompt-body">
               <div id="prompt-visual" class="prompt-visual">🐱</div>
               <div class="prompt-text-wrap">
-                <div id="prompt-main" class="prompt-main">小猫</div>
-                <div id="prompt-sub" class="prompt-sub">听发音，骑进对应的英语门！</div>
+                <div id="prompt-main" class="prompt-main">cat</div>
+                <div id="prompt-sub" class="prompt-sub">Listen and ride into the right gate!</div>
               </div>
             </div>
           </div>
@@ -109,7 +114,7 @@
             <span id="hud-combo">0</span>
           </div>
           <div class="fever-box" id="fever-box">
-            <div class="fever-label">🌈 彩虹能量</div>
+            <div class="fever-label">🌈 FEVER</div>
             <div class="fever-bar">
               <div id="fever-fill" class="fever-fill"></div>
             </div>
@@ -121,12 +126,12 @@
       <div id="feedback-banner" class="feedback-banner hidden">
         <span id="feedback-emoji" class="feedback-emoji">🎉</span>
         <div class="feedback-content">
-          <div id="feedback-title" class="feedback-title">太棒了！</div>
-          <div id="feedback-detail" class="feedback-detail">cat · 小猫</div>
+          <div id="feedback-title" class="feedback-title">Nice!</div>
+          <div id="feedback-detail" class="feedback-detail">cat</div>
         </div>
       </div>
 
-      <div id="ride-tip" class="ride-tip hidden">👆 点赛道任一段换道 · 再点当前道 ⚡ 极速冲门抢答 · 空格跳跃</div>
+      <div id="ride-tip" class="ride-tip hidden">👆 Tap a lane to switch · Tap again to dash · Space to jump</div>
 
       <!-- Bottom lane buttons + Quick Dash + Item + Jump buttons -->
       <div class="hud-bottom">
@@ -148,17 +153,17 @@
             <span class="lane-label" id="lane-label-3">fish</span>
           </button>
         </div>
-        <button id="btn-dash" class="dash-btn" title="极速冲门抢答 (Enter / ↓)">
+        <button id="btn-dash" class="dash-btn" title="Dash to the gate (Enter / ↓)">
           <span>⚡</span>
-          <small>冲门</small>
+          <small>DASH</small>
         </button>
-        <button id="btn-use-item" class="item-btn hidden" title="使用道具 (E / Shift)">
+        <button id="btn-use-item" class="item-btn hidden" title="Use item (E / Shift)">
           <span id="item-btn-icon">✨</span>
-          <small id="item-btn-label">道具 E</small>
+          <small id="item-btn-label">ITEM E</small>
         </button>
-        <button id="btn-jump" class="jump-btn" title="跳跃 (空格)">
+        <button id="btn-jump" class="jump-btn" title="Jump (Space)">
           <span>⬆️</span>
-          <small>跳</small>
+          <small>JUMP</small>
         </button>
       </div>
     </section>
@@ -174,42 +179,42 @@
         <div class="pause-badge">PAUSED</div>
 
         <div class="pause-mascot">☕</div>
-        <h2 class="pause-title">休息一下</h2>
-        <p class="pause-sub">喘口气，随时继续</p>
+        <h2 class="pause-title">Paused</h2>
+        <p class="pause-sub">Take a breath</p>
 
         <div class="pause-stats">
           <div class="pause-stat">
             <span class="ps-val" id="pause-progress">1 / 10</span>
-            <span class="ps-lbl">进度</span>
+            <span class="ps-lbl">Progress</span>
           </div>
           <div class="pause-stat">
             <span class="ps-val" id="pause-stars">0</span>
-            <span class="ps-lbl">星星</span>
+            <span class="ps-lbl">Stars</span>
           </div>
           <div class="pause-stat">
             <span class="ps-val" id="pause-combo">0</span>
-            <span class="ps-lbl">连击</span>
+            <span class="ps-lbl">Combo</span>
           </div>
         </div>
 
         <div class="pause-actions">
           <button id="btn-resume" class="pause-btn pause-btn-primary">
             <span class="pb-icon">▶</span>
-            <span class="pb-text">继续骑行</span>
+            <span class="pb-text">Resume</span>
           </button>
           <div class="pause-actions-row">
             <button id="btn-restart" class="pause-btn pause-btn-ghost">
               <span class="pb-icon">↻</span>
-              <span class="pb-text">重来</span>
+              <span class="pb-text">Restart</span>
             </button>
             <button id="btn-quit-map" class="pause-btn pause-btn-ghost">
               <span class="pb-icon">🗺</span>
-              <span class="pb-text">选场景</span>
+              <span class="pb-text">Scenes</span>
             </button>
           </div>
         </div>
 
-        <p class="pause-hint">按 <kbd>Esc</kbd> 或 <kbd>P</kbd> 也可继续</p>
+        <p class="pause-hint"><kbd>Esc</kbd> or <kbd>P</kbd> to resume</p>
       </div>
     </div>
 
@@ -217,47 +222,47 @@
     <section id="screen-result" class="screen">
       <div class="result-card">
         <div id="result-stars-row" class="result-stars-row">⭐⭐⭐</div>
-        <h2 id="result-title">冒险大成功！</h2>
-        <p id="result-subtitle" class="result-subtitle">你冲过了所有单词彩虹门！</p>
+        <h2 id="result-title">Ride Complete!</h2>
+        <p id="result-subtitle" class="result-subtitle">You cleared every gate</p>
 
         <div class="result-stats">
           <div class="stat-box">
             <div class="stat-val" id="res-correct">10 / 10</div>
-            <div class="stat-lbl">答对单词</div>
+            <div class="stat-lbl">Correct</div>
           </div>
           <div class="stat-box">
             <div class="stat-val" id="res-stars">+35</div>
-            <div class="stat-lbl">收获星星</div>
+            <div class="stat-lbl">Stars</div>
           </div>
           <div class="stat-box">
             <div class="stat-val" id="res-combo">8</div>
-            <div class="stat-lbl">最高连击</div>
+            <div class="stat-lbl">Best Combo</div>
           </div>
         </div>
 
         <div id="result-review-box" class="result-review-box">
-          <div class="review-header">本关单词小复习（点击可朗读）</div>
+          <div class="review-header">Tap a word to hear it</div>
           <div id="result-word-chips" class="result-word-chips"></div>
         </div>
 
         <div class="result-actions">
-          <button id="btn-next-world" class="btn-primary">🚀 下一世界</button>
-          <button id="btn-replay-world" class="btn-secondary">🔄 再骑一次</button>
-          <button id="btn-result-map" class="btn-ghost">🗺 换场景</button>
+          <button id="btn-next-world" class="btn-primary">🚀 Next</button>
+          <button id="btn-replay-world" class="btn-secondary">🔄 Retry</button>
+          <button id="btn-result-map" class="btn-ghost">🗺 Scenes</button>
         </div>
       </div>
     </section>
 
   </div>
 
-  <!-- 竖屏提示：本游戏仅支持横屏 -->
+  <!-- Landscape-only notice -->
   <div id="rotate-overlay" class="rotate-overlay">
     <div class="rotate-inner">
       <div class="rotate-phone">
         <span class="rotate-icon">📱</span>
       </div>
-      <div class="rotate-title">请把手机横过来</div>
-      <div class="rotate-sub">本游戏仅支持横屏游玩</div>
+      <div class="rotate-title">Rotate your phone</div>
+      <div class="rotate-sub">Landscape only</div>
     </div>
   </div>
 
