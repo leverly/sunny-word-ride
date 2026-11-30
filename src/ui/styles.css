@@ -225,22 +225,28 @@ html, body {
 }
 
 /* ── 艺术字标题：贴纸风，每字独立配色/角度/动画 ── */
+/* 单行不换行：用 clamp 让字号随视口宽度自适应 */
 .title-cn {
   display: flex;
+  flex-wrap: nowrap;
   align-items: flex-end;
   justify-content: center;
   gap: 1px;
-  font-size: 58px;
+  font-size: clamp(30px, 5.2vw, 58px);
   font-weight: 900;
   font-family: "Arial Rounded MT Bold", "Nunito", "Baloo 2",
                "Hiragino Sans GB", "PingFang SC", system-ui, sans-serif;
   letter-spacing: 0.01em;
   line-height: 0.95;
+  white-space: nowrap;
 }
 
-/* 第二、三行（ARE / FUN）略小，形成主次节奏 */
-.title-cn-2 { font-size: 40px; margin: -4px auto 0; }
-.title-cn-3 { font-size: 44px; margin: -2px auto 0; }
+/* 单词之间的空格：清掉描边/投影（否则 &nbsp; 会画出怪异色块） */
+.title-cn .ch-space {
+  width: 0.4em;
+  -webkit-text-stroke: 0;
+  text-shadow: none;
+}
 
 .title-cn .ch {
   display: inline-block;
@@ -1267,9 +1273,7 @@ html, body {
   #screen-home { padding: 10px 16px 12px; }
   .home-main { gap: 12px; }
   .game-title { padding: 2px 6px; }
-  .title-cn { font-size: 30px; gap: 0; }
-  .title-cn-2 { font-size: 21px; margin-top: -2px; }
-  .title-cn-3 { font-size: 23px; margin-top: -1px; }
+  .title-cn { font-size: clamp(20px, 4.6vw, 32px); gap: 0; }
   .title-cn .ch {
     -webkit-text-stroke-width: 2px;
     text-shadow: 0 2px 0 #1b2456, 0 4px 0 rgba(27,36,86,.5), 0 6px 10px rgba(10,18,45,.4);
