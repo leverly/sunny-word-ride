@@ -84,7 +84,6 @@ html, body {
 
 .screen button,
 .screen .world-card,
-.screen .review-chip,
 .screen .bank-pill,
 .screen .speed-pill {
   pointer-events: auto;
@@ -1096,87 +1095,90 @@ html, body {
   pointer-events: auto;
 }
 
+/* ── 结算页：只留星星 + 结果 + 一行摘要 + 两个按钮 ── */
 .result-card {
-  background: var(--cream);
-  border: 5px solid #ffffff;
-  border-radius: 34px;
-  padding: 28px 32px;
-  max-width: 640px;
-  width: 100%;
+  position: relative;
+  width: min(400px, 90vw);
+  padding: 30px 26px 24px;
+  border-radius: 32px;
   text-align: center;
-  box-shadow: var(--shadow-lg);
+  background: radial-gradient(circle at 50% 0%, #ffffff 0%, #fff8e9 48%, #ffeccd 100%);
+  border: 5px solid #ffffff;
+  box-shadow:
+    0 0 0 4px rgba(255, 209, 102, 0.5),
+    0 26px 52px rgba(12, 20, 52, 0.42);
 }
 
 .result-stars-row {
-  font-size: 56px;
-  letter-spacing: 6px;
-  margin-bottom: 6px;
-  filter: drop-shadow(0 5px 8px rgba(255, 183, 3, 0.45));
-}
-
-.result-card h2 { font-size: 32px; font-weight: 900; }
-.result-subtitle { color: #64748b; font-weight: 700; margin-top: 4px; }
-
-.result-stats {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 12px;
-  margin: 20px 0;
-}
-
-.stat-box {
-  background: #eef6ff;
-  border-radius: 20px;
-  padding: 12px;
-}
-.stat-val { font-size: 26px; font-weight: 900; color: #1d4ed8; }
-.stat-lbl { font-size: 13px; font-weight: 800; color: #64748b; margin-top: 2px; }
-
-.result-review-box {
-  background: #ffffff;
-  border-radius: 20px;
-  padding: 14px;
-  border: 2px solid #e2e8f0;
-  margin-bottom: 20px;
-  text-align: left;
-}
-
-.review-header {
-  font-size: 13px;
-  font-weight: 900;
-  color: #475569;
-  margin-bottom: 10px;
-}
-
-.result-word-chips {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  max-height: 140px;
-  overflow-y: auto;
+  justify-content: center;
+  gap: 4px;
+  font-size: 62px;
+  line-height: 1;
+  filter: drop-shadow(0 6px 12px rgba(255, 183, 3, 0.42));
 }
 
-.review-chip {
-  border: 2px solid #cbd5e1;
-  background: #f8fafc;
-  border-radius: 999px;
-  padding: 6px 12px;
-  font-size: 14px;
-  font-weight: 800;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+.result-title {
+  margin-top: 8px;
+  font-size: 30px;
+  font-weight: 900;
+  color: var(--navy);
+  letter-spacing: 0.01em;
 }
-.review-chip.ok { border-color: #86efac; background: #f0fdf4; color: #166534; }
-.review-chip.miss { border-color: #fca5a5; background: #fef2f2; color: #991b1b; }
+
+/* 一行摘要：答对数 · 收获星星 */
+.result-line {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 8px;
+  font-size: 17px;
+  font-weight: 900;
+  color: #64748b;
+  font-variant-numeric: tabular-nums;
+}
+
+#res-correct { color: #2563eb; }
+#res-points { color: #f59e0b; }
+.result-dot { color: #cbd5e1; font-weight: 900; }
 
 .result-actions {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 12px;
+  gap: 10px;
+  margin-top: 22px;
 }
+
+.result-btn {
+  flex: 1;
+  font-family: inherit;
+  font-weight: 900;
+  border: none;
+  cursor: pointer;
+  border-radius: 999px;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+.result-btn:active { transform: translateY(3px); }
+
+.result-btn-primary {
+  padding: 13px 18px;
+  font-size: 18px;
+  color: #ffffff;
+  background: linear-gradient(180deg, #ffc93c 0%, #ff9500 100%);
+  box-shadow: 0 6px 0 #c96a00, 0 12px 22px rgba(255, 149, 0, 0.4);
+  text-shadow: 0 2px 4px rgba(150, 78, 0, 0.4);
+}
+.result-btn-primary:active { box-shadow: 0 3px 0 #c96a00, 0 6px 14px rgba(255,149,0,.36); }
+
+.result-btn-ghost {
+  padding: 13px 18px;
+  font-size: 16px;
+  color: var(--navy);
+  background: #ffffff;
+  border: 3px solid #e6ecf7;
+  box-shadow: 0 4px 0 #dbe4f2;
+}
+.result-btn-ghost:active { box-shadow: 0 1px 0 #dbe4f2; }
 
 /* Speed lines & onboarding tip & quick dash button */
 .speed-lines {
@@ -1452,33 +1454,6 @@ html, body {
   from { opacity: 0; transform: scale(0.2) rotate(-40deg); }
   70%  { opacity: 1; transform: scale(1.25) rotate(6deg); }
   to   { opacity: 1; transform: scale(1) rotate(0); }
-}
-
-/* 结算统计卡依次上浮 */
-.result-card.result-in .stat-box {
-  animation: statBoxIn 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) backwards;
-}
-.result-card.result-in .stat-box:nth-child(1) { animation-delay: 0.18s; }
-.result-card.result-in .stat-box:nth-child(2) { animation-delay: 0.28s; }
-.result-card.result-in .stat-box:nth-child(3) { animation-delay: 0.38s; }
-@keyframes statBoxIn {
-  from { opacity: 0; transform: translateY(16px) scale(0.9); }
-  to   { opacity: 1; transform: translateY(0) scale(1); }
-}
-
-/* 复习词条依次淡入 */
-.result-card.result-in .review-chip {
-  animation: chipIn 0.3s ease-out backwards;
-}
-.result-card.result-in .review-chip:nth-child(1) { animation-delay: 0.45s; }
-.result-card.result-in .review-chip:nth-child(2) { animation-delay: 0.5s; }
-.result-card.result-in .review-chip:nth-child(3) { animation-delay: 0.55s; }
-.result-card.result-in .review-chip:nth-child(4) { animation-delay: 0.6s; }
-.result-card.result-in .review-chip:nth-child(5) { animation-delay: 0.65s; }
-.result-card.result-in .review-chip:nth-child(n+6) { animation-delay: 0.7s; }
-@keyframes chipIn {
-  from { opacity: 0; transform: translateY(8px); }
-  to   { opacity: 1; transform: translateY(0); }
 }
 
 /* HUD 内星星 / 连击增加时的即时脉冲 */

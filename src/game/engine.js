@@ -467,6 +467,9 @@ export class RideEngine {
 
   _finishRound() {
     this.state = 'result';
+    // 结算前清掉可能还挂着的倒计时/暂停遮罩，避免盖住结算卡
+    this.cb.onCountdown(null);
+    document.getElementById('pause-overlay')?.classList.add('hidden');
     this.sound.stopBgm();
     this.sound.playWin();
 

@@ -222,33 +222,18 @@
     <section id="screen-result" class="screen">
       <div class="result-card">
         <div id="result-stars-row" class="result-stars-row">⭐⭐⭐</div>
-        <h2 id="result-title">Ride Complete!</h2>
-        <p id="result-subtitle" class="result-subtitle">You cleared every gate</p>
 
-        <div class="result-stats">
-          <div class="stat-box">
-            <div class="stat-val" id="res-correct">10 / 10</div>
-            <div class="stat-lbl">Correct</div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-val" id="res-stars">+35</div>
-            <div class="stat-lbl">Stars</div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-val" id="res-combo">8</div>
-            <div class="stat-lbl">Best Combo</div>
-          </div>
-        </div>
+        <h2 id="result-title" class="result-title">Ride Complete!</h2>
 
-        <div id="result-review-box" class="result-review-box">
-          <div class="review-header">Tap a word to hear it</div>
-          <div id="result-word-chips" class="result-word-chips"></div>
-        </div>
+        <p class="result-line">
+          <span id="res-correct">10 / 10</span>
+          <span class="result-dot">·</span>
+          <span id="res-points">+35 ⭐</span>
+        </p>
 
         <div class="result-actions">
-          <button id="btn-next-world" class="btn-primary">🚀 Next</button>
-          <button id="btn-replay-world" class="btn-secondary">🔄 Retry</button>
-          <button id="btn-result-map" class="btn-ghost">🗺 Scenes</button>
+          <button id="btn-next-world" class="result-btn result-btn-primary">Next</button>
+          <button id="btn-replay-world" class="result-btn result-btn-ghost">Retry</button>
         </div>
       </div>
     </section>

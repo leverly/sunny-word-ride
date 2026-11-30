@@ -120,10 +120,6 @@ export class UIController {
       const next = WORLDS[(idx + 1) % WORLDS.length];
       this.handlers.onStartWorld(next);
     });
-    document.getElementById('btn-result-map').addEventListener('click', () => {
-      this.sound.playClick();
-      this.showScreen('map');
-    });
   }
 
   /** 打开暂停弹窗，并把本局实时数据填进去 */
@@ -449,28 +445,15 @@ export class UIController {
 
   showResult(res) {
     this.lastPlayedWorld = res.worldCfg;
-    document.getElementById('result-stars-row').textContent =
-      '⭐'.repeat(res.ratingStars) + '☆'.repeat(3 - res.ratingStars);
-    document.getElementById('result-title').textContent =
-      res.ratingStars === 3 ? '🏆 Perfect Ride!' : res.ratingStars === 2 ? '🎉 Great Job!' : '💪 Ride Complete!';
-    document.getElementById('result-subtitle').textContent =
-      `${res.worldCfg.badge} ${res.worldCfg.name} · Cleared`;
 
-    const chips = document.getElementById('result-word-chips');
-    chips.innerHTML = '';
-    res.history.forEach((h) => {
-      const btn = document.createElement('button');
-      btn.className = `review-chip ${h.correct ? 'ok' : 'miss'}`;
-      btn.innerHTML = `<b>${h.wordItem.word}</b> <span>${h.wordItem.zh}</span> <span>🔊</span>`;
-      btn.addEventListener('click', () => this.sound.speak(h.wordItem.word, h.wordItem.audio));
-      chips.appendChild(btn);
-    });
+    document.getElementById('result-title').textContent =
+      res.ratingStars === 3 ? 'Perfect Ride!' : res.ratingStars === 2 ? 'Great Job!' : 'Ride Complete!';
 
     this.showScreen('result');
     this.playResultAnimations(res);
   }
 
-  /** 结算页：星星逐个弹出、数字滚动、统计卡依次入场 */
+  /** 结算页：星星逐颗弹出 + 一行摘要数字滚动 */
   playResultAnimations(res) {
     const card = document.querySelector('.result-card');
     if (card) {
@@ -485,52 +468,38 @@ export class UIController {
       row.innerHTML = '';
       for (let i = 0; i < 3; i++) {
         const sp = document.createElement('span');
-        sp.className = 'rstar';
+        sp.className = 'rstar' + (i < res.ratingStars ? ' earned' : '');
         sp.style.setProperty('--i', String(i));
         sp.textContent = i < res.ratingStars ? '⭐' : '☆';
-        if (i < res.ratingStars) sp.classList.add('earned');
         row.appendChild(sp);
       }
     }
 
-    // 数字滚动：答对数（x / total 形式）、收获星星、最高连击
+    // 摘要行：正确数 / 总题数
     const correctEl = document.getElementById('res-correct');
     if (correctEl) {
       const total = res.totalQuestions;
-      const start = performance.now();
-      const dur = 900;
+      const from = 0;
+      const to = res.correctCount;
+      const t0 = performance.now();
       const step = (now) => {
-        const t = Math.min(1, (now - start) / dur);
+        const t = Math.min(1, (now - t0) / 800);
         const eased = 1 - Math.pow(1 - t, 3);
-        correctEl.textContent = `${Math.round(res.correctCount * eased)} / ${total}`;
+        correctEl.textContent = `${Math.round(from + (to - from) * eased)} / ${total}`;
         if (t < 1) requestAnimationFrame(step);
       };
       requestAnimationFrame(step);
     }
 
-    const starsEl = document.getElementById('res-stars');
-    if (starsEl) {
+    // 摘要行：收获星星
+    const pointsEl = document.getElementById('res-points');
+    if (pointsEl) {
       const target = res.totalStars;
-      const start = performance.now();
-      const dur = 1100;
+      const t0 = performance.now();
       const step = (now) => {
-        const t = Math.min(1, (now - start) / dur);
+        const t = Math.min(1, (now - t0) / 900);
         const eased = 1 - Math.pow(1 - t, 3);
-        starsEl.textContent = `+${Math.round(target * eased)}`;
-        if (t < 1) requestAnimationFrame(step);
-      };
-      requestAnimationFrame(step);
-    }
-
-    const comboEl = document.getElementById('res-combo');
-    if (comboEl) {
-      const target = res.maxCombo;
-      const start = performance.now();
-      const dur = 900;
-      const step = (now) => {
-        const t = Math.min(1, (now - start) / dur);
-        const eased = 1 - Math.pow(1 - t, 3);
-        comboEl.textContent = String(Math.round(target * eased));
+        pointsEl.textContent = `+${Math.round(target * eased)} ⭐`;
         if (t < 1) requestAnimationFrame(step);
       };
       requestAnimationFrame(step);
