@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>阳光单词骑行 · Sunny Word Ride</title>
+  <link rel="stylesheet" href="./src/ui/styles.css" />
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <!-- Floating celebration / score popups -->
+  <div id="fx-layer"></div>
+
+  <!-- Top-level UI screens -->
+  <div id="ui-root">
+    <!-- 1. Home / Title Screen -->
+    <section id="screen-home" class="screen active">
+      <div class="home-top-bar">
+        <div class="pill-badge star-bank">
+          <span class="pill-icon">⭐</span>
+          <span id="home-stars">0</span>
+        </div>
+        <div class="pill-badge word-bank">
+          <span class="pill-icon">📖</span>
+          <span id="home-mastered">0</span>/<span id="home-total">80</span>
+        </div>
+        <button id="btn-sound-home" class="icon-btn" title="音效开关">🔊</button>
+      </div>
+
+      <div class="home-hero">
+        <div class="game-badge">小学英语 3D 骑行大冒险</div>
+        <h1 class="game-title">
+          <span class="title-cn">阳光单词骑行</span>
+          <span class="title-en">SUNNY WORD RIDE</span>
+        </h1>
+        <p class="game-subtitle">骑上单车冲过彩虹门，听音、看图、拼读轻松记单词！</p>
+      </div>
+
+      <div class="home-actions">
+        <button id="btn-play" class="btn-primary btn-xl pulse-btn">
+          <span class="btn-icon">🚲</span>
+          <span>出发冒险</span>
+        </button>
+        <div class="home-sub-actions">
+          <button id="btn-open-garage" class="btn-secondary">
+            <span>🎨</span> 骑手车库
+          </button>
+          <button id="btn-open-wordbook" class="btn-secondary">
+            <span>📚</span> 单词图鉴
+          </button>
+        </div>
+      </div>
+
+      <div class="controls-hint">
+        <span>👆 点击赛道左/中/右 或 ← → 换道</span>
+        <span>•</span>
+        <span>⚡ 再点当前道 / Enter 极速冲门</span>
+        <span>•</span>
+        <span>空格 / 上滑 跳跃</span>
+        <span>•</span>
+        <span>E / Shift 用道具</span>
+      </div>
+    </section>
+
+    <!-- 2. World / Level Map Screen -->
+    <section id="screen-map" class="screen">
+      <div class="screen-header">
+        <button id="btn-map-back" class="btn-back">← 返回</button>
+        <h2>选择冒险世界</h2>
+        <div class="pill-badge star-bank"><span>⭐</span><span id="map-stars">0</span></div>
+      </div>
+
+      <div id="world-grid" class="world-grid"></div>
+
+      <div class="map-mode-bar">
+        <span class="mode-label">骑行速度：</span>
+        <div class="speed-pills" id="speed-pills">
+          <button class="speed-pill" data-speed="easy">🐢 悠闲学</button>
+          <button class="speed-pill active" data-speed="normal">🚲 快乐骑</button>
+          <button class="speed-pill" data-speed="fast">🚀 极速冲</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. Riding HUD -->
+    <section id="screen-hud" class="screen">
+      <div id="speed-lines" class="speed-lines"></div>
+      <div class="hud-top">
+        <div class="hud-left">
+          <button id="btn-pause" class="icon-btn sm" title="暂停">⏸</button>
+          <div class="hud-chip progress-chip">
+            <span>🏁</span>
+            <span id="hud-progress">1 / 10</span>
+          </div>
+          <div class="hud-chip star-chip">
+            <span>⭐</span>
+            <span id="hud-stars">0</span>
+          </div>
+          <div id="buffs-row" class="buffs-row"></div>
+        </div>
+
+        <div class="hud-center">
+          <div id="prompt-card" class="prompt-card">
+            <div class="prompt-top-row">
+              <span id="prompt-mode-tag" class="prompt-mode-tag">听音找词</span>
+              <div class="gate-dist-track">
+                <div id="gate-dist-fill" class="gate-dist-fill"></div>
+              </div>
+              <button id="btn-replay-audio" class="speaker-btn" title="重听发音 (R)">🔊</button>
+            </div>
+            <div class="prompt-body">
+              <div id="prompt-visual" class="prompt-visual">🐱</div>
+              <div class="prompt-text-wrap">
+                <div id="prompt-main" class="prompt-main">小猫</div>
+                <div id="prompt-sub" class="prompt-sub">听发音，骑进对应的英语门！</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="hud-right">
+          <div class="hud-chip combo-chip" id="combo-chip">
+            <span>🔥</span>
+            <span id="hud-combo">0</span>
+          </div>
+          <div class="fever-box" id="fever-box">
+            <div class="fever-label">🌈 彩虹能量</div>
+            <div class="fever-bar">
+              <div id="fever-fill" class="fever-fill"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Gentle non-blocking feedback toast tucked under prompt card -->
+      <div id="feedback-banner" class="feedback-banner hidden">
+        <span id="feedback-emoji" class="feedback-emoji">🎉</span>
+        <div class="feedback-content">
+          <div id="feedback-title" class="feedback-title">太棒了！</div>
+          <div id="feedback-detail" class="feedback-detail">cat · 小猫</div>
+        </div>
+      </div>
+
+      <div id="ride-tip" class="ride-tip hidden">👆 直接点赛道左/中/右换道 · 再点当前道 ⚡ 极速冲门抢答 · 空格跳跃</div>
+
+      <!-- Bottom lane buttons + Quick Dash + Item + Jump buttons -->
+      <div class="hud-bottom">
+        <div class="lane-controls" id="lane-controls">
+          <button class="lane-btn" data-lane="0">
+            <span class="lane-key">1</span>
+            <span class="lane-label" id="lane-label-0">cat</span>
+          </button>
+          <button class="lane-btn" data-lane="1">
+            <span class="lane-key">2</span>
+            <span class="lane-label" id="lane-label-1">dog</span>
+          </button>
+          <button class="lane-btn" data-lane="2">
+            <span class="lane-key">3</span>
+            <span class="lane-label" id="lane-label-2">bird</span>
+          </button>
+        </div>
+        <button id="btn-dash" class="dash-btn" title="极速冲门抢答 (Enter / ↓)">
+          <span>⚡</span>
+          <small>冲门</small>
+        </button>
+        <button id="btn-use-item" class="item-btn hidden" title="使用道具 (E / Shift)">
+          <span id="item-btn-icon">✨</span>
+          <small id="item-btn-label">道具 E</small>
+        </button>
+        <button id="btn-jump" class="jump-btn" title="跳跃 (空格)">
+          <span>⬆️</span>
+          <small>跳</small>
+        </button>
+      </div>
+    </section>
+
+    <!-- 4. Countdown Overlay -->
+    <div id="countdown-overlay" class="overlay hidden">
+      <div id="countdown-text" class="countdown-text">3</div>
+    </div>
+
+    <!-- 5. Pause Overlay -->
+    <div id="pause-overlay" class="overlay hidden">
+      <div class="modal-card">
+        <h2>休息一下 ☕</h2>
+        <p class="modal-sub">随时可以继续骑行！</p>
+        <div class="modal-actions">
+          <button id="btn-resume" class="btn-primary">▶ 继续骑行</button>
+          <button id="btn-restart" class="btn-secondary">🔄 重新本关</button>
+          <button id="btn-quit-map" class="btn-ghost">🗺 返回地图</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 6. Result / Celebration Screen -->
+    <section id="screen-result" class="screen">
+      <div class="result-card">
+        <div id="result-stars-row" class="result-stars-row">⭐⭐⭐</div>
+        <h2 id="result-title">冒险大成功！</h2>
+        <p id="result-subtitle" class="result-subtitle">你冲过了所有单词彩虹门！</p>
+
+        <div class="result-stats">
+          <div class="stat-box">
+            <div class="stat-val" id="res-correct">10 / 10</div>
+            <div class="stat-lbl">答对单词</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-val" id="res-stars">+35</div>
+            <div class="stat-lbl">收获星星</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-val" id="res-combo">8</div>
+            <div class="stat-lbl">最高连击</div>
+          </div>
+        </div>
+
+        <div id="result-review-box" class="result-review-box">
+          <div class="review-header">本关单词小复习（点击可朗读）</div>
+          <div id="result-word-chips" class="result-word-chips"></div>
+        </div>
+
+        <div class="result-actions">
+          <button id="btn-next-world" class="btn-primary">🚀 下一世界</button>
+          <button id="btn-replay-world" class="btn-secondary">🔄 再骑一次</button>
+          <button id="btn-result-map" class="btn-ghost">🗺 返回地图</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 7. 3D Garage Screen (Rider / Bike / Pet Customization) -->
+    <section id="screen-garage" class="screen">
+      <div class="screen-header">
+        <button id="btn-garage-back" class="btn-back">← 返回</button>
+        <h2>🎨 骑手车库</h2>
+        <div class="pill-badge star-bank"><span>⭐</span><span id="garage-stars">0</span></div>
+      </div>
+
+      <div class="garage-layout">
+        <div class="garage-stage-hint">👆 左右拖动或欣赏你的 3D 骑手！</div>
+        <div class="garage-panel">
+          <div class="garage-section">
+            <h3>选择动物骑手</h3>
+            <div id="garage-riders" class="garage-options"></div>
+          </div>
+          <div class="garage-section">
+            <h3>座驾涂装</h3>
+            <div id="garage-bikes" class="garage-options"></div>
+          </div>
+          <div class="garage-section">
+            <h3>伴飞小精灵</h3>
+            <div id="garage-pets" class="garage-options"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 8. Interactive Wordbook Screen -->
+    <section id="screen-wordbook" class="screen">
+      <div class="screen-header">
+        <button id="btn-wordbook-back" class="btn-back">← 返回</button>
+        <h2>📚 我的单词图鉴</h2>
+        <div class="pill-badge word-bank">
+          <span>✨</span>
+          <span id="wb-progress">0 / 80</span>
+        </div>
+      </div>
+
+      <div id="wb-tabs" class="wb-tabs"></div>
+      <div id="wb-grid" class="wb-grid"></div>
+    </section>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

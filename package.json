@@ -1,0 +1,18 @@
+{
+  "name": "sunny-word-ride",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "阳光单词骑行 Sunny Word Ride — 面向小学生的 3D 童话骑行背单词游戏",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 5173",
+    "build": "vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 4173"
+  },
+  "dependencies": {
+    "three": "^0.176.0"
+  },
+  "devDependencies": {
+    "vite": "^6.3.5"
+  }
+}

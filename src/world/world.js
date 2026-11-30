@@ -1,0 +1,264 @@
+import * as THREE from 'three';
+import { RiderRig } from './rider.js';
+import { SceneryManager } from './scenery.js';
+import { WordGate, TrackExtras, VfxSystem } from './entities.js';
+import { LANE_X, LANE_COLORS, damp, getCurveOffset } from './toon.js';
+import { WORLDS } from '../data/worlds.js';
+
+export class World3D {
+  constructor(canvas, equipped) {
+    this.canvas = canvas;
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.toneMappingExposure = 1.04;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(54, window.innerWidth / window.innerHeight, 0.15, 520);
+
+    // Lighting
+    this.hemiLight = new THREE.HemisphereLight(0xd4f1ff, 0x62b850, 0.95);
+    this.scene.add(this.hemiLight);
+
+    this.sunLight = new THREE.DirectionalLight(0xfff5d6, 1.45);
+    this.sunLight.position.set(-14, 24, 14);
+    this.sunLight.castShadow = true;
+    this.sunLight.shadow.mapSize.set(1024, 1024);
+    this.sunLight.shadow.camera.near = 2;
+    this.sunLight.shadow.camera.far = 70;
+    const d = 16;
+    this.sunLight.shadow.camera.left = -d;
+    this.sunLight.shadow.camera.right = d;
+    this.sunLight.shadow.camera.top = d;
+    this.sunLight.shadow.camera.bottom = -d;
+    this.scene.add(this.sunLight);
+
+    // World components
+    this.currentWorld = WORLDS[0];
+    this.scene.fog = new THREE.Fog(this.currentWorld.theme.fogColor, 65, 225);
+
+    this.scenery = new SceneryManager(this.scene, this.currentWorld.theme);
+    this.rider = new RiderRig(equipped);
+    this.scene.add(this.rider.group);
+
+    this.extras = new TrackExtras(this.scene);
+    this.vfx = new VfxSystem(this.scene);
+    this.gates = [];
+
+    // Glowing 3D Lane Guide Beam (so kids always see exact gate alignment!)
+    this.laneGuideSegs = [];
+    this.laneGuideMat = new THREE.MeshBasicMaterial({
+      color: LANE_COLORS[1],
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+    });
+    const segGeo = new THREE.PlaneGeometry(2.3, 3.6);
+    segGeo.rotateX(-Math.PI / 2);
+    for (let i = 0; i < 14; i++) {
+      const m = new THREE.Mesh(segGeo, this.laneGuideMat);
+      m.visible = false;
+      this.scene.add(m);
+      this.laneGuideSegs.push(m);
+    }
+
+    // Camera & track state
+    this.mode = 'home'; // 'home' | 'garage' | 'ride'
+    this.garageYaw = Math.PI - 0.45; // Front 3/4 hero view so kids see the cute face!
+    this.riderX = 0;
+    this.prevRiderX = 0;
+    this.camX = 0;
+    this.camY = 3.2;
+    this.camRoll = 0;
+    this.camShake = 0;
+    this.curveX = 0;
+    this.curveY = 0;
+
+    window.addEventListener('resize', () => this.resize());
+  }
+
+  resize() {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h);
+  }
+
+  setWorldTheme(worldCfg) {
+    if (this.currentWorld?.id === worldCfg.id) return;
+    this.currentWorld = worldCfg;
+    const t = worldCfg.theme;
+    this.scene.fog.color.setHex(t.fogColor);
+    this.hemiLight.color.setHex(t.hemiSky);
+    this.hemiLight.groundColor.setHex(t.hemiGround);
+    this.sunLight.color.setHex(t.sunColor);
+    this.scenery.buildTheme(t);
+  }
+
+  setEquipped(equipped) {
+    this.rider.rebuild(equipped);
+  }
+
+  setMode(mode) {
+    this.mode = mode;
+    if (mode !== 'ride') {
+      this.clearEntities();
+    }
+  }
+
+  clearEntities() {
+    this.gates.forEach((g) => g.dispose(this.scene));
+    this.gates = [];
+    this.extras.clear();
+  }
+
+  spawnGate(question, z = -96, isBoss = false) {
+    const gate = new WordGate(question, z, isBoss);
+    this.scene.add(gate.group);
+    this.gates.push(gate);
+    return gate;
+  }
+
+  removeGate(gate) {
+    const idx = this.gates.indexOf(gate);
+    if (idx !== -1) this.gates.splice(idx, 1);
+    gate.dispose(this.scene);
+  }
+
+  shake(amount = 0.25) {
+    this.camShake = Math.max(this.camShake, amount);
+  }
+
+  update(dt, time, rideState) {
+    const {
+      targetLane = 1,
+      speed = 14,
+      fever = false,
+      shield = false,
+      magnet = false,
+      rocket = false,
+      dashing = false,
+      onStar = () => {},
+      onRamp = () => {},
+      onPowerup = () => {},
+      onBoostPad = () => {},
+      onConeJump = () => {},
+      onConeBump = () => {},
+      onBalloon = () => {},
+      onBalloonWavePassed = () => {},
+    } = rideState || {};
+
+    const isRide = this.mode === 'ride';
+    const isGarage = this.mode === 'garage';
+
+    // Gentle fairy-tale curving path during riding
+    const targetCurveX = isRide ? Math.sin(time * 0.28) * 1.15 : 0.35;
+    const targetCurveY = isRide ? Math.sin(time * 0.42) * 0.28 : 0.1;
+    this.curveX = damp(this.curveX, targetCurveX, 1.5, dt);
+    this.curveY = damp(this.curveY, targetCurveY, 1.5, dt);
+
+    // Rider lateral position (snappy & responsive!)
+    const targetX = isRide ? LANE_X[targetLane] : 0;
+    this.prevRiderX = this.riderX;
+    this.riderX = damp(this.riderX, targetX, 15, dt);
+    const lateralVel = (this.riderX - this.prevRiderX) / Math.max(dt, 0.001);
+
+    this.rider.group.position.set(this.riderX, 0, 0);
+    this.rider.group.rotation.y = isGarage ? this.garageYaw : 0;
+
+    // Update rider, scenery, gates, extras, VFX
+    const visualSpeed = isGarage ? 0 : isRide ? speed : 8.5;
+    this.rider.update(dt, time, {
+      speed: visualSpeed,
+      lateralVel: isRide ? lateralVel : 0,
+      fever: fever || rocket || dashing,
+      showcase: !isRide,
+      shield,
+      magnet,
+      rocket,
+      dashing,
+    });
+
+    this.scenery.update(dt, time, visualSpeed, this.curveX, this.curveY);
+
+    // Update glowing lane guide beam on road
+    if (isRide) {
+      this.laneGuideMat.color.setHex(dashing ? 0xffd166 : LANE_COLORS[targetLane] ?? 0xffb703);
+      this.laneGuideMat.opacity = dashing ? 0.42 : 0.24 + Math.sin(time * 7) * 0.05;
+      for (let i = 0; i < this.laneGuideSegs.length; i++) {
+        const seg = this.laneGuideSegs[i];
+        const z = -2.2 - i * 4.2 + ((time * visualSpeed) % 4.2);
+        const off = getCurveOffset(z, this.curveX, this.curveY);
+        seg.position.set(this.riderX + off.x, 0.045 + off.y, z);
+        seg.visible = true;
+      }
+    } else {
+      for (const seg of this.laneGuideSegs) seg.visible = false;
+    }
+
+    if (isRide) {
+      for (const gate of this.gates) {
+        gate.update(dt, time, speed, this.curveX, this.curveY);
+      }
+      this.extras.update(
+        dt, time, speed, this.curveX, this.curveY,
+        this.riderX, this.rider.jumpY,
+        { magnet, onStar, onRamp, onPowerup, onBoostPad, onConeJump, onConeBump, onBalloon, onBalloonWavePassed },
+      );
+    }
+
+    this.vfx.update(dt, Math.max(visualSpeed, 6), this.riderX, this.rider.jumpY, fever || rocket || dashing);
+
+    // Camera positioning per mode
+    this.camShake = Math.max(0, this.camShake - dt * 2.2);
+    const sx = (Math.random() - 0.5) * this.camShake;
+    const sy = (Math.random() - 0.5) * this.camShake;
+
+    if (isGarage) {
+      // Hero close-up showcase in 3D Garage (shifted left so right panel stays clear)
+      this.camera.fov = damp(this.camera.fov, 44, 6, dt);
+      this.camera.updateProjectionMatrix();
+      this.camera.position.lerp(new THREE.Vector3(1.15, 1.85, 4.1), Math.min(1, dt * 6));
+      this.camera.lookAt(0.75, 1.15, 0);
+    } else if (this.mode === 'home') {
+      // Frame the rider on the right side so the left title card never overlaps!
+      this.camera.fov = damp(this.camera.fov, 48, 6, dt);
+      this.camera.updateProjectionMatrix();
+      const sway = Math.sin(time * 0.65) * 0.35;
+      this.camera.position.lerp(new THREE.Vector3(-2.6 + sway, 2.25, 4.9), Math.min(1, dt * 4));
+      this.camera.lookAt(-1.15, 1.25, -1.8);
+    } else {
+      // Exhilarating third-person riding camera with banking roll & dash FOV!
+      const targetFov = 54
+        + (fever ? 7 : 0)
+        + (dashing ? 11 : 0)
+        + (rocket ? 9 : 0)
+        + Math.min(5, Math.max(0, (speed - 18) * 0.4))
+        + this.rider.jumpY * 1.4;
+      this.camera.fov = damp(this.camera.fov, targetFov, 7, dt);
+      this.camera.updateProjectionMatrix();
+
+      this.camX = damp(this.camX, this.riderX * 0.78, 8.5, dt);
+      this.camY = damp(this.camY, 3.15 + this.rider.jumpY * 0.45, 7, dt);
+      const targetRoll = THREE.MathUtils.clamp(-lateralVel * 0.0042, -0.052, 0.052);
+      this.camRoll = damp(this.camRoll, targetRoll, 9, dt);
+
+      this.camera.position.set(this.camX + sx, this.camY + sy, 5.85);
+      this.camera.lookAt(
+        this.riderX * 0.55 + this.curveX * 1.1,
+        1.55 + this.rider.jumpY * 0.25,
+        -16,
+      );
+      this.camera.rotation.z += this.camRoll;
+    }
+  }
+
+  render() {
+    this.renderer.render(this.scene, this.camera);
+  }
+}
