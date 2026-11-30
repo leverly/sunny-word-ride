@@ -1269,72 +1269,277 @@ html, body {
 }
 
 /* 横屏但屏幕较矮（手机横放）：整体收紧首页，避免内容被裁切 */
-@media (orientation: landscape) and (max-height: 500px) {
-  #screen-home { padding: 10px 16px 12px; }
-  .home-main { gap: 12px; }
-  .game-title { padding: 2px 6px; }
-  .title-cn { font-size: clamp(20px, 4.6vw, 32px); gap: 0; }
-  .title-cn .ch {
+/* 紧凑布局：由 JS 按逻辑视口打 .compact-ui（手机横放 / 竖放旋转后）*/
+.compact-ui #screen-home { padding: 10px 16px 12px; }.compact-ui .home-main { gap: 12px; }.compact-ui .game-title { padding: 2px 6px; }.compact-ui .title-cn { font-size: clamp(20px, 4.6vw, 32px); gap: 0; }.compact-ui .title-cn .ch {
     -webkit-text-stroke-width: 2px;
     text-shadow: 0 2px 0 #1b2456, 0 4px 0 rgba(27,36,86,.5), 0 6px 10px rgba(10,18,45,.4);
-  }
-  .title-en { font-size: 10px; letter-spacing: 0.2em; margin-top: 6px; padding: 2px 10px; }
-  .bank-pills.home-bank-pills { width: min(460px, 84vw); gap: 6px 8px; }
-  .bank-pill { font-size: 12px; padding: 5px 9px; }
-  .bank-pill small { font-size: 10px; }
-  .btn-xl { font-size: 20px; padding: 10px 30px; }
-  .pill-badge { font-size: 14px; padding: 5px 12px; }
-  .icon-btn { width: 38px; height: 38px; font-size: 17px; }
-
+  }.compact-ui .title-en { font-size: 10px; letter-spacing: 0.2em; margin-top: 6px; padding: 2px 10px; }.compact-ui .bank-pills.home-bank-pills { width: min(460px, 84vw); gap: 6px 8px; }.compact-ui .bank-pill { font-size: 12px; padding: 5px 9px; }.compact-ui .bank-pill small { font-size: 10px; }.compact-ui .btn-xl { font-size: 20px; padding: 10px 30px; }.compact-ui .pill-badge { font-size: 14px; padding: 5px 12px; }.compact-ui .icon-btn { width: 38px; height: 38px; font-size: 17px; }
   /* 场景页在矮横屏下收紧，保证「开始骑行」可见 */
-  #screen-map { padding: 10px 16px 12px; }
-  .screen-header { margin-bottom: 8px; }
-  .screen-header h2 { font-size: 20px; }
-  .map-stage { gap: 10px; max-width: 700px; }
-  .world-grid { gap: 10px; }
-  .world-card { padding: 10px 12px; border-radius: 16px; gap: 4px; }
-  .world-emoji { font-size: 26px; }
-  .world-stars { font-size: 12px; padding: 2px 8px; }
-  .world-name { font-size: 15px; }
-  .world-picked { font-size: 11px; padding: 3px 9px; }
-  .map-stage #btn-start-ride { padding: 8px 26px; font-size: 18px; }
-
+.compact-ui #screen-map { padding: 10px 16px 12px; }.compact-ui .screen-header { margin-bottom: 8px; }.compact-ui .screen-header h2 { font-size: 20px; }.compact-ui .map-stage { gap: 10px; max-width: 700px; }.compact-ui .world-grid { gap: 10px; }.compact-ui .world-card { padding: 10px 12px; border-radius: 16px; gap: 4px; }.compact-ui .world-emoji { font-size: 26px; }.compact-ui .world-stars { font-size: 12px; padding: 2px 8px; }.compact-ui .world-name { font-size: 15px; }.compact-ui .world-picked { font-size: 11px; padding: 3px 9px; }.compact-ui .map-stage #btn-start-ride { padding: 8px 26px; font-size: 18px; }
   /* 骑行 HUD 在矮横屏下收紧，避免溢出 */
-  #screen-hud { padding: 8px 12px 10px; }
-  .hud-top { gap: 8px; }
-  .hud-chip { font-size: 13px; padding: 4px 10px; }
-  .prompt-card { padding: 8px 12px; }
-  .prompt-main { font-size: 22px; }
-  .prompt-sub { font-size: 11px; }
-  .prompt-visual { font-size: 26px; }
-  .fever-box { min-width: 96px; padding: 4px 9px; }
-  .fever-label { font-size: 10px; }
-  .hud-bottom { gap: 8px; padding-bottom: 2px; }
-  .lane-controls { grid-template-columns: repeat(4, minmax(64px, 1fr)); gap: 7px; }
-  .lane-btn { font-size: 14px; padding: 8px 5px; min-height: 0; }
-  .dash-btn, .jump-btn { width: 56px; height: 56px; font-size: 18px; }
-  .item-btn { width: 56px; height: 56px; }
-  .ride-tip { font-size: 11px; padding: 5px 12px; }
-  .feedback-banner { bottom: 68px; padding: 6px 14px; }
-  .feedback-emoji { font-size: 20px; }
-  .feedback-title { font-size: 13px; }
-  .feedback-detail { font-size: 11px; }
-
+.compact-ui #screen-hud { padding: 8px 12px 10px; }.compact-ui .hud-top { gap: 8px; }.compact-ui .hud-chip { font-size: 13px; padding: 4px 10px; }.compact-ui .prompt-card { padding: 8px 12px; }.compact-ui .prompt-main { font-size: 22px; }.compact-ui .prompt-sub { font-size: 11px; }.compact-ui .prompt-visual { font-size: 26px; }.compact-ui .fever-box { min-width: 96px; padding: 4px 9px; }.compact-ui .fever-label { font-size: 10px; }.compact-ui .hud-bottom { gap: 8px; padding-bottom: 2px; }.compact-ui .lane-controls { grid-template-columns: repeat(4, minmax(64px, 1fr)); gap: 7px; }.compact-ui .lane-btn { font-size: 14px; padding: 8px 5px; min-height: 0; }.compact-ui .dash-btn, .compact-ui .jump-btn { width: 56px; height: 56px; font-size: 18px; }.compact-ui .item-btn { width: 56px; height: 56px; }.compact-ui .ride-tip { font-size: 11px; padding: 5px 12px; }.compact-ui .feedback-banner { bottom: 68px; padding: 6px 14px; }.compact-ui .feedback-emoji { font-size: 20px; }.compact-ui .feedback-title { font-size: 13px; }.compact-ui .feedback-detail { font-size: 11px; }
   /* 暂停弹窗：矮横屏下压扁，保证完整可见 */
-  .pause-card { padding: 14px 20px 10px; border-radius: 24px; width: min(520px, 94vw); }
-  .pause-badge { top: -11px; padding: 3px 16px; font-size: 9.5px; }
-  .pause-mascot { font-size: 30px; margin-top: 0; }
-  .pause-title { font-size: 20px; margin-top: 2px; }
-  .pause-sub { font-size: 11px; }
-  .pause-stats { margin: 9px 0 10px; gap: 7px; }
-  .pause-stat { padding: 6px 2px; border-radius: 12px; border-width: 2px; }
-  .ps-val { font-size: 15px; }
-  .ps-lbl { font-size: 9px; }
-  .pause-actions { gap: 7px; }
-  .pause-btn-primary { padding: 9px 16px; font-size: 15px; box-shadow: 0 4px 0 #c96a00, 0 8px 16px rgba(255,149,0,.4); }
-  .pause-btn-primary .pb-icon { width: 19px; height: 19px; font-size: 11px; }
-  .pause-btn-ghost { padding: 7px 10px; font-size: 12px; border-width: 2px; box-shadow: 0 3px 0 #dbe4f2; }
-  .pause-hint { margin-top: 8px; font-size: 9.5px; }
+.compact-ui .pause-card { padding: 14px 20px 10px; border-radius: 24px; width: min(520px, 94vw); }.compact-ui .pause-badge { top: -11px; padding: 3px 16px; font-size: 9.5px; }.compact-ui .pause-mascot { font-size: 30px; margin-top: 0; }.compact-ui .pause-title { font-size: 20px; margin-top: 2px; }.compact-ui .pause-sub { font-size: 11px; }.compact-ui .pause-stats { margin: 9px 0 10px; gap: 7px; }.compact-ui .pause-stat { padding: 6px 2px; border-radius: 12px; border-width: 2px; }.compact-ui .ps-val { font-size: 15px; }.compact-ui .ps-lbl { font-size: 9px; }.compact-ui .pause-actions { gap: 7px; }.compact-ui .pause-btn-primary { padding: 9px 16px; font-size: 15px; box-shadow: 0 4px 0 #c96a00, 0 8px 16px rgba(255,149,0,.4); }.compact-ui .pause-btn-primary .pb-icon { width: 19px; height: 19px; font-size: 11px; }.compact-ui .pause-btn-ghost { padding: 7px 10px; font-size: 12px; border-width: 2px; box-shadow: 0 3px 0 #dbe4f2; }.compact-ui .pause-hint { margin-top: 8px; font-size: 9.5px; }
+
+
+
+/* ── 手机端 HUD 专项优化（.compact-ui 由 JS 按逻辑视口打标） ── */
+/* 核心问题：题卡太大压住赛道，两侧 chips 挤占空间。这里重排为「顶栏 + 题卡 + 底部」三段式。 */
+
+/* 1) 顶栏：更矮，chips 更紧凑 */
+.compact-ui #screen-hud {
+  padding: 8px 12px 10px;
+}
+
+.compact-ui .hud-top {
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 8px;
+  /* 题卡浮在下方，这里只留 chips 的高度 */
+  min-height: 34px;
+}
+
+.compact-ui .hud-left,
+.compact-ui .hud-right {
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+
+.compact-ui .hud-chip {
+  font-size: 12px;
+  padding: 3px 9px;
+  border-width: 2px;
+}
+
+.compact-ui .hud-chip .hud-chip-icon,
+.compact-ui .hud-chip span:first-child {
+  font-size: 12px;
+}
+
+.compact-ui .icon-btn.sm {
+  width: 32px;
+  height: 32px;
+  font-size: 15px;
+  border-width: 2px;
+}
+
+/* 2) 题卡：脱离网格，做成悬浮窄条，居中不挡视线 */
+.compact-ui .hud-top {
+  grid-template-columns: auto 1fr auto;
+}
+.compact-ui .hud-center {
+  position: absolute;
+  top: 38px;
+  left: 50%;
+  transform: translateX(-50%);
+  /* 旋转后 vw 对应逻辑高度，用 --vp-w 才是逻辑宽度 */
+  width: min(400px, calc(var(--vp-w, 844px) * 0.48));
+  z-index: 2;
+}
+.compact-ui .prompt-card {
+  min-width: 0;
+  max-width: none;
+  width: 100%;
+  padding: 5px 10px 6px;
+  border-radius: 14px;
+  border-width: 3px;
+  box-shadow: var(--shadow-md);
+}
+
+.compact-ui .prompt-top-row {
+  gap: 8px;
+}
+
+.compact-ui .prompt-mode-tag {
+  font-size: 10px;
+  padding: 2px 8px;
+}
+
+.compact-ui .gate-dist-track {
+  height: 5px;
+}
+
+.compact-ui .speaker-btn {
+  width: 28px;
+  height: 28px;
+  font-size: 14px;
+}
+
+.compact-ui .prompt-body {
+  gap: 7px;
+  margin-top: 0;
+  flex-wrap: nowrap;
+}
+
+.compact-ui .prompt-text-wrap {
+  min-width: 0;
+  flex: 1;
+}
+
+/* 题面图标：缩小，给文字让位 */
+.compact-ui .prompt-visual {
+  font-size: 22px;
+  width: 26px;
+  flex-shrink: 0;
+}
+
+.compact-ui .prompt-main {
+  /* 中文没有词边界，必须 nowrap + 自适应字号，否则会逐字竖排 */
+  font-size: clamp(15px, 2.4vw, 21px);
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.compact-ui .prompt-sub {
+  font-size: 11px;
+  margin-top: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 3) 右侧能量条：缩到最小，避免压迫题卡 */
+.compact-ui .fever-box {
+  display: none;
+}
+
+.compact-ui .combo-chip {
+  font-size: 13px;
+}
+
+/* 4) 底部按钮区：贴底，留出赛道视野 */
+.compact-ui .hud-bottom {
+  gap: 8px;
+  padding-bottom: 0;
+}
+
+.compact-ui .lane-controls {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  flex: 1;
+  max-width: 62%;
+}
+
+.compact-ui .lane-btn {
+  font-size: 13px;
+  padding: 7px 4px;
+  border-width: 3px;
+  border-radius: 14px;
+  gap: 4px;
+  min-height: 0;
+}
+
+.compact-ui .lane-key {
+  width: 19px;
+  height: 19px;
+  font-size: 11px;
+}
+
+.compact-ui .lane-label {
+  font-size: 12px;
+}
+
+.compact-ui .dash-btn,
+.compact-ui .jump-btn,
+.compact-ui .item-btn {
+  width: 48px;
+  height: 48px;
+  font-size: 16px;
+  border-width: 3px;
+}
+
+.compact-ui .dash-btn small,
+.compact-ui .jump-btn small,
+.compact-ui .item-btn small {
+  font-size: 9px;
+}
+
+/* 5) 开局提示：手机竖屏空间太窄，直接隐藏（操作按钮本身已够直观） */
+.compact-ui .ride-tip {
+  display: none;
+}
+
+/* 6) 反馈条：压低，避开底部按钮 */
+.compact-ui .feedback-banner {
+  bottom: 78px;
+  padding: 5px 12px;
+  gap: 8px;
+  border-radius: 14px;
+  border-width: 2px;
+}
+
+.compact-ui .feedback-emoji { font-size: 18px; }
+.compact-ui .feedback-title { font-size: 12.5px; }
+.compact-ui .feedback-detail { font-size: 10.5px; }
+
+
+/* ── 极矮屏（逻辑高度 < 430，如手机竖放旋转后）再压一档 ── */
+.tiny-ui .hud-center {
+  top: 34px;
+  width: min(340px, calc(var(--vp-w, 844px) * 0.44));
+}
+
+.tiny-ui .prompt-card {
+  padding: 4px 9px 5px;
+  border-radius: 12px;
+  border-width: 2px;
+}
+
+.tiny-ui .prompt-mode-tag {
+  font-size: 9px;
+  padding: 1px 7px;
+}
+
+.tiny-ui .prompt-main {
+  font-size: clamp(14px, 2.2vw, 19px);
+}
+
+.tiny-ui .prompt-sub {
+  font-size: 10px;
+}
+
+.tiny-ui .prompt-visual {
+  font-size: 19px;
+  width: 22px;
+}
+
+.tiny-ui .speaker-btn {
+  width: 24px;
+  height: 24px;
+  font-size: 12px;
+}
+
+.tiny-ui .lane-btn {
+  padding: 5px 3px;
+  font-size: 12px;
+  border-radius: 11px;
+}
+
+.tiny-ui .lane-key {
+  width: 16px;
+  height: 16px;
+  font-size: 10px;
+}
+
+.tiny-ui .lane-label {
+  font-size: 11px;
+}
+
+.tiny-ui .dash-btn,
+.tiny-ui .jump-btn,
+.tiny-ui .item-btn {
+  width: 42px;
+  height: 42px;
+  font-size: 14px;
+}
+
+.tiny-ui .dash-btn small,
+.tiny-ui .jump-btn small,
+.tiny-ui .item-btn small {
+  font-size: 8px;
 }
 
 /* 错题本徽章：有错题时高亮提醒 */

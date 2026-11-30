@@ -3,9 +3,14 @@ import { SoundManager } from './audio/sound.js';
 import { World3D } from './world/world.js';
 import { RideEngine } from './game/engine.js';
 import { UIController } from './ui/ui.js';
-import { viewport } from './ui/viewport.js';
+import { viewport, syncLayoutFlags } from './ui/viewport.js';
 
 function main() {
+  // 逻辑视口标记（紧凑布局 / 旋转适配都依赖它）
+  syncLayoutFlags();
+  window.addEventListener('resize', syncLayoutFlags);
+  window.addEventListener('orientationchange', () => setTimeout(syncLayoutFlags, 120));
+
   const canvas = document.getElementById('game-canvas');
   const store = new GameStore();
   const sound = new SoundManager(store.soundOn);
