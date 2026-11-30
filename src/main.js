@@ -4,7 +4,26 @@ import { World3D } from './world/world.js';
 import { RideEngine } from './game/engine.js';
 import { UIController } from './ui/ui.js';
 
+// 本游戏仅支持横屏：能锁就锁，锁不了就靠 CSS 竖屏遮罩提示
+function tryLockLandscape() {
+  const so = screen.orientation;
+  if (so?.lock) {
+    so.lock('landscape').catch(() => {
+      // 多数浏览器要求在用户手势中调用；失败时由遮罩兜底
+    });
+  }
+}
+
 function main() {
+  // 首次交互时尝试锁定横屏（浏览器要求用户手势）
+  const lockOnce = () => {
+    tryLockLandscape();
+    window.removeEventListener('pointerdown', lockOnce);
+    window.removeEventListener('keydown', lockOnce);
+  };
+  window.addEventListener('pointerdown', lockOnce, { once: false });
+  window.addEventListener('keydown', lockOnce, { once: false });
+
   const canvas = document.getElementById('game-canvas');
   const store = new GameStore();
   const sound = new SoundManager(store.soundOn);

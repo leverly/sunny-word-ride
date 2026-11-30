@@ -1231,3 +1231,110 @@ html, body {
   .garage-layout { flex-direction: column; justify-content: flex-end; }
   .garage-panel { width: 100%; }
 }
+
+/* ── 仅横屏：竖屏时全屏提示 ── */
+.rotate-overlay {
+  display: none;
+}
+
+@media (orientation: portrait) and (max-width: 1024px) {
+  /* 竖屏时遮住整个游戏，只留提示 */
+  .rotate-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(160deg, #1b2a5e 0%, #101736 60%, #1d2350 100%);
+    color: #ffffff;
+    text-align: center;
+    padding: 24px;
+  }
+  .rotate-inner {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+  }
+  .rotate-phone {
+    width: 96px;
+    height: 96px;
+    border-radius: 26px;
+    border: 4px solid rgba(255, 255, 255, 0.85);
+    background: rgba(255, 255, 255, 0.1);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    animation: rotateHint 2.2s ease-in-out infinite;
+  }
+  .rotate-icon {
+    font-size: 44px;
+    display: block;
+    transform: rotate(-90deg);
+  }
+  .rotate-title {
+    font-size: 22px;
+    font-weight: 900;
+    letter-spacing: 0.04em;
+  }
+  .rotate-sub {
+    font-size: 14px;
+    font-weight: 700;
+    color: rgba(255, 255, 255, 0.72);
+  }
+  /* 遮罩出现时禁用底层交互 */
+  body { overflow: hidden; }
+}
+
+@keyframes rotateHint {
+  0%, 45% { transform: rotate(0deg); }
+  55%, 100% { transform: rotate(90deg); }
+}
+
+/* 横屏但屏幕较矮（手机横放）：整体收紧首页，避免内容被裁切 */
+@media (orientation: landscape) and (max-height: 500px) {
+  #screen-home { padding: 10px 16px 12px; }
+  .home-main { gap: 12px; }
+  .game-title { padding: 8px 22px 7px; border-radius: 18px; }
+  .title-cn { font-size: 32px; }
+  .title-en { font-size: 11px; letter-spacing: 0.18em; margin-top: 3px; }
+  .bank-pills.home-bank-pills { width: min(460px, 84vw); gap: 6px 8px; }
+  .bank-pill { font-size: 12px; padding: 5px 9px; }
+  .bank-pill small { font-size: 10px; }
+  .btn-xl { font-size: 20px; padding: 10px 30px; }
+  .home-sub-actions .btn-secondary { font-size: 13px; padding: 8px 14px; }
+  .pill-badge { font-size: 14px; padding: 5px 12px; }
+  .icon-btn { width: 38px; height: 38px; font-size: 17px; }
+
+  /* 场景页在矮横屏下收紧，保证「开始骑行」可见 */
+  #screen-map { padding: 10px 16px 12px; }
+  .screen-header { margin-bottom: 8px; }
+  .screen-header h2 { font-size: 20px; }
+  .map-stage { gap: 10px; max-width: 700px; }
+  .world-grid { gap: 10px; }
+  .world-card { padding: 10px 12px; border-radius: 16px; gap: 4px; }
+  .world-emoji { font-size: 26px; }
+  .world-stars { font-size: 12px; padding: 2px 8px; }
+  .world-name { font-size: 15px; }
+  .world-picked { font-size: 11px; padding: 3px 9px; }
+  .map-bottom-bar { margin-top: 0; padding: 4px 12px; }
+  .map-bottom-bar #btn-start-ride { padding: 8px 26px; font-size: 18px; }
+
+  /* 骑行 HUD 在矮横屏下收紧，避免溢出 */
+  #screen-hud { padding: 8px 12px 10px; }
+  .hud-top { gap: 8px; }
+  .hud-chip { font-size: 13px; padding: 4px 10px; }
+  .prompt-card { padding: 8px 12px; }
+  .prompt-main { font-size: 22px; }
+  .prompt-sub { font-size: 11px; }
+  .prompt-visual { font-size: 26px; }
+  .fever-box { min-width: 96px; padding: 4px 9px; }
+  .fever-label { font-size: 10px; }
+  .hud-bottom { gap: 8px; padding-bottom: 2px; }
+  .lane-controls { grid-template-columns: repeat(4, minmax(64px, 1fr)); gap: 7px; }
+  .lane-btn { font-size: 14px; padding: 8px 5px; min-height: 0; }
+  .dash-btn, .jump-btn { width: 56px; height: 56px; font-size: 18px; }
+  .item-btn { width: 56px; height: 56px; }
+  .ride-tip { font-size: 11px; padding: 5px 12px; }
+}
