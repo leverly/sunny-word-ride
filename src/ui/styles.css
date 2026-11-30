@@ -1274,64 +1274,33 @@ html, body {
   .lane-btn { font-size: 16px; padding: 10px 6px; }
 }
 
-/* ── 仅横屏：竖屏时全屏提示 ── */
-.rotate-overlay {
-  display: none;
-}
+/* ── 仅横屏：竖屏时把整个游戏旋转 90° 铺满，用户自然横着拿 ── */
+@media (orientation: portrait) {
+  /* 旋转的是「布局视口」：先按横屏尺寸（宽=视口高，高=视口宽）排版，再整体转 90° */
+  html, body {
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+  }
 
-@media (orientation: portrait) and (max-width: 1024px) {
-  /* 竖屏时遮住整个游戏，只留提示 */
-  .rotate-overlay {
+  /* 三个全屏层一起转，保持与画面一致 */
+  #game-canvas,
+  #ui-root,
+  #fx-layer {
     position: fixed;
-    inset: 0;
-    z-index: 9999;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: linear-gradient(160deg, #1b2a5e 0%, #101736 60%, #1d2350 100%);
-    color: #ffffff;
-    text-align: center;
-    padding: 24px;
+    top: 0;
+    left: 0;
+    width: 100vh;
+    height: 100vw;
+    transform-origin: top left;
+    /* 顺时针转 90°：用户把手机向左转即可看正 */
+    transform: translateX(100vw) rotate(90deg);
   }
-  .rotate-inner {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 14px;
-  }
-  .rotate-phone {
-    width: 96px;
-    height: 96px;
-    border-radius: 26px;
-    border: 4px solid rgba(255, 255, 255, 0.85);
-    background: rgba(255, 255, 255, 0.1);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    animation: rotateHint 2.2s ease-in-out infinite;
-  }
-  .rotate-icon {
-    font-size: 44px;
-    display: block;
-    transform: rotate(-90deg);
-  }
-  .rotate-title {
-    font-size: 22px;
-    font-weight: 900;
-    letter-spacing: 0.04em;
-  }
-  .rotate-sub {
-    font-size: 14px;
-    font-weight: 700;
-    color: rgba(255, 255, 255, 0.72);
-  }
-  /* 遮罩出现时禁用底层交互 */
-  body { overflow: hidden; }
-}
 
-@keyframes rotateHint {
-  0%, 45% { transform: rotate(0deg); }
-  55%, 100% { transform: rotate(90deg); }
+  /* 旋转后 #ui-root 的 inset:0 会按原始视口算，这里显式改掉 */
+  #ui-root {
+    inset: auto;
+  }
 }
 
 /* 横屏但屏幕较矮（手机横放）：整体收紧首页，避免内容被裁切 */

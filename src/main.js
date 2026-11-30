@@ -3,27 +3,9 @@ import { SoundManager } from './audio/sound.js';
 import { World3D } from './world/world.js';
 import { RideEngine } from './game/engine.js';
 import { UIController } from './ui/ui.js';
-
-// 本游戏仅支持横屏：能锁就锁，锁不了就靠 CSS 竖屏遮罩提示
-function tryLockLandscape() {
-  const so = screen.orientation;
-  if (so?.lock) {
-    so.lock('landscape').catch(() => {
-      // 多数浏览器要求在用户手势中调用；失败时由遮罩兜底
-    });
-  }
-}
+import { viewport } from './ui/viewport.js';
 
 function main() {
-  // 首次交互时尝试锁定横屏（浏览器要求用户手势）
-  const lockOnce = () => {
-    tryLockLandscape();
-    window.removeEventListener('pointerdown', lockOnce);
-    window.removeEventListener('keydown', lockOnce);
-  };
-  window.addEventListener('pointerdown', lockOnce, { once: false });
-  window.addEventListener('keydown', lockOnce, { once: false });
-
   const canvas = document.getElementById('game-canvas');
   const store = new GameStore();
   const sound = new SoundManager(store.soundOn);
@@ -110,30 +92,44 @@ function main() {
     }
   });
 
-  // Direct 3D Track Pointer Controls (Click/Tap left/mid/right lane, tap current lane to Dash, Drag to steer/jump!)
+  // Direct 3D Track Pointer Controls (Click/Tap lane, tap again to Dash, Drag to steer/jump!)
+  //
+  // 竖屏时画面整体旋转了 90°，所以屏幕坐标要先换算回「逻辑横屏坐标」，
+  // 否则点左边会被判成点下边。
+  function toLogical(clientX, clientY) {
+    const { w, h, portrait } = viewport();
+    if (!portrait) return { x: clientX, y: clientY };
+    // 画面顺时针转了 90°：布局 +x 落在屏幕「向下」方向
+    // 屏幕 (cx, cy) → 逻辑 (cy, 视口宽 - cx)
+    return { x: clientY, y: window.innerWidth - clientX };
+  }
+
   let ptrStartX = null;
   let ptrStartY = null;
   canvas.addEventListener('pointerdown', (e) => {
     if (ui.currentScreen !== 'hud' || e.button === 2) return;
-    ptrStartX = e.clientX;
-    ptrStartY = e.clientY;
+    const p0 = toLogical(e.clientX, e.clientY);
+    ptrStartX = p0.x;
+    ptrStartY = p0.y;
   });
 
   canvas.addEventListener('pointerup', (e) => {
     if (ptrStartX === null || ui.currentScreen !== 'hud') return;
-    const dx = e.clientX - ptrStartX;
-    const dy = e.clientY - ptrStartY;
+    const p1 = toLogical(e.clientX, e.clientY);
+    const dx = p1.x - ptrStartX;
+    const dy = p1.y - ptrStartY;
     ptrStartX = null;
     ptrStartY = null;
+
+    const { w } = viewport();
 
     if (Math.abs(dx) > 28 && Math.abs(dx) > Math.abs(dy) * 1.15) {
       engine.moveLane(dx > 0 ? 1 : -1);
     } else if (dy < -32 && Math.abs(dy) > Math.abs(dx) * 1.15) {
       engine.jump();
     } else if (Math.hypot(dx, dy) < 22) {
-      // Direct tap/click on 3D lane! Tap same lane again -> Quick Dash!
-      // 屏幕横向均分 4 段，对应 4 条车道
-      const ratio = e.clientX / window.innerWidth;
+      // Tap a lane directly; tapping the same lane again dashes
+      const ratio = p1.x / w;
       const laneIdx = Math.max(0, Math.min(3, Math.floor(ratio * 4)));
       engine.setLane(laneIdx, true);
     }

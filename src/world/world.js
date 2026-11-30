@@ -4,13 +4,15 @@ import { SceneryManager } from './scenery.js';
 import { WordGate, TrackExtras, VfxSystem } from './entities.js';
 import { LANE_X, LANE_COLORS, damp, getCurveOffset } from './toon.js';
 import { WORLDS } from '../data/worlds.js';
+import { viewport } from '../ui/viewport.js';
 
 export class World3D {
   constructor(canvas, equipped) {
     this.canvas = canvas;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    const vp0 = viewport();
+    this.renderer.setSize(vp0.w, vp0.h);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.toneMappingExposure = 1.04;
@@ -18,7 +20,7 @@ export class World3D {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(54, window.innerWidth / window.innerHeight, 0.15, 520);
+    this.camera = new THREE.PerspectiveCamera(54, vp0.w / vp0.h, 0.15, 520);
 
     // Lighting
     this.hemiLight = new THREE.HemisphereLight(0xd4f1ff, 0x62b850, 0.95);
@@ -82,8 +84,8 @@ export class World3D {
   }
 
   resize() {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
+    // 竖屏时画面整体旋转 90°，逻辑宽高需互换
+    const { w, h } = viewport();
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
