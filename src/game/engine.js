@@ -417,13 +417,9 @@ export class RideEngine {
         if (this.state === 'riding') this.sound.speak(q.wordItem.word, q.wordItem.audio);
       }, 280);
 
-      const pickedLabel = q.options[this.lane]?.label || '';
-      const rightLabel = q.options[q.answerIndex]?.label || '';
-      this.cb.onFeedback({
-        correct: false,
-        title: 'Almost — here it is',
-        detail: `${q.wordItem.word} = ${q.wordItem.zh}${pickedLabel && pickedLabel !== rightLabel ? ` (you picked ${pickedLabel})` : ''}`,
-      });
+      // 答错不弹横幅：正解已经由车道卡片高亮（绿框 + ✓）直接指出，
+      // 再叠一条「Almost — here it is」既重复、又会在减速慢放时挡住赛道。
+      // 纠错靠三处更轻的反馈完成：正解高亮 + 重读单词 + 3 题后当场重现。
 
       // 当场救赎：3 题后重现同一个词
       this._scheduleRedemption(q.wordItem);
