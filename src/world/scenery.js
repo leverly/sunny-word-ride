@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { toonMat, glossMat, makeCanvasTexture, ROAD_WIDTH, LANE_X, getCurveOffset } from './toon.js';
+import { toonMat, makeCanvasTexture, ROAD_WIDTH, LANE_X, getCurveOffset } from './toon.js';
+import { pickProp, rerollPropSize, PROP_BANDS } from './props.js';
 
 // 分隔线画在相邻车道中心的中点：n 条车道 → n-1 条线
 const LANE_DIVIDERS = LANE_X.slice(1).map((x, i) => (LANE_X[i] + x) / 2);
@@ -75,171 +76,9 @@ function createClouds() {
   return group;
 }
 
-// ── 4 Theme Prop Builders ──
-function makePineTree(snowy = false) {
-  const g = new THREE.Group();
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.42, 1.8, 8), toonMat(0x8d5524));
-  trunk.position.y = 0.9;
-  trunk.castShadow = true;
-  g.add(trunk);
-  const colors = snowy ? [0x6fd0d8, 0xb8f0ff, 0xffffff] : [0x22a858, 0x2ec96b, 0x4be07e];
-  for (let i = 0; i < 3; i++) {
-    const cone = new THREE.Mesh(new THREE.ConeGeometry(1.9 - i * 0.42, 2.3 - i * 0.22, 9), toonMat(colors[i]));
-    cone.position.y = 2.4 + i * 1.35;
-    cone.castShadow = true;
-    g.add(cone);
-  }
-  return g;
-}
-
-function makeMushroom() {
-  const g = new THREE.Group();
-  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.36, 0.95, 10), toonMat(0xfff4e0));
-  stem.position.y = 0.48;
-  const cap = new THREE.Mesh(
-    new THREE.SphereGeometry(0.85, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55),
-    toonMat(0xff4d6d),
-  );
-  cap.position.y = 0.85;
-  cap.castShadow = true;
-  g.add(stem, cap);
-  for (let i = 0; i < 5; i++) {
-    const a = (i / 5) * Math.PI * 2;
-    const dot = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 6), toonMat(0xffffff));
-    dot.position.set(Math.cos(a) * 0.55, 1.25, Math.sin(a) * 0.55);
-    g.add(dot);
-  }
-  return g;
-}
-
-function makeLollipop() {
-  const g = new THREE.Group();
-  const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 3.6, 8), toonMat(0xffffff));
-  stick.position.y = 1.8;
-  g.add(stick);
-  const palette = [0xff5d8f, 0xffbe0b, 0x38b6ff, 0x9b5de5, 0x00f5d4];
-  const col = palette[Math.floor(Math.random() * palette.length)];
-  const candy = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.25, 0.42, 18), toonMat(col));
-  candy.rotation.x = Math.PI / 2;
-  candy.position.y = 3.9;
-  candy.castShadow = true;
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.12, 8, 18), toonMat(0xffffff));
-  ring.position.set(0, 3.9, 0.19);
-  g.add(candy, ring);
-  return g;
-}
-
-function makeCandyTree() {
-  const g = new THREE.Group();
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.4, 2.2, 8), toonMat(0xf4a261));
-  trunk.position.y = 1.1;
-  g.add(trunk);
-  const cols = [0xff85a1, 0xffd166, 0x72efdd, 0xc77dff];
-  const mainCol = cols[Math.floor(Math.random() * cols.length)];
-  const top = new THREE.Mesh(new THREE.SphereGeometry(1.55, 14, 12), toonMat(mainCol));
-  top.position.y = 3.1;
-  top.castShadow = true;
-  g.add(top);
-  return g;
-}
-
-function makeCottage() {
-  const g = new THREE.Group();
-  const wallCols = [0xfff3b0, 0xffcad4, 0xbde0fe, 0xcaffbf];
-  const roofCols = [0xff595e, 0x3a86ff, 0xff9f1c, 0x8338ec];
-  const idx = Math.floor(Math.random() * wallCols.length);
-  const base = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.6, 3.0), toonMat(wallCols[idx]));
-  base.position.y = 1.3;
-  base.castShadow = true;
-  const roof = new THREE.Mesh(new THREE.ConeGeometry(2.7, 1.9, 4), toonMat(roofCols[idx]));
-  roof.rotation.y = Math.PI / 4;
-  roof.position.y = 3.5;
-  roof.castShadow = true;
-  const win = new THREE.Mesh(
-    new THREE.BoxGeometry(0.75, 0.75, 0.1),
-    toonMat(0xffe66d, { emissive: 0xffc300, emissiveIntensity: 0.35 }),
-  );
-  win.position.set(0, 1.5, 1.52);
-  g.add(base, roof, win);
-  return g;
-}
-
-function makeWindmill() {
-  const g = new THREE.Group();
-  const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 1.15, 5.4, 10), toonMat(0xffffff));
-  tower.position.y = 2.7;
-  tower.castShadow = true;
-  const cap = new THREE.Mesh(new THREE.ConeGeometry(0.85, 1.1, 10), toonMat(0xff595e));
-  cap.position.y = 5.9;
-  const blades = new THREE.Group();
-  blades.position.set(0, 4.9, 0.75);
-  for (let i = 0; i < 4; i++) {
-    const b = new THREE.Mesh(new THREE.BoxGeometry(0.32, 2.5, 0.08), toonMat(0xffd166));
-    b.position.y = 1.2;
-    const arm = new THREE.Group();
-    arm.rotation.z = (i * Math.PI) / 2;
-    arm.add(b);
-    blades.add(arm);
-  }
-  g.add(tower, cap, blades);
-  g.userData.spinMesh = blades;
-  return g;
-}
-
-function makeCrystal() {
-  const g = new THREE.Group();
-  const cols = [0x5ef2ff, 0xc084fc, 0xff6bcb, 0x60a5fa];
-  const col = cols[Math.floor(Math.random() * cols.length)];
-  const mat = glossMat(col, { emissive: col, emissiveIntensity: 0.45, roughness: 0.18 });
-  for (let i = 0; i < 3; i++) {
-    const h = 2.2 + Math.random() * 2.6;
-    const c = new THREE.Mesh(new THREE.OctahedronGeometry(0.65 - i * 0.1, 0), mat);
-    c.scale.set(0.7, h / 1.1, 0.7);
-    c.position.set((i - 1) * 0.65, h * 0.42, (Math.random() - 0.5) * 0.5);
-    c.rotation.z = (i - 1) * 0.22;
-    g.add(c);
-  }
-  return g;
-}
-
-function makeFloatingPlanet() {
-  const g = new THREE.Group();
-  const cols = [0xff6b8b, 0x5ef2ff, 0xffd166, 0xa855f7];
-  const col = cols[Math.floor(Math.random() * cols.length)];
-  const sphere = new THREE.Mesh(
-    new THREE.SphereGeometry(1.15, 16, 14),
-    toonMat(col, { emissive: col, emissiveIntensity: 0.25 }),
-  );
-  sphere.position.y = 5.4;
-  const ring = new THREE.Mesh(
-    new THREE.TorusGeometry(1.85, 0.14, 8, 28),
-    toonMat(0xfff3b0, { emissive: 0xffd166, emissiveIntensity: 0.3 }),
-  );
-  ring.position.y = 5.4;
-  ring.rotation.x = Math.PI * 0.36;
-  ring.rotation.y = 0.4;
-  g.add(sphere, ring);
-  g.userData.bobMesh = g;
-  return g;
-}
-
-function buildProp(style) {
-  const r = Math.random();
-  if (style === 'forest') {
-    return r < 0.72 ? makePineTree(false) : makeMushroom();
-  }
-  if (style === 'candy') {
-    return r < 0.52 ? makeLollipop() : makeCandyTree();
-  }
-  if (style === 'town') {
-    if (r < 0.45) return makeCottage();
-    if (r < 0.72) return makeWindmill();
-    return makePineTree(false);
-  }
-  // space
-  if (r < 0.48) return makeCrystal();
-  if (r < 0.80) return makePineTree(true);
-  return makeFloatingPlanet();
+// ── 主题道具：建模与尺寸全部交给 props.js，这里只负责「摆在哪、多大」──
+function buildProp(style, band) {
+  return pickProp(style, band).group;
 }
 
 export class SceneryManager {
@@ -258,6 +97,11 @@ export class SceneryManager {
 
   buildTheme(theme) {
     this.theme = theme;
+    // 合批之后每件道具的几何都是实例独有的（见 props.js bakeStatic），
+    // 切主题时必须显式销毁，否则来回切换几轮就把显存吃满。
+    this.group.traverse((o) => {
+      if (o.isMesh && o.userData.owned && o.geometry) o.geometry.dispose();
+    });
     while (this.group.children.length) this.group.remove(this.group.children[0]);
     this.props = [];
     this.roadSlices = [];
@@ -342,20 +186,51 @@ export class SceneryManager {
       this.roadSlices.push(slice);
     }
 
-    // 4. Roadside fairy-tale props (left & right)
-    const PROP_COUNT = 46;
-    for (let i = 0; i < PROP_COUNT; i++) {
-      const prop = buildProp(theme.propStyle);
-      const side = i % 2 === 0 ? -1 : 1;
-      const distFromRoad = ROAD_WIDTH / 2 + 3.2 + Math.random() * 18;
-      const z = 12 - (i / PROP_COUNT) * 230;
-      const scale = 0.85 + Math.random() * 0.55;
-      prop.scale.setScalar(scale);
-      prop.rotation.y = Math.random() * Math.PI * 2;
-      prop.userData.sideX = side * distFromRoad;
-      prop.userData.z = z;
-      this.group.add(prop);
-      this.props.push(prop);
+    // 4. Roadside fairy-tale props — 分三档距离带摆放
+    //
+    // 上一版是「左右严格交替 + 半径 6.2–24 均匀随机 + 全场统一缩放」，
+    // 于是道具既没有近小远大的层次，也没有疏密节奏，还排成一左一右的队。
+    // 现在按带分配：近带贴路肩只放小件，远带放地标；左右随机但同侧不超 3 个。
+    //
+    // 密度按带分开算 —— 近带密、远带疏，透视下才像一片林子而不是一排盆栽。
+    const TRACK_LEN = 235;
+    // 近带密、远带疏：远处靠透视压缩，疏一点反而更自然。
+    // 实测 draw call 的大头不在这里（路面切片 187、云 72、骑手 72 是固定开销），
+    // 所以件数可以放心给足，每件道具已经合批到 2–3 个网格。
+    const PLAN = [
+      { band: 'near', count: 32 },
+      { band: 'mid', count: 26 },
+      { band: 'far', count: 18 },
+    ];
+    let sideRun = 0;
+    let lastSide = 1;
+
+    for (const { band, count } of PLAN) {
+      const [d0, d1] = PROP_BANDS[band];
+      // 每个道具占 u 区间 [i/count, (i+1)/count)，在区间内随机落点，
+      // 不能越过区间边界 —— 否则两个道具会撞在同一个 z 上。
+      for (let i = 0; i < count; i++) {
+        const prop = buildProp(theme.propStyle, band);
+        const u0 = (i / count) * TRACK_LEN;
+        const u = u0 + Math.random() * (TRACK_LEN / count) * 0.86;
+        const z = 14 - u;
+
+        // 左右随机，但同侧连续不超过 3 个 —— 纯随机会出现「左左左左」，
+        // 严格交替又会变成一左一右的队形，两种都不像自然生长的林子。
+        let side;
+        if (sideRun >= 3) side = -lastSide;
+        else side = Math.random() < 0.5 ? -1 : 1;
+        sideRun = side === lastSide ? sideRun + 1 : 1;
+        lastSide = side;
+
+        rerollPropSize(prop);
+        prop.userData.sideX = side * (ROAD_WIDTH / 2 + d0 + Math.random() * (d1 - d0));
+        prop.userData.z = z;
+        prop.userData.side = side;
+        prop.userData.farShadow = band !== 'far';
+        this.group.add(prop);
+        this.props.push(prop);
+      }
     }
 
     // 5. Ambient floating particles (pollen / confetti / snow)
@@ -413,17 +288,28 @@ export class SceneryManager {
       prop.userData.z += dz;
       if (prop.userData.z > 18) {
         prop.userData.z -= 235;
+        // 绕回前方时重新抽尺寸/朝向 —— 否则同一个道具会以完全相同的长相再来一次，
+        // 235 单位的循环周期在高速骑行里其实很短。
+        rerollPropSize(prop);
       }
       const z = prop.userData.z;
       const off = getCurveOffset(z, curveX, curveY);
-      prop.position.set(prop.userData.sideX + off.x, off.y, z);
 
-      if (prop.userData.spinMesh) {
-        prop.userData.spinMesh.rotation.z -= dt * 2.2;
+      // 悬浮物（星球）抬到空中并按各自相位浮动；地面道具 lift 为 0。
+      const lift = prop.userData.lift || 0;
+      const bob = lift ? Math.sin(time * 0.9 + (prop.userData.phase || 0)) * 0.7 : 0;
+      prop.position.set(prop.userData.sideX + off.x, off.y + lift + bob, z);
+
+      // 阴影只在「近带且离相机不远」时才开。
+      // 阴影相机只有 ±16 的范围，远处的道具投了也进不了 shadow map，
+      // 白白占一次渲染 pass —— 道具从 46 件涨到 76 件后这就是主要开销。
+      const wantShadow = prop.userData.farShadow && z > -70;
+      if (prop.userData.shadowOn !== wantShadow) {
+        prop.userData.shadowOn = wantShadow;
+        prop.traverse((o) => { if (o.isMesh) o.castShadow = wantShadow && o.userData.castWanted !== false; });
       }
-      if (prop.userData.bobMesh) {
-        prop.position.y += Math.sin(time * 2.4 + prop.userData.sideX) * 0.45;
-      }
+
+      if (prop.userData.animate) prop.userData.animate(time, dt);
     }
 
     // Drift clouds gently
