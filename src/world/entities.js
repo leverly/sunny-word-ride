@@ -1,51 +1,8 @@
 import * as THREE from 'three';
 import {
   toonMat, glossMat, makeCanvasTexture, rrPath,
-  LANE_X, LANE_COLORS, LANE_HEX, getCurveOffset,
+  LANE_X, LANE_COLORS, LANE_HEX, LANE_MARKS, getCurveOffset,
 } from './toon.js';
-
-function drawFittedText(ctx, text, cx, cy, maxWidth, maxSize = 96, minSize = 34) {
-  const FONT = (fs) => `900 ${fs}px system-ui, -apple-system, "PingFang SC", "Noto Sans SC", sans-serif`;
-
-  // 1) 单行能放下就直接缩放
-  let fs = maxSize;
-  while (fs >= minSize) {
-    ctx.font = FONT(fs);
-    if (ctx.measureText(text).width <= maxWidth) {
-      ctx.fillText(text, cx, cy);
-      return;
-    }
-    fs -= 4;
-  }
-
-  // 2) 折成两行（按中点切，避开首尾空白）
-  const mid = Math.ceil(text.length / 2);
-  let cut = mid;
-  // 尽量在分隔符附近断开，读起来更自然
-  const seps = ['；', ';', '，', ',', '、', ' '];
-  for (let d = 0; d < Math.floor(text.length / 2); d++) {
-    const l = mid - d, r = mid + d;
-    if (l > 0 && seps.includes(text[l - 1])) { cut = l; break; }
-    if (r < text.length && seps.includes(text[r - 1])) { cut = r; break; }
-  }
-  const line1 = text.slice(0, cut).trim();
-  const line2 = text.slice(cut).trim();
-
-  fs = maxSize;
-  while (fs >= minSize) {
-    ctx.font = FONT(fs);
-    if (ctx.measureText(line1).width <= maxWidth && ctx.measureText(line2).width <= maxWidth) {
-      ctx.fillText(line1, cx, cy - fs * 0.56);
-      ctx.fillText(line2, cx, cy + fs * 0.56);
-      return;
-    }
-    fs -= 4;
-  }
-  // 3) 兜底：最小字号两行硬画
-  ctx.font = FONT(minSize);
-  ctx.fillText(line1, cx, cy - minSize * 0.56);
-  ctx.fillText(line2, cx, cy + minSize * 0.56);
-}
 
 function drawOptionCard(option, laneIdx, state = 'idle') {
   return makeCanvasTexture(512, 300, (ctx, w, h) => {
@@ -104,20 +61,16 @@ function drawOptionCard(option, laneIdx, state = 'idle') {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
-    if (option.style === 'pic') {
-      ctx.font = '112px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
-      ctx.fillText(option.emoji, w / 2, 138);
-      ctx.fillStyle = state === 'eliminated' ? '#475569' : '#252a40';
-      ctx.font = '900 50px system-ui, -apple-system, sans-serif';
-      ctx.fillText(option.label, w / 2, 236);
-    } else if (option.style === 'phonics') {
-      ctx.fillStyle = state === 'eliminated' ? '#475569' : '#252a40';
-      ctx.font = '900 132px system-ui, -apple-system, sans-serif';
-      ctx.fillText(option.label, w / 2, 174);
-    } else {
-      ctx.fillStyle = state === 'eliminated' ? '#475569' : '#1f2544';
-      drawFittedText(ctx, option.label, w / 2, 172, w - 70, 96, 34);
-    }
+    // 门上**不写**中文释义，只画车道身份（形状 + 序号颜色）。
+    //
+    // 原因：门从 -74 驶来，只有最后一秒左右才近到能读清字。把释义写在这里，
+    // 眼睛会被吸到远处那个「看得见形状、读不出内容」的位置，等它靠近再反应
+    // 已经来不及；而底部那排中文选项一直是全屏最清晰的作答入口。
+    // 所以让门只承担「这条路是第几道 / 什么颜色」，读答案的活儿全交给底部。
+    // 形状与底部按钮左上角的角标、门上圆标的序号一一对应（●▲■★、1–4）。
+    ctx.fillStyle = state === 'eliminated' ? '#94a3b8' : laneHex;
+    ctx.font = '900 165px system-ui, -apple-system, sans-serif';
+    ctx.fillText(LANE_MARKS[laneIdx] || '●', w / 2, 168);
 
     // 状态徽标：色觉障碍友好 —— 状态绝不能只靠底色/描边颜色区分
     if (state === 'correct' || state === 'wrong') {

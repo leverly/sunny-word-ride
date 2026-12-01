@@ -40,6 +40,22 @@ const displayZh = (z) => {
   return first;
 };
 
+/**
+ * 一个词条的全部义项（已归一化）。
+ *
+ * 题目只展示首义项，但「正确」并不只限于首义项 —— fall 的释义是
+ * 「落下；摔倒；秋天」，若选项里冒出「秋天」（autumn 的首义项），
+ * 孩子选它其实也没错，这道题就废了。
+ *
+ * 光比对「显示文字相同」不够：目标显示「落下」、干扰项显示「秋天」，
+ * 文字不同却都对。所以必须拿干扰项的显示文字去撞目标词的全部义项。
+ */
+const sensesOf = (zh) =>
+  cleanZh(zh)
+    .split(/[；;，,。、\/]/)
+    .map((s) => normZh(s.replace(/[（(][^）)]*[）)]/g, '')))
+    .filter(Boolean);
+
 // ─────────────────────────────────────────────────────────────
 // 干扰项：同质度打分
 // ─────────────────────────────────────────────────────────────
@@ -91,16 +107,29 @@ function pickDistractors(target, pool, count = 3) {
   // 孩子看到两个都对的选项，这道题就废了。
   const targetLabel = displayZh(target.zh);
   const seenLabels = new Set([targetLabel]);
+  // 目标词的全部义项：干扰项的显示文字撞上任何一个都算「两个答案都对」。
+  // 例：fall 是「落下；摔倒；秋天」，选项里出现「秋天」孩子选它也不算错。
+  const targetSenses = new Set(sensesOf(target.zh));
   const scored = [];
 
-  for (const w of pool) {
+  // 统一判定：这个候选词能不能做干扰项
+  const usable = (w) => {
     // 防御：池子里混进缺字段的条目会直接崩掉整局（reader 读 undefined.length），
     // 宁可跳过也不能让一道题的脏数据毁掉整场骑行。
-    if (!w || typeof w.word !== 'string' || typeof w.zh !== 'string') continue;
-    if (seenIds.has(w.id)) continue;
+    if (!w || typeof w.word !== 'string' || typeof w.zh !== 'string') return null;
+    if (seenIds.has(w.id)) return null;
     const lab = displayZh(w.zh);
-    // 无释义、与目标同义、与已选选项同义 → 一律跳过
-    if (!lab || seenLabels.has(lab)) continue;
+    if (!lab) return null;
+    // 显示文字与目标/已选选项相同 → 重复选项
+    if (seenLabels.has(lab)) return null;
+    // 显示文字是目标词的另一个义项 → 两个答案都对
+    if (targetSenses.has(normZh(lab))) return null;
+    return lab;
+  };
+
+  for (const w of pool) {
+    const lab = usable(w);
+    if (!lab) continue;
     scored.push({ w, score: similarityScore(target, w) + Math.random() * 1.8 });
   }
 
@@ -108,10 +137,7 @@ function pickDistractors(target, pool, count = 3) {
   // 不能跨考试兜底：KET 的题不该冒出 PET 才有的难词选项。
   if (scored.length < count) {
     for (const w of examPool(target, pool)) {
-      if (!w || typeof w.word !== 'string' || typeof w.zh !== 'string') continue;
-      if (seenIds.has(w.id)) continue;
-      const lab = displayZh(w.zh);
-      if (!lab || seenLabels.has(lab)) continue;
+      if (!usable(w)) continue;
       if (scored.some((s) => s.w.id === w.id)) continue;
       scored.push({ w, score: similarityScore(target, w) });
     }
@@ -124,6 +150,7 @@ function pickDistractors(target, pool, count = 3) {
     if (picked.length >= count) break;
     const lab = displayZh(w.zh);
     if (seenLabels.has(lab)) continue;
+    if (targetSenses.has(normZh(lab))) continue;
     seenIds.add(w.id);
     seenLabels.add(lab);
     picked.push(w);

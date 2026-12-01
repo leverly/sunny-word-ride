@@ -7,6 +7,8 @@ export const LANE_SPACING = 2.9;
 export const ROAD_WIDTH = 12.4;
 export const LANE_COLORS = [0xff595e, 0xffb703, 0x2ec46a, 0x38b6ff];
 export const LANE_HEX = ['#ff595e', '#ffb703', '#2ec46a', '#38b6ff'];
+// 车道形状：与底部选项按钮的角标一致，色觉障碍下也能区分是哪条道
+export const LANE_MARKS = ['●', '▲', '■', '★'];
 
 // 3-step cartoon gradient ramp for crisp Pixar/Nintendo-like cel shading
 let _rampTex = null;

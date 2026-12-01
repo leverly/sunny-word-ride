@@ -11,7 +11,19 @@ const GATE_SPAWN_Z = -74;
 
 // 认知窗口基准：题面阅读/听辨的基础思考时间（秒）
 // 实际窗口 = 基准 × 题目认知负荷(load) × DDA 系数
-const THINK_BASE = 3.15;
+//
+// 原来 3.15s：门从 -74 以 19u/s 驶来天然就要 3.9s，窗口反而比自然行驶还短，
+// 于是「先慢下来读题」的补足逻辑永远进不去（deficit 恒为负）——
+// 孩子看到的是题目一出现就全速冲过来，最后不到 1 秒才来得及对比四个释义。
+// 4.6s 让读题真的有一个「先慢后快」的节奏。
+const THINK_BASE = 4.6;
+
+// 减速段每持续 1 秒，只在总时长上多买到约 0.33 秒：
+// 速度是按 0.34x → 1x 线性恢复的（见 currentSpeed），平均只损失 67% 的位移，
+// 所以「缺 1 秒就慢 1 秒」是错的，要除以这个损失率才补得足。
+const CRAWL_LOSS_RATE = 0.33;
+// 减速段最长 2.6 秒：再长就变成「卡住不走」，违背骑行的节奏感。
+const CRAWL_MAX = 2.6;
 
 // 每局单词数：一局固定 30 个词，结算后按本局得分排进个人榜
 export const ROUND_SIZE = 30;
@@ -306,13 +318,16 @@ export class RideEngine {
       this.world3d.extras.spawnCone(otherLane, -28);
     }
 
-    // 认知时间匹配：如果自然行驶时间不够读完题，先减速滑行补足
+    // 认知时间匹配：如果自然行驶时间不够读完题，开场先减速滑行补足。
+    // 减速段必须限长（CRAWL_MAX），否则长短语题会把整段路拖成龟速；
+    // 剩下的缺口靠 THINK_BASE 本身覆盖。
     const natural = Math.abs(GATE_SPAWN_Z) / Math.max(1, this.baseSpeed * this.ddaSpeedMul);
-    const needed = this._thinkWindow(q);
-    const deficit = needed - natural;
-    if (deficit > 0.15) {
-      this.holdTotal = deficit;
-      this.holdSlow = deficit;
+    const deficit = this._thinkWindow(q) - natural;
+    if (deficit > 0.1) {
+      // 缺多少「真实秒数」，就要减速多少秒 ÷ 每秒损失率
+      const crawl = Math.min(CRAWL_MAX, deficit / CRAWL_LOSS_RATE);
+      this.holdTotal = crawl;
+      this.holdSlow = crawl;
     } else {
       this.holdTotal = 0;
       this.holdSlow = 0;
@@ -358,6 +373,9 @@ export class RideEngine {
     const correct = this.lane === q.answerIndex;
 
     gate.reveal(this.lane);
+    // 判定结果同步标到底部那排选项上：3D 门只有最后一瞬看得清，
+    // 答案反馈必须落在孩子真正看的那块屏幕上。
+    this.cb.onAnswerMark?.({ correctLane: q.answerIndex, pickedLane: this.lane });
     this.store.recordWordResult(q.wordItem.id, correct);
     this.history.push({ wordItem: q.wordItem, correct, picked: q.options[this.lane]?.label });
 

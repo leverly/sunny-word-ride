@@ -29,6 +29,7 @@ function main() {
       onLaneChange: (lane) => ui?.highlightLaneBtn(lane),
       onHudUpdate: (hud) => ui?.updateHud(hud),
       onFeedback: (fb) => ui?.showFeedback(fb),
+      onAnswerMark: ({ correctLane, pickedLane }) => ui?.markAnswer(correctLane, pickedLane),
       onFloatingText: (text, color) => ui?.showFloatingText(text, color),
       onResult: (res) => {
         ui?.showResult(res);

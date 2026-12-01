@@ -25,6 +25,7 @@
  */
 import { PET_RAW, PET_AUDIO } from './pet-source.js';
 import { KET_RAW, KET_AUDIO } from './ket-source.js';
+import { getWordFix, normalizePosZh } from './wordfixes.js';
 
 export const EXAMS = [
   {
@@ -134,12 +135,26 @@ export function cleanZh(zh) {
 }
 
 function makeWord(raw, examId, audioMap) {
+  // 人工校订层：源词表里的错义、错词性、台港译法、拼写错误都在这里改写。
+  // source 文件是脚本生成的（头部写着「请勿手改」），修正集中放 wordfixes.js。
+  const fix = getWordFix(examId, raw.w);
+
+  // 拼写修正（suprising → surprising）：音频表按原始拼写索引，
+  // 所以要先拿音频再改词，否则改完就找不到音频了。
+  const audioPath = audioMap[raw.w];
+  const word = (fix && fix.word) || raw.w;
+
+  const pos = (fix && fix.pos) || raw.pos || '';
+  // 词性中文统一按 pos 重算：源表里 554 个多词性条目只写了一个中文
+  // （`adv, prep` 却标「副词」），卡片会自相矛盾。
+  const posZh = normalizePosZh(pos, raw.posZh);
+
   return {
-    id: `${examId}:${raw.w}`,
-    word: raw.w,
-    zh: cleanZh(raw.zh),
-    pos: raw.pos || '',
-    posZh: raw.posZh || '',
+    id: `${examId}:${word}`,
+    word,
+    zh: cleanZh((fix && fix.zh) || raw.zh),
+    pos,
+    posZh,
     ph: raw.ph || '',
     ex: raw.ex || [],
     topics: raw.tp || [],
@@ -147,7 +162,8 @@ function makeWord(raw, examId, audioMap) {
     // 部署到 GitHub Pages 子路径（/sunny-word-ride/）后，相对路径会被解析到
     // 域名根目录导致 404；这里统一拼上 Vite 的 BASE_URL 变成绝对路径。
     // dev 下 BASE_URL 是 '/'，构建后是 '/sunny-word-ride/'，两种环境都正确。
-    audio: audioMap[raw.w] ? import.meta.env.BASE_URL + audioMap[raw.w] : '',
+    // 可选链：Node 里跑数据校验脚本时没有 import.meta.env，不能因此崩掉。
+    audio: audioPath ? (import.meta.env?.BASE_URL || '') + audioPath : '',
     phrase: raw.t === 'phrase',
     examId,
   };

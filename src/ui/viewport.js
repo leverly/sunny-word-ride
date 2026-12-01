@@ -13,6 +13,37 @@ export function viewport() {
 }
 
 /**
+ * 读取系统安全区（刘海 / 底部手势条），换算成「逻辑边」。
+ *
+ * env(safe-area-inset-*) 永远是**物理**边。竖屏时画面顺时针转了 90°
+ * （见 styles.css 的 orientation: portrait 段），换算关系是：
+ *
+ *   逻辑左 ← 物理上    逻辑右 ← 物理下
+ *   逻辑上 ← 物理右    逻辑下 ← 物理左
+ *
+ * 直接把 env() 写进 CSS 会在竖屏下把底部留白打到屏幕右边 —— 作答的那排
+ * 选项依然贴着物理下沿，被手势条压住。所以统一在这里换算，CSS 只消费
+ * --safe-t / --safe-r / --safe-b / --safe-l。
+ */
+function safeInsets(portrait) {
+  const probe = document.createElement('div');
+  probe.style.cssText =
+    'position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;' +
+    'padding-top:env(safe-area-inset-top,0px);padding-right:env(safe-area-inset-right,0px);' +
+    'padding-bottom:env(safe-area-inset-bottom,0px);padding-left:env(safe-area-inset-left,0px)';
+  document.body.appendChild(probe);
+  const cs = getComputedStyle(probe);
+  const top = parseFloat(cs.paddingTop) || 0;
+  const right = parseFloat(cs.paddingRight) || 0;
+  const bottom = parseFloat(cs.paddingBottom) || 0;
+  const left = parseFloat(cs.paddingLeft) || 0;
+  probe.remove();
+
+  if (!portrait) return { t: top, r: right, b: bottom, l: left };
+  return { t: right, r: bottom, b: left, l: top };
+}
+
+/**
  * 按「逻辑视口」设置紧凑模式 class。
  *
  * 竖屏时画面会旋转 90°，所以不能用 CSS 的 orientation 媒体查询判断——
@@ -20,7 +51,7 @@ export function viewport() {
  * 这里统一把逻辑尺寸算出来，由 JS 打标记。
  */
 export function syncLayoutFlags() {
-  const { w, h } = viewport();
+  const { w, h, portrait } = viewport();
   const root = document.documentElement;
   // 逻辑高度不足（手机横放 / 手机竖放旋转后）→ 紧凑布局
   root.classList.toggle('compact-ui', h < 520);
@@ -35,4 +66,12 @@ export function syncLayoutFlags() {
   root.classList.toggle('xnarrow-ui', w < 520);
   root.style.setProperty('--vp-w', w + 'px');
   root.style.setProperty('--vp-h', h + 'px');
+
+  // 安全区：底部手势条会盖住最后一行（正是作答的那排中文释义），
+  // 必须换算成逻辑边交给 CSS 做内边距。
+  const safe = safeInsets(portrait);
+  root.style.setProperty('--safe-t', safe.t + 'px');
+  root.style.setProperty('--safe-r', safe.r + 'px');
+  root.style.setProperty('--safe-b', safe.b + 'px');
+  root.style.setProperty('--safe-l', safe.l + 'px');
 }

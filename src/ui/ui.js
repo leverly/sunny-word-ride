@@ -35,10 +35,24 @@ export class UIController {
 
     // 旋转/改窗口会换掉 compact/tiny 档位，题面字号的内联值要重新按新卡片宽算，
     // 否则转过屏幕后长单词仍按旧档位的字号排，会溢出或过小。
+    // 选项释义同理：档位变了，按钮宽度和允许行数都变，必须一起重排。
     let refitTimer = null;
     window.addEventListener('resize', () => {
       clearTimeout(refitTimer);
-      refitTimer = setTimeout(() => this.fitPromptMain(), 120);
+      refitTimer = setTimeout(() => {
+        this.fitPromptMain();
+        this.fitLaneLabels();
+      }, 120);
+    });
+
+    // 选项用自托管艺术字（ZCOOL KuaiLe），首帧可能还在下载，此时 fitLaneLabels
+    // 量到的是回退字体（PingFang）的宽度 —— 它的字面更宽，缩出来的字号偏小。
+    // 字体就位后必须重量一次，否则整局选项都停在小一号。
+    // 用 loadingdone 而不是 fonts.ready：后者只覆盖启动时那一批，
+    // 首屏没用到选项、字体到后面才被请求时不会再触发。
+    document.fonts?.addEventListener?.('loadingdone', () => {
+      this.fitPromptMain();
+      this.fitLaneLabels();
     });
   }
 
@@ -501,6 +515,8 @@ export class UIController {
       const lbl = this.el.laneLabels[i];
       if (lbl) lbl.textContent = opt.label;
     });
+    // 新题：清掉上一题的判对/判错标记
+    this.clearAnswerMarks();
     this.fitLaneLabels();
 
     // 题卡入场：旧内容退场不遮挡新题预读
@@ -558,7 +574,9 @@ export class UIController {
    * 只在换题时调用（不是每帧），量一次高度对性能无影响。
    */
   fitLaneLabels() {
-    const MIN_FS = 11;
+    // 下限 12px：这个字号下中文字已经是「能认」，再小就只是「能猜」。
+    // 释义实测最长 7 字、中位数 2 字，正常不会触到这个底。
+    const MIN_FS = 12;
     // 手机横屏逻辑高度紧张，给 2 行；桌面宽松，允许 3 行
     const MAX_ROWS = document.documentElement.classList.contains('compact-ui') ? 2 : 3;
 
@@ -604,10 +622,14 @@ export class UIController {
       return { box };
     });
 
-    // 按真实行数给足高度：即便 11px 仍超过 MAX_ROWS，按钮也会向下长高，
+    // 按真实行数给足高度：即便缩到 MIN_FS 仍超过 MAX_ROWS，按钮也会向下长高，
     // 文字永远不会被 overflow 裁掉（选项必须完整可见）。
+    // 下限取当前 CSS 的 min-height（手机 56–58px），这样单行短释义也能占满高度、
+    // 形成一排厚实的「作答条」，而不是四个高度参差的细条。
     if (lineH) {
-      const h = Math.max(44, Math.round(maxRows * lineH + 16));
+      const cssMin = results.find((r) => r)?.box;
+      const floor = cssMin ? parseFloat(getComputedStyle(cssMin).minHeight) || 44 : 44;
+      const h = Math.max(floor, Math.round(maxRows * lineH + 20));
       results.forEach((r) => {
         if (r) r.box.style.minHeight = `${h}px`;
       });
@@ -749,6 +771,25 @@ export class UIController {
       btn.classList.toggle('active', on);
       btn.setAttribute('aria-pressed', String(on));
     });
+  }
+
+  /**
+   * 判定结果标在底部那排选项上：正解绿、选错的红。
+   *
+   * 3D 门只在最后一瞬近到看得清，判定结果如果只画在门上（绿框 + ✓），
+   * 孩子其实看不到 —— 而底部这排中文一直是全屏最清楚的一块。
+   * 所以答案反馈也必须落在这里。
+   */
+  markAnswer(correctLane, pickedLane) {
+    this.el.laneBtns.forEach((btn) => {
+      const lane = Number(btn.dataset.lane);
+      btn.classList.toggle('is-correct', lane === correctLane);
+      btn.classList.toggle('is-wrong', lane === pickedLane && lane !== correctLane);
+    });
+  }
+
+  clearAnswerMarks() {
+    this.el.laneBtns.forEach((btn) => btn.classList.remove('is-correct', 'is-wrong'));
   }
 
   showFeedback({ correct, title, detail }) {

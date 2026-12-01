@@ -3,6 +3,11 @@
   /* 题面单词专用艺术字：Baloo 2 800，本地 woff2（见下方 @font-face）。
      只有拉丁 + 常见标点，缺字时落到 --font-main，中文不会变豆腐块。 */
   --font-display: "Baloo 2", "Arial Rounded MT Bold", "Nunito", var(--font-main);
+  /* 选项释义专用艺术字：站酷快乐体，风格对齐题面的 Baloo 2。
+     Baloo 2 只有拉丁字形，而选项是中文释义，只能由同风格的中文字体接住，
+     两处笔画粗细与圆角半径一致，题卡才像一套设计而不是拼起来的。
+     字体只做了词库实际用到的字集（约 2000 字），缺字回落到 --font-main。 */
+  --font-answer: "ZCOOL KuaiLe", "Baloo 2", "Arial Rounded MT Bold", var(--font-main);
   --navy: #1f2544;
   --cream: #fffdf7;
   --gold: #ffb703;
@@ -12,6 +17,12 @@
   --purple: #8338ec;
   --shadow-lg: 0 14px 34px rgba(24, 32, 68, 0.22);
   --shadow-md: 0 8px 20px rgba(24, 32, 68, 0.16);
+  /* 系统安全区（刘海 / 底部手势条），由 viewport.js 换算成「逻辑边」后写入。
+     直接写 env() 不行：竖屏时画面转 90°，物理底边对应的是逻辑右边。 */
+  --safe-t: 0px;
+  --safe-r: 0px;
+  --safe-b: 0px;
+  --safe-l: 0px;
 }
 
 /* 题面艺术字（Baloo 2, SIL Open Font License 1.1, 见 fonts/OFL.txt）。
@@ -26,6 +37,20 @@
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
     U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
     U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* 选项艺术字（站酷快乐体 ZCOOL KuaiLe, SIL Open Font License 1.1,
+   见 fonts/OFL-zcool-kuaile.txt）。
+   子集化：只保留词库释义里出现的汉字 + 标点（约 2100 字，230 KB），
+   全量 TTF 是 1.5 MB，对首屏太重。
+   与 Baloo 2 不同，这份字体是单一字重（Regular），没有 800 可切，
+   所以选项不能靠 font-weight 加粗 —— 视觉效果由几何形状本身承担。 */
+@font-face {
+  font-family: "ZCOOL KuaiLe";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./fonts/zcool-kuaile.woff2") format("woff2");
 }
 
 * {
@@ -91,7 +116,9 @@ html, body {
   inset: 0;
   display: none;
   flex-direction: column;
-  padding: 20px 24px;
+  /* 安全区内边距加在基础值上：刘海/手势条上的可点内容必须让开 */
+  padding: calc(20px + var(--safe-t)) calc(24px + var(--safe-r))
+           calc(20px + var(--safe-b)) calc(24px + var(--safe-l));
   pointer-events: none;
 }
 
@@ -659,7 +686,10 @@ html, body {
   position: absolute;
   inset: 0;
   justify-content: space-between;
-  padding: 14px 18px 18px;
+  /* 底部那排中文选项是作答入口，绝不能被系统手势条压住：
+     最小值 18px 之上再加安全区。 */
+  padding: calc(14px + var(--safe-t)) calc(18px + var(--safe-r))
+           calc(18px + var(--safe-b)) calc(18px + var(--safe-l));
 }
 
 .hud-top {
@@ -1038,6 +1068,49 @@ html, body {
   box-shadow: 0 0 0 3px rgba(255, 183, 3, 0.85), 0 8px 20px rgba(255, 149, 0, 0.28);
 }
 
+/* 判定结果：正解绿、选错红。
+   不再只靠 3D 门上的绿框 —— 那扇门远得读不出来，答案必须落在这一排上。
+   同时保留「底色之外」的通道：左侧竖条 + 图标，色觉障碍下也分得清。 */
+.lane-btn.is-correct {
+  background: #e7fbe9;
+  border-color: rgba(46, 196, 106, 0.5);
+  box-shadow: inset 0 0 0 2px rgba(46, 196, 106, 0.75), 0 6px 16px rgba(46, 196, 106, 0.22);
+}
+
+.lane-btn.is-wrong {
+  background: #fff0f0;
+  border-color: rgba(255, 89, 94, 0.45);
+  box-shadow: inset 0 0 0 2px rgba(255, 89, 94, 0.7), 0 6px 16px rgba(255, 89, 94, 0.2);
+}
+
+/* 正解/错选的图标角标：形状通道，不依赖颜色 */
+.lane-btn.is-correct::after,
+.lane-btn.is-wrong::after {
+  position: absolute;
+  right: 6px;
+  top: 5px;
+  font-size: 13px;
+  font-weight: 900;
+  line-height: 1;
+  border-radius: 50%;
+  width: 16px;
+  height: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+}
+
+.lane-btn.is-correct::after {
+  content: '✓';
+  background: #1a8a4f;
+}
+
+.lane-btn.is-wrong::after {
+  content: '✕';
+  background: #c2410c;
+}
+
 .lane-key {
   position: absolute;
   right: 6px;
@@ -1058,10 +1131,21 @@ html, body {
 .lane-label {
   /* 中文释义不截断：由 JS 按实际宽度自动缩字号（见 ui.js fitLaneLabels）。
      这里只保证可换行，绝不 ellipsis —— 选项被截掉等于题目无解。 */
+  /* 与题面同一套艺术字设计：题干是 Baloo 2，选项是它的中文搭档站酷快乐体。
+     圆润的笔画让四个答题条和上方的单词卡读起来是同一张题卡。 */
+  font-family: var(--font-answer);
+  /* 该字体只有 400 一档，这里显式声明：不加粗是设计，
+     否则浏览器会合成假粗体，圆角被糊掉。 */
+  font-weight: 400;
+  /* 题干 Baloo 2 是重笔画，快乐体偏细；补 0.28px 同色描边把视觉重量提上来，
+     两条文字的粗细档次才接近。不用 font-weight: 700 —— 合成粗体会把圆角糊掉。 */
+  -webkit-text-stroke: 0.28px currentColor;
   overflow-wrap: anywhere;
   word-break: break-word;
   line-height: 1.16;
-  font-size: 15px;
+  /* 15px 是快乐体的「能认」下限，17px 才和题干的分量相当；
+     fitLaneLabels 从这里往下试，长释义放不下会自己缩回 12px。 */
+  font-size: 17px;
   min-width: 0;
   flex: 1;
   /* 形状徽标已回到正常流，只剩右下角快捷键序号需要避让 */
@@ -1752,7 +1836,10 @@ html, body {
 
 /* 1) 顶栏：更矮，chips 更紧凑 */
 .compact-ui #screen-hud {
-  padding: 8px 12px 10px;
+  /* 底部多留一档：手机上这一排中文选项就是唯一的作答入口，
+     贴着手势条会连字都点不到。 */
+  padding: calc(8px + var(--safe-t)) calc(12px + var(--safe-r))
+           calc(12px + var(--safe-b)) calc(12px + var(--safe-l));
 }
 
 .compact-ui .hud-top {
@@ -1872,16 +1959,17 @@ html, body {
 
 .compact-ui .lane-btn {
   font-size: 13px;
-  padding: 6px 6px 6px 5px;
-  border-radius: 13px;
-  gap: 4px;
-  min-height: 44px;
+  padding: 8px 8px 8px 7px;
+  border-radius: 15px;
+  gap: 6px;
+  /* 作答入口：比 44px 的触控下限再高一档，让中文释义有大字的空间 */
+  min-height: 58px;
 }
 
 .compact-ui .lane-mark {
-  width: 12px;
-  height: 12px;
-  font-size: 7px;
+  width: 18px;
+  height: 18px;
+  font-size: 10px;
   margin-left: 1px;
   margin-top: 1px;
 }
@@ -1895,8 +1983,11 @@ html, body {
 }
 
 .compact-ui .lane-label {
-  font-size: 12.5px;
-  line-height: 1.14;
+  /* 词库释义中位数 2 字、最长 7 字，四个按钮各约 170px 宽：
+     原来的 12.5px 白白浪费了一半宽度，也是「看不清」的主要原因。
+     fitLaneLabels 从这里往下试，放得下就不会缩。 */
+  font-size: 17px;
+  line-height: 1.16;
   padding-left: 0;
   padding-right: 10px;
 }
@@ -1926,14 +2017,17 @@ html, body {
   font-size: 9px;
 }
 
-/* 手机端 4 个车道按钮是主要作答入口，热区不得低于 48px */
+/* 手机端 4 个车道按钮是主要作答入口：热区远高于 48px 的触控下限，
+   高度按「中文释义一眼看清」来定，不是按刚好能点到来定。 */
 .compact-ui .lane-btn {
-  min-height: 48px;
+  min-height: 58px;
 }
 
-/* 6) 反馈条：压低，避开底部按钮 */
+/* 6) 反馈条：抬到作答排之上。
+   作答排（.lane-btn）现在高 56–58px 且带安全区，反馈条必须让开，
+   否则「答对了」的提示会压在选项文字上。 */
 .compact-ui .feedback-banner {
-  bottom: 78px;
+  bottom: calc(96px + var(--safe-b));
   padding: 5px 12px;
   gap: 8px;
   border-radius: 14px;
@@ -1981,33 +2075,35 @@ html, body {
 }
 
 .tiny-ui .lane-btn {
-  padding: 5px 4px 5px 3px;
-  font-size: 12px;
-  border-radius: 11px;
-  /* 极矮屏也要守住 44px 触控下限（WCAG 2.2 / 菲茨定律） */
-  min-height: 44px;
+  padding: 7px 6px 7px 5px;
+  font-size: 14px;
+  border-radius: 13px;
+  /* 手机横屏（逻辑高度 <430）正是主要游玩场景：
+     这排中文选项是唯一的作答入口，不能为了省高度缩到看不清。
+     高度仍然远在 44px 触控下限之上。 */
+  min-height: 56px;
 }
 
 .tiny-ui .lane-mark {
-  width: 10px;
-  height: 10px;
-  font-size: 6px;
+  width: 15px;
+  height: 15px;
+  font-size: 8px;
   margin-left: 0;
-  margin-top: 1px;
+  margin-top: 2px;
 }
 
 .tiny-ui .lane-key {
-  width: 13px;
-  height: 13px;
-  font-size: 8px;
+  width: 14px;
+  height: 14px;
+  font-size: 8.5px;
   right: 3px;
   bottom: 2px;
 }
 
 .tiny-ui .lane-label {
-  font-size: 11px;
-  line-height: 1.12;
-  padding-right: 8px;
+  font-size: 15.5px;
+  line-height: 1.15;
+  padding-right: 9px;
 }
 
 .tiny-ui .dash-btn,
