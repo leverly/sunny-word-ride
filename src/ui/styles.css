@@ -139,7 +139,7 @@ html, body {
 .jump-btn .ic,
 .world-pill-emoji .ic,
 .world-pill-check .ic,
-.bank-chip-badge .ic,
+.exam-pill .ic,
 .pill-icon .ic {
   vertical-align: 0;
 }
@@ -481,31 +481,61 @@ html, body {
   }
 }
 
-/* 首页顶栏的词库胶囊：只展示当前词库，点击进设置 */
-.bank-chip {
-  gap: 7px;
-  cursor: pointer;
-  font-family: inherit;
-  padding: 8px 16px;
-  transition: transform 0.14s ease;
-}
-
-.bank-chip:hover { transform: translateY(-2px); }
-.bank-chip:active { transform: scale(0.96); }
-
-.bank-chip-badge {
-  font-size: 1.05em;
-  line-height: 1;
+/* 首页顶栏的考试切换：KET / PET 两颗药丸。
+   它替代了原来的「当前词库」展示胶囊——词库不再只是看一眼，
+   而是首页就能切，切完整套统计跟着换。 */
+.exam-switch {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  color: var(--gold);
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 3px solid #ffffff;
+  box-shadow: var(--shadow-md);
 }
 
-.bank-chip-badge .ic {
-  width: 1em;
-  height: 1em;
+.exam-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: inherit;
+  font-weight: 900;
+  font-size: 15px;
+  line-height: 1;
+  color: var(--navy);
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  padding: 7px 14px;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease, transform 0.14s ease;
 }
+
+.exam-pill:hover { transform: translateY(-1px); }
+.exam-pill:active { transform: scale(0.96); }
+
+.exam-pill .exam-pill-ic {
+  width: 1.05em;
+  height: 1.05em;
+  color: var(--exam-accent, var(--sky));
+}
+
+.exam-pill-tag {
+  font-size: 10.5px;
+  font-weight: 800;
+  opacity: 0.55;
+  letter-spacing: 0.02em;
+}
+
+.exam-pill.active {
+  background: var(--exam-accent, var(--sky));
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(24, 32, 68, 0.24);
+}
+
+.exam-pill.active .exam-pill-ic { color: #ffffff; }
+.exam-pill.active .exam-pill-tag { opacity: 0.85; }
 
 /* ── 2. 首页：场景选择（首页唯一的一组选择） ── */
 .home-section {
@@ -1687,6 +1717,16 @@ html, body {
 .compact-ui .home-section { margin-top: clamp(8px, calc(var(--vp-h, 390px) * 0.11), 60px); }
   /* 竖屏时画面被旋转，vw 对应的是旋转前的物理宽度，必须用 --vp-w 才是逻辑宽度 */
 .compact-ui .bank-pill { font-size: 12px; padding: 5px 9px; }.compact-ui .bank-pill small { font-size: 10px; }.compact-ui .btn-xl { font-size: 20px; padding: 10px 30px; }.compact-ui .pill-badge { font-size: 14px; padding: 5px 12px; }.compact-ui .icon-btn { width: 38px; height: 38px; font-size: 17px; }
+  /* 考试切换在矮横屏下收窄：顶栏还要并排放星星 / 词量 / 错题三个徽章 */
+.compact-ui .exam-switch { padding: 3px; border-width: 2px; }.compact-ui .exam-pill { font-size: 12.5px; padding: 5px 10px; gap: 4px; }.compact-ui .exam-pill-tag { font-size: 9px; }
+  /* 窄屏（逻辑宽 < 640）：顶栏一行放不下「KET A2 Key / PET B1 Preliminary」这种全称，
+     先把副标题收起来——KET / PET 这两个主名已经足够区分，副标题只是补充。
+     再窄一点（< 520）连图标也收，保证设置按钮不会被挤出屏幕。 */
+.narrow-ui .exam-pill-tag { display: none; }
+.narrow-ui .exam-pill { padding: 6px 12px; gap: 5px; }
+.narrow-ui .exam-switch { padding: 3px; }
+.xnarrow-ui .exam-pill-ic { display: none; }
+.xnarrow-ui .exam-pill { padding: 6px 11px; }
   /* 首页只剩场景一组选择：矮横屏下略收紧，但保持比原先更醒目的尺寸 */
 .compact-ui .home-section { gap: 6px; }.compact-ui .home-section-title { font-size: 12px; letter-spacing: 0.12em; }.compact-ui .world-pills { width: min(760px, calc(var(--vp-w, 844px) * 0.86)); gap: 9px; }.compact-ui .world-pill { padding: 10px 12px; border-radius: 17px; border-width: 2px; gap: 8px; }.compact-ui .world-pill-emoji { font-size: 26px; }.compact-ui .world-pill-name { font-size: 15.5px; }.compact-ui .world-pill-check { width: 16px; height: 16px; font-size: 10.5px; }
   /* 骑行 HUD 在矮横屏下收紧，避免溢出 */

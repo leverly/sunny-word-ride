@@ -1,5 +1,18 @@
 // 本地持久化：星星、关卡星级、单词熟练度、已解锁与穿戴的 3D 装扮、当前词库与场景
-import { ALL_WORDS, DEFAULT_BANK_ID, getBankById } from './wordbanks.js';
+//
+// 两套考试词库（KET / PET）的进度完全隔离：
+//   · 词 id 自带考试前缀（`ket:apple`），记忆曲线表与错题本天然按词库分开
+//   · 个人排行榜按考试各存一份，KET 的分不和 PET 的比
+//   · 当前档位按考试各记一份，来回切换不会丢失上次练到哪一档
+import {
+  DEFAULT_EXAM_ID,
+  EXAM_WORDS,
+  getBankById,
+  getDefaultBankId,
+  getExamBanks,
+  getExamById,
+  getExamIdOfBank,
+} from './wordbanks.js';
 
 const STORAGE_KEY = 'sunny-word-ride:v1';
 
@@ -35,6 +48,7 @@ function defaultState() {
       space: 0,
     },
     // 记忆曲线调度表：{ [wordId]: { box, due, seen, right, wrong, last } }
+    //   wordId 形如 'ket:apple' / 'pet:apple' —— 同一个英文词在两套词库里各记一条
     //   box   0..5 熟练盒子（间隔递增）
     //   due   下次该复习的时间戳（ms）
     //   seen  累计作答次数
@@ -42,14 +56,34 @@ function defaultState() {
     //   wrong 累计答错
     //   last  上次作答时间戳（ms）
     wordSched: {},
-    // 错题本：答错的词 id 集合（答对两次后移出）
+    // 错题本：答错的词 id 集合（答对两次后移出），同样带考试前缀
     mistakes: {},
-    // 个人排行榜：每局结束记一条 { at, score, correct, total, worldId, bankId }
+    // 个人排行榜：按考试各一张榜，每局结束记一条 { at, score, correct, total, worldId, bankId }
     //   score = 本局总星数（结算页「+N」的那个得分），排名按它从高到低算
-    runs: [],
-    wordBankId: DEFAULT_BANK_ID, // 当前练习词库（难度维度）
+    runsByExam: { ket: [], pet: [] },
+    // 当前词库：examId 决定用哪套词，bankByExam 记住每套考试上次练到哪一档
+    examId: DEFAULT_EXAM_ID,
+    bankByExam: {
+      ket: getDefaultBankId('ket'),
+      pet: getDefaultBankId('pet'),
+    },
     worldId: 'forest', // 当前选择的 3D 场景（世界维度）
   };
+}
+
+/** 旧存档里的词 id 没有考试前缀（全部来自 PET），补上 'pet:' */
+function migrateWordKeys(map) {
+  const out = {};
+  for (const [id, v] of Object.entries(map || {})) {
+    out[id.includes(':') ? id : `pet:${id}`] = v;
+  }
+  return out;
+}
+
+function sanitizeRuns(list) {
+  return Array.isArray(list)
+    ? list.filter((r) => r && Number.isFinite(Number(r.score)))
+    : [];
 }
 
 export class GameStore {
@@ -63,7 +97,34 @@ export class GameStore {
       if (!raw) return defaultState();
       const parsed = JSON.parse(raw);
       const base = defaultState();
-      return {
+
+      // 当前词库：新存档是 examId + bankByExam；旧存档只有 wordBankId（'b1'/'b2'/'b3'）
+      const bankByExam = { ...base.bankByExam };
+      if (parsed.bankByExam && typeof parsed.bankByExam === 'object') {
+        for (const exam of Object.keys(base.bankByExam)) {
+          if (parsed.bankByExam[exam]) {
+            bankByExam[exam] = getBankById(parsed.bankByExam[exam]).id;
+          }
+        }
+      }
+      const legacyBank = parsed.wordBankId ? getBankById(parsed.wordBankId) : null;
+      if (legacyBank && !parsed.bankByExam) {
+        // 旧存档：把当时用的那一档记到它所属的考试下（旧档位全部来自 PET）
+        bankByExam[legacyBank.examId] = legacyBank.id;
+      }
+      const examId = getExamById(parsed.examId || legacyBank?.examId || base.examId).id;
+
+      // 排行榜：新存档按考试分开；旧存档是一条扁平 runs，归入 PET
+      const runsByExam = { ...base.runsByExam };
+      if (parsed.runsByExam && typeof parsed.runsByExam === 'object') {
+        for (const exam of Object.keys(base.runsByExam)) {
+          runsByExam[exam] = sanitizeRuns(parsed.runsByExam[exam]);
+        }
+      } else if (Array.isArray(parsed.runs)) {
+        runsByExam.pet = sanitizeRuns(parsed.runs);
+      }
+
+      const data = {
         ...base,
         ...parsed,
         equipped: { ...base.equipped, ...(parsed.equipped || {}) },
@@ -74,16 +135,18 @@ export class GameStore {
         },
         worldBestStars: { ...base.worldBestStars, ...(parsed.worldBestStars || {}) },
         volumes: { ...base.volumes, ...(parsed.volumes || {}) },
-        wordSched: { ...(parsed.wordSched || {}) },
-        mistakes: { ...(parsed.mistakes || {}) },
-        // 旧存档没有排行榜：给空数组即可，第一次结算时自动建榜
-        runs: Array.isArray(parsed.runs)
-          ? parsed.runs.filter((r) => r && Number.isFinite(Number(r.score)))
-          : [],
-        // 旧版本可能残留已废弃的词库/场景 id，失效则回退默认
-        wordBankId: getBankById(parsed.wordBankId || base.wordBankId).id,
+        // 旧词 id 补上考试前缀，否则老用户的记忆曲线会整份失效
+        wordSched: migrateWordKeys(parsed.wordSched),
+        mistakes: migrateWordKeys(parsed.mistakes),
+        runsByExam,
+        examId,
+        bankByExam,
         worldId: parsed.worldId || base.worldId,
       };
+      // 旧字段不再使用，避免和新的两套结构并存造成歧义
+      delete data.runs;
+      delete data.wordBankId;
+      return data;
     } catch {
       return defaultState();
     }
@@ -103,10 +166,24 @@ export class GameStore {
   get reducedMotion() { return Boolean(this.data.reducedMotion); }
   get speed() { return this.data.speed; }
   get equipped() { return this.data.equipped; }
-  get wordBankId() { return this.data.wordBankId; }
-  get currentBank() { return getBankById(this.data.wordBankId); }
-  get currentWords() { return this.currentBank.words; }
   get worldId() { return this.data.worldId; }
+
+  // ── 词库：考试（KET/PET）与档位 ─────────────────────────────
+  get examId() { return this.data.examId; }
+
+  get currentExam() { return getExamById(this.data.examId); }
+
+  /** 当前档位词库 id，如 'ket-b1' */
+  get wordBankId() { return this.data.bankByExam[this.data.examId]; }
+
+  get currentBank() { return getBankById(this.wordBankId); }
+
+  get currentWords() { return this.currentBank.words; }
+
+  /** 当前考试的全部词（三档合并）：首页统计与干扰项兜底用 */
+  get examWords() { return EXAM_WORDS[this.data.examId] || []; }
+
+  get examBanks() { return getExamBanks(this.data.examId); }
 
   setWorldId(worldId) {
     if (!worldId || worldId === this.data.worldId) return;
@@ -114,9 +191,21 @@ export class GameStore {
     this.save();
   }
 
+  /** 切换考试（KET ↔ PET）：回到该考试上次练的那一档 */
+  setExam(examId) {
+    const id = getExamById(examId).id;
+    if (id === this.data.examId) return;
+    this.data.examId = id;
+    if (!this.data.bankByExam[id]) this.data.bankByExam[id] = getDefaultBankId(id);
+    this.save();
+  }
+
+  /** 切换档位；传入其他考试的档位时顺带切换考试 */
   setWordBank(bankId) {
-    if (!bankId || bankId === this.data.wordBankId) return;
-    this.data.wordBankId = getBankById(bankId).id;
+    if (!bankId) return;
+    const bank = getBankById(bankId);
+    this.data.examId = bank.examId;
+    this.data.bankByExam[bank.examId] = bank.id;
     this.save();
   }
 
@@ -218,24 +307,34 @@ export class GameStore {
     return Boolean(this.data.mistakes[wordId]);
   }
 
-  /** 当前错题数量（可限定词库） */
+  /**
+   * 错题数量。默认统计当前考试的全部档位——
+   * 错题本是「这场考试的错题」，不会因为切了一档就看不见。
+   */
   getMistakeCount(bankId) {
     const ids = new Set(Object.keys(this.data.mistakes));
-    if (!bankId) return ids.size;
+    if (!ids.size) return 0;
+    if (!bankId) return this.examWords.filter((w) => ids.has(w.id)).length;
     return getBankById(bankId).words.filter((w) => ids.has(w.id)).length;
   }
 
-  /** 错题本里的词 id 集合（可限定词库） */
+  /** 错题本里的词 id 集合（默认当前考试的全部档位） */
   getMistakeIds(bankId) {
     const all = new Set(Object.keys(this.data.mistakes));
-    if (!bankId) return all;
+    if (!bankId) {
+      const inExam = new Set(this.examWords.map((w) => w.id));
+      return new Set([...all].filter((id) => inExam.has(id)));
+    }
     const inBank = new Set(getBankById(bankId).words.map((w) => w.id));
     return new Set([...all].filter((id) => inBank.has(id)));
   }
 
-  /** 已掌握 = 盒子 >= 3（连续答对 3 次以上），且不在错题本里 */
+  /**
+   * 已掌握 = 盒子 >= 3（连续答对 3 次以上），且不在错题本里。
+   * 默认只统计当前考试，否则首页会出现「KET 练了 30 + PET 练了 20 = 50」的假进度。
+   */
   getMasteredCount(bankId) {
-    const words = bankId ? getBankById(bankId).words : ALL_WORDS;
+    const words = bankId ? getBankById(bankId).words : this.examWords;
     return words.filter((w) => {
       const sc = this.data.wordSched[w.id];
       return sc && sc.box >= 3 && !this.data.mistakes[w.id];
@@ -255,44 +354,60 @@ export class GameStore {
     this.save();
   }
 
-  // ── 个人排行榜 ─────────────────────────────────────────────
+  // ── 个人排行榜（按考试各一张）──────────────────────────────
   /**
    * 记一局成绩，并算出它在个人排行榜上的名次。
    *
-   * 得分 = 本局总星数（结算页「+N」），跨词库、跨场景统一记一张榜：
+   * 得分 = 本局总星数（结算页「+N」），同一场考试内跨档位、跨场景统一记一张榜：
    * 孩子关心的是「这次比我自己以前所有局打得怎么样」。
+   * KET 与 PET 的榜分开——两套词难度不同，混在一起比没有意义。
    * 同分并列（同分时再比答对数，都相同则共享同一名次）。
    *
    * @returns {{rank:number, total:number, best:number, isBest:boolean}}
    */
   recordRun({ score, correct = 0, total = 0, worldId, bankId }) {
+    const bank = bankId ? getBankById(bankId) : this.currentBank;
     const run = {
       at: Date.now(),
       score: Math.max(0, Math.round(Number(score) || 0)),
       correct: Math.max(0, Math.round(Number(correct) || 0)),
       total: Math.max(0, Math.round(Number(total) || 0)),
       worldId: worldId || this.data.worldId,
-      bankId: bankId || this.data.wordBankId,
+      bankId: bank.id,
     };
-    const runs = this.data.runs;
+    const runs = this._runsOf(bank.examId);
     runs.push(run);
     // 只留最近的 MAX_RUNS 局，避免存档无限膨胀
     if (runs.length > MAX_RUNS) runs.splice(0, runs.length - MAX_RUNS);
     this.save();
-    return this.getRunRank(run);
+    return this.getRunRank(run, bank.examId);
   }
 
-  /** 某一局在榜上的名次：比我高的局数 + 1 */
-  getRunRank(run) {
-    const runs = this.data.runs;
+  _runsOf(examId) {
+    if (!this.data.runsByExam[examId]) this.data.runsByExam[examId] = [];
+    return this.data.runsByExam[examId];
+  }
+
+  /** 某场考试的历史局数 */
+  getRunCount(examId = this.data.examId) {
+    return this._runsOf(examId).length;
+  }
+
+  /** 某一局在榜上的名次：比我高的局数 + 1（只在同一场考试内比） */
+  getRunRank(run, examId = getExamIdOfBank(run.bankId)) {
+    const runs = this._runsOf(examId);
     let ahead = 0;
+    let tied = false;
     let best = 0;
     for (const r of runs) {
       if (r.score > best) best = r.score;
       if (r === run) continue;
       if (r.score > run.score || (r.score === run.score && r.correct > run.correct)) ahead++;
+      else if (r.score === run.score && r.correct === run.correct) tied = true;
     }
-    return { rank: ahead + 1, total: runs.length, best, isBest: ahead === 0 };
+    // isBest 只认「严格超过以前的每一局」：同分同名次也算 #1，
+    // 但不能把平纪录说成「新纪录」，烟花也不该为平局放。
+    return { rank: ahead + 1, total: runs.length, best, isBest: ahead === 0 && !tied };
   }
 
   isUnlocked(category, id) {

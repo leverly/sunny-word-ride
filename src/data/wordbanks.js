@@ -1,9 +1,18 @@
 /**
- * 词库：由 Cambridge B1 Preliminary（PET）官方词表转换，按难度分三档。
- * 数据来源 pet-source.js（自动生成，勿手改）。
+ * 词库：两套剑桥考试词表（KET / A2 Key 与 PET / B1 Preliminary），各按难度分三档。
+ * 数据来源 ket-source.js / pet-source.js（均由脚本自动生成，勿手改）。
+ *
+ * 两级结构：
+ *   exam（考试）  ket | pet          —— 首页切换，决定用哪套词
+ *   tier（档位）  b1 | b2 | b3       —— 设置面板里选，决定该套词里的难度
+ *   词库 id      `${exam}-${tier}`   —— 例如 'ket-b1'、'pet-b2'
+ *
+ * 词 id 带考试命名空间（`ket:apple` / `pet:apple`）：
+ *   两套词表有 1626 个词重叠，但它们是两场不同的考试，掌握进度必须分开记。
+ *   命名空间让记忆曲线表、错题本天然按词库隔离，不需要额外的分组逻辑。
  *
  * 字段说明：
- *   id       英文词条（唯一）
+ *   id       词 id（`exam:word`，全局唯一）
  *   word     英文词条
  *   zh       中文释义
  *   pos      词性缩写（n / v / adj ...）
@@ -15,36 +24,89 @@
  *   phrase   是否为短语（短语不做拼词小游戏）
  */
 import { PET_RAW, PET_AUDIO } from './pet-source.js';
+import { KET_RAW, KET_AUDIO } from './ket-source.js';
 
-export const LEVELS = [
+export const EXAMS = [
   {
-    id: 'b1',
-    name: 'B1 Core',
-    enName: 'B1 Preliminary Core',
-    grade: 'PET · must-know',
+    id: 'ket',
+    name: 'KET',
+    fullName: 'A2 Key',
+    icon: 'ic-school',
+    accent: '#38b6ff',
+    desc: 'Easier words — the A2 Key exam list.',
+  },
+  {
+    id: 'pet',
+    name: 'PET',
+    fullName: 'B1 Preliminary',
     icon: 'ic-medal',
     accent: '#2ec46a',
-    desc: 'The most common PET words — start here.',
-  },
-  {
-    id: 'b2',
-    name: 'B2 Plus',
-    enName: 'B2 Upper Intermediate',
-    grade: 'PET · extended',
-    icon: 'ic-medal',
-    accent: '#38b6ff',
-    desc: 'Biggest set — most reading and listening words.',
-  },
-  {
-    id: 'b3',
-    name: 'B3 Sprint',
-    enName: 'B3 Exam Stretch',
-    grade: 'PET · stretch',
-    icon: 'ic-medal',
-    accent: '#a855f7',
-    desc: 'Trickier words for a higher score.',
+    desc: 'Harder words — the B1 Preliminary exam list.',
   },
 ];
+
+const TIERS = {
+  ket: [
+    {
+      id: 'b1',
+      name: 'A2 Core',
+      enName: 'A2 Key Core',
+      grade: 'KET · must-know',
+      icon: 'ic-school',
+      accent: '#2ec46a',
+      desc: 'The most common KET words — start here.',
+    },
+    {
+      id: 'b2',
+      name: 'A2 Plus',
+      enName: 'A2 Key Extended',
+      grade: 'KET · extended',
+      icon: 'ic-school',
+      accent: '#38b6ff',
+      desc: 'Biggest set — most reading and listening words.',
+    },
+    {
+      id: 'b3',
+      name: 'A2 Sprint',
+      enName: 'A2 Key Stretch',
+      grade: 'KET · stretch',
+      icon: 'ic-school',
+      accent: '#a855f7',
+      desc: 'Trickier words for a higher score.',
+    },
+  ],
+  pet: [
+    {
+      id: 'b1',
+      name: 'B1 Core',
+      enName: 'B1 Preliminary Core',
+      grade: 'PET · must-know',
+      icon: 'ic-medal',
+      accent: '#2ec46a',
+      desc: 'The most common PET words — start here.',
+    },
+    {
+      id: 'b2',
+      name: 'B2 Plus',
+      enName: 'B2 Upper Intermediate',
+      grade: 'PET · extended',
+      icon: 'ic-medal',
+      accent: '#38b6ff',
+      desc: 'Biggest set — most reading and listening words.',
+    },
+    {
+      id: 'b3',
+      name: 'B3 Sprint',
+      enName: 'B3 Exam Stretch',
+      grade: 'PET · stretch',
+      icon: 'ic-medal',
+      accent: '#a855f7',
+      desc: 'Trickier words for a higher score.',
+    },
+  ],
+};
+
+export const DEFAULT_EXAM_ID = 'pet';
 
 /**
  * 释义消毒：源词表里混进了 `<br />`、`<美>` 这类标记、「n. 」词性前缀，
@@ -71,9 +133,9 @@ export function cleanZh(zh) {
     .trim();
 }
 
-function toWord(raw) {
+function makeWord(raw, examId, audioMap) {
   return {
-    id: raw.w,
+    id: `${examId}:${raw.w}`,
     word: raw.w,
     zh: cleanZh(raw.zh),
     pos: raw.pos || '',
@@ -81,27 +143,73 @@ function toWord(raw) {
     ph: raw.ph || '',
     ex: raw.ex || [],
     topics: raw.tp || [],
-    // PET_AUDIO 里存的是 'audio/xxx.mp3' 这类相对路径。
+    // 音频表里存的是 'audio/xxx.mp3' 这类相对路径。
     // 部署到 GitHub Pages 子路径（/sunny-word-ride/）后，相对路径会被解析到
     // 域名根目录导致 404；这里统一拼上 Vite 的 BASE_URL 变成绝对路径。
     // dev 下 BASE_URL 是 '/'，构建后是 '/sunny-word-ride/'，两种环境都正确。
-    audio: PET_AUDIO[raw.w] ? import.meta.env.BASE_URL + PET_AUDIO[raw.w] : '',
+    audio: audioMap[raw.w] ? import.meta.env.BASE_URL + audioMap[raw.w] : '',
     phrase: raw.t === 'phrase',
+    examId,
   };
 }
 
-const byLevel = { b1: [], b2: [], b3: [] };
-for (const raw of PET_RAW) {
-  const level = byLevel[raw.tag] ? raw.tag : 'b2';
-  byLevel[level].push(toWord(raw));
+/** 把一份原始词表按 tag 分档，生成该考试的三个词库 */
+function buildExamBanks(examId, rawList, audioMap) {
+  const byTier = { b1: [], b2: [], b3: [] };
+  for (const raw of rawList) {
+    const tier = byTier[raw.tag] ? raw.tag : 'b2';
+    byTier[tier].push(makeWord(raw, examId, audioMap));
+  }
+  return TIERS[examId].map((tier) => ({
+    ...tier,
+    id: `${examId}-${tier.id}`,
+    tier: tier.id,
+    examId,
+    words: byTier[tier.id],
+  }));
 }
 
-export const WORD_BANKS = LEVELS.map((lv) => ({ ...lv, words: byLevel[lv.id] }));
+const BANKS_BY_EXAM = {
+  ket: buildExamBanks('ket', KET_RAW, KET_AUDIO),
+  pet: buildExamBanks('pet', PET_RAW, PET_AUDIO),
+};
 
-export const ALL_WORDS = WORD_BANKS.flatMap((b) => b.words.map((w) => ({ ...w, bankId: b.id })));
+/** 全部词库（两套考试 × 三档），顺序与 EXAMS 一致 */
+export const WORD_BANKS = EXAMS.flatMap((e) => BANKS_BY_EXAM[e.id]);
 
+/** 某个考试的全部词（三档合并，用于首页统计与干扰项兜底） */
+export const EXAM_WORDS = Object.fromEntries(
+  EXAMS.map((e) => [e.id, BANKS_BY_EXAM[e.id].flatMap((b) => b.words)]),
+);
+
+export function getExamById(id) {
+  return EXAMS.find((e) => e.id === id) || EXAMS[0];
+}
+
+/** 某个考试的三个档位词库 */
+export function getExamBanks(examId) {
+  return BANKS_BY_EXAM[getExamById(examId).id];
+}
+
+/** 某个考试的默认档位（新考试第一次进入时用最基础的一档） */
+export function getDefaultBankId(examId) {
+  return getExamBanks(examId)[0].id;
+}
+
+/**
+ * 按 id 取词库。兼容旧存档里的纯档位 id（'b1' / 'b2' / 'b3'）：
+ * 那些存档全部来自 PET，直接映射成 'pet-b1' 之类。
+ */
 export function getBankById(id) {
-  return WORD_BANKS.find((b) => b.id === id) || WORD_BANKS[0];
+  if (!id) return BANKS_BY_EXAM[DEFAULT_EXAM_ID][0];
+  if (/^b[123]$/.test(id)) return getExamBanks(DEFAULT_EXAM_ID).find((b) => b.tier === id);
+  const found = WORD_BANKS.find((b) => b.id === id);
+  return found || BANKS_BY_EXAM[DEFAULT_EXAM_ID][0];
 }
 
-export const DEFAULT_BANK_ID = 'b1';
+/** 词库属于哪套考试（旧 id 也能正确解析） */
+export function getExamIdOfBank(bankId) {
+  return getBankById(bankId).examId;
+}
+
+export const DEFAULT_BANK_ID = getDefaultBankId(DEFAULT_EXAM_ID);

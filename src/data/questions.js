@@ -5,7 +5,7 @@
 //   · 不在题面显示英文拼写，逼孩子真的用耳朵分辨（看词选义、选拼写都已移除）
 //   · 干扰项按「同质度」打分，只允许词性/话题/长度接近的高质量误区，杜绝凑数项
 //   · 选项顺序每局随机，彻底杜绝背位置
-import { ALL_WORDS, cleanZh } from './wordbanks.js';
+import { EXAM_WORDS, cleanZh } from './wordbanks.js';
 
 function shuffle(arr) {
   const copy = [...arr];
@@ -104,9 +104,10 @@ function pickDistractors(target, pool, count = 3) {
     scored.push({ w, score: similarityScore(target, w) + Math.random() * 1.8 });
   }
 
-  // 词库太小时用全量词表兜底（仍排除同义）
+  // 词库太小时用同一套考试的全量词表兜底（仍排除同义）。
+  // 不能跨考试兜底：KET 的题不该冒出 PET 才有的难词选项。
   if (scored.length < count) {
-    for (const w of ALL_WORDS) {
+    for (const w of examPool(target, pool)) {
       if (!w || typeof w.word !== 'string' || typeof w.zh !== 'string') continue;
       if (seenIds.has(w.id)) continue;
       const lab = displayZh(w.zh);
@@ -130,11 +131,19 @@ function pickDistractors(target, pool, count = 3) {
   return picked;
 }
 
-// 词库太小（<4 词）时用全量词表兜底
+// 同一套考试的全量词表：干扰项兜底与「词库太小」时用
+function examPool(target, pool) {
+  const examId = target.examId || pool.find((w) => w.examId)?.examId;
+  return EXAM_WORDS[examId] || pool;
+}
+
+// 词库太小（<4 词）时用同一套考试的全量词表兜底
 function buildDistractorPool(words) {
   if (words.length >= 4) return words;
   const ids = new Set(words.map((w) => w.id));
-  return [...words, ...ALL_WORDS.filter((w) => !ids.has(w.id))];
+  const examId = words.find((w) => w.examId)?.examId;
+  const extra = EXAM_WORDS[examId] || [];
+  return [...words, ...extra.filter((w) => !ids.has(w.id))];
 }
 
 // ─────────────────────────────────────────────────────────────

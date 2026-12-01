@@ -158,11 +158,8 @@
           <span class="pill-icon ic-badge coral"><svg class="ic"><use href="#ic-book-mark"/></svg></span>
           <span id="home-mistakes">0</span>
         </div>
-        <!-- 当前词库：只做展示，切换入口收在设置面板里 -->
-        <button id="btn-bank-chip" class="pill-badge bank-chip" title="Word pack — change it in Settings" aria-label="Word pack — open settings">
-          <span id="home-bank-badge" class="bank-chip-badge" aria-hidden="true"><svg class="ic"><use href="#ic-medal"/></svg></span>
-          <span id="home-bank-name">B1 Core</span>
-        </button>
+        <!-- 词库切换：KET / PET 两套考试词库，进度各自独立记录 -->
+        <div id="home-exam-switch" class="exam-switch" role="group" aria-label="Choose KET or PET word pack"></div>
         <button id="btn-settings" class="icon-btn" title="Settings" aria-label="Settings">
           <svg class="ic"><use href="#ic-sound"/></svg>
         </button>
@@ -401,11 +398,11 @@
 
         <!-- 矮屏时只让这一块滚动，卡片本身不裁切，顶部徽章始终完整 -->
         <div class="settings-body">
-        <!-- 词库（题目难度维度）：从首页收进来，避免首页出现两组选择 -->
+        <!-- 词库档位（题目难度维度）：考试（KET/PET）在首页切换，这里只选当前考试的档位 -->
         <div class="settings-section">
-          <div class="settings-section-title"><svg class="ic"><use href="#ic-book-open"/></svg>Word Pack</div>
+          <div class="settings-section-title"><svg class="ic"><use href="#ic-book-open"/></svg><span id="settings-bank-title">Word Pack</span></div>
           <div id="settings-bank-pills" class="bank-pills settings-bank-pills" role="group" aria-label="Choose a word pack"></div>
-          <p class="settings-hint">Changes apply to the next ride.</p>
+          <p class="settings-hint">Applies next ride · KET and PET keep separate progress.</p>
         </div>
 
         <div class="vol-rows">

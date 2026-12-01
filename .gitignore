@@ -10,6 +10,8 @@ dist/
 .v2c/
 .video_agent/
 
-# PET 音频（3109 个 MP3，约 24MB，来源 pet-b1-site）随仓库提交，
-# 这样 GitHub Pages 上是自包含的、离线也能用。
-# 用 scripts/sync-audio.sh 从源站重新同步。
+# 单词音频（3199 个 MP3，约 25MB）随仓库提交，这样 GitHub Pages 上是自包含的、
+# 离线也能用。来源：
+#   · PET 3109 个 —— pet-b1-site，用 scripts/sync-audio.sh 重新同步
+#   · KET 独有的 90 个 —— ket-a2-site，用 node scripts/import-ket.mjs 补齐
+#     （两套词表重叠的 1626 个词音频文件名完全一致，只存一份）

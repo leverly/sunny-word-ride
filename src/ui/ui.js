@@ -1,5 +1,5 @@
 import { WORLDS } from '../data/worlds.js';
-import { WORD_BANKS, ALL_WORDS } from '../data/wordbanks.js';
+import { EXAMS, getExamBanks, getExamById } from '../data/wordbanks.js';
 
 // 车道形状语言（色觉障碍友好：不能只靠颜色区分）
 // 圆 = 友善，三角 = 方向，方 = 稳固，星 = 奖励
@@ -18,7 +18,6 @@ export class UIController {
       result: document.getElementById('screen-result'),
     };
     this.currentScreen = 'home';
-    this.activeWorldBookTab = this.store.wordBankId;
     this.lastPlayedWorld = WORLDS[0];
     this.feedbackTimer = null;
 
@@ -111,13 +110,8 @@ export class UIController {
       this.startSelectedRide();
     });
 
-    // 设置面板（词库 + 三路音量 + 动效偏好）
+    // 设置面板（词库档位 + 三路音量 + 动效偏好）
     document.getElementById('btn-settings').addEventListener('click', () => {
-      this.sound.playClick();
-      this.openSettings();
-    });
-    // 首页顶栏的词库胶囊：点它直接进设置换词库
-    document.getElementById('btn-bank-chip').addEventListener('click', () => {
       this.sound.playClick();
       this.openSettings();
     });
@@ -252,7 +246,9 @@ export class UIController {
   }
 
   refreshHome() {
-    document.getElementById('home-total').textContent = String(ALL_WORDS.length);
+    // 统计只算当前这套考试词库：KET 与 PET 的进度互不相干，
+    // 混在一起会让孩子看到一个永远对不上的「已掌握 / 总数」。
+    document.getElementById('home-total').textContent = String(this.store.examWords.length);
     // 首页背景就是当前场景的实时 3D 预览：选场景立刻生效，退出对局也回到这里
     const w = WORLDS.find((x) => x.id === this.store.worldId) || WORLDS[0];
     this.world3d.setWorldTheme(w);
@@ -260,7 +256,7 @@ export class UIController {
     this.animateStat('home-stars', this.store.stars, 'star-bank');
     this.animateStat('home-mastered', this.store.getMasteredCount(), 'word-bank');
     this.refreshMistakePill();
-    this.renderBankPills();
+    this.renderBankPills(); // 内含考试切换器 + 档位药丸
     this.renderWorldPills();
   }
 
@@ -325,37 +321,67 @@ export class UIController {
     el._raf = requestAnimationFrame(step);
   }
 
-  // 错题本数量：只统计当前词库里的错题，答对 2 次自动移出
+  // 错题本数量：只统计当前考试（全部档位）里的错题，答对 2 次自动移出
   refreshMistakePill() {
-    const n = this.store.getMistakeCount(this.store.wordBankId);
+    const n = this.store.getMistakeCount();
     const pill = document.getElementById('home-mistake-pill');
     // 错题减少是好事：数字滚动 + 绿色「变少」脉冲
     this.animateStat('home-mistakes', n, 'mistake-bank', { inverted: true });
     if (pill) pill.classList.toggle('has-mistakes', n > 0);
   }
 
-  // 首页词库展示 + 设置面板词库切换
-  //   首页只显示「当前用哪套词」，切换入口在设置里——首页不再出现两组选择。
+  // 首页考试切换（KET / PET）+ 设置面板档位切换
   renderBankPills() {
-    this.renderHomeBankChip();
+    this.renderExamSwitch();
     this.renderSettingsBankPills();
   }
 
-  /** 首页顶栏的小胶囊：当前词库徽章 + 名称，点一下直接开设置 */
-  renderHomeBankChip() {
-    const bank = WORD_BANKS.find((b) => b.id === this.store.wordBankId) || WORD_BANKS[0];
-    const badgeEl = document.getElementById('home-bank-badge');
-    const nameEl = document.getElementById('home-bank-name');
-    if (badgeEl) badgeEl.innerHTML = `<svg class="ic"><use href="#${bank.icon}"/></svg>`;
-    if (nameEl) nameEl.textContent = bank.name;
+  /**
+   * 首页顶栏的考试切换器：KET / PET 两颗药丸。
+   *
+   * 这是首页唯一的「用哪套词」入口。切换后整套统计（已掌握 / 总数 / 错题）
+   * 立刻换成那套考试的数字——两套词库的进度完全隔离，不混算。
+   */
+  renderExamSwitch() {
+    const wrap = document.getElementById('home-exam-switch');
+    if (!wrap) return;
+    wrap.innerHTML = '';
+    EXAMS.forEach((exam) => {
+      const active = exam.id === this.store.examId;
+      const btn = document.createElement('button');
+      btn.className = `exam-pill ${active ? 'active' : ''}`;
+      btn.style.setProperty('--exam-accent', exam.accent);
+      btn.setAttribute('aria-pressed', String(active));
+      btn.setAttribute('aria-label', `${exam.name} — ${exam.fullName}`);
+      btn.title = exam.desc;
+      btn.innerHTML = `
+        <svg class="ic exam-pill-ic"><use href="#${exam.icon}"/></svg>
+        <span class="exam-pill-name">${exam.name}</span>
+        <small class="exam-pill-tag">${exam.fullName}</small>
+      `;
+      btn.addEventListener('click', () => {
+        if (exam.id === this.store.examId) return;
+        this.sound.unlock();
+        this.sound.playClick();
+        this.store.setExam(exam.id);
+        // 换考试 = 换一整套进度：档位药丸、已掌握 / 总数 / 错题一起刷新
+        this.renderBankPills();
+        this.refreshHomeStatsOnly();
+      });
+      wrap.appendChild(btn);
+    });
   }
 
-  /** 设置面板里的词库选择器（含词量） */
+  /** 设置面板里的档位选择器：只列当前考试的三个档位（含词量） */
   renderSettingsBankPills() {
     const container = document.getElementById('settings-bank-pills');
     if (!container) return;
     container.innerHTML = '';
-    WORD_BANKS.forEach((b) => {
+    const exam = getExamById(this.store.examId);
+    const titleEl = document.getElementById('settings-bank-title');
+    if (titleEl) titleEl.textContent = `${exam.name} Word Pack`;
+
+    getExamBanks(exam.id).forEach((b) => {
       const btn = document.createElement('button');
       const active = b.id === this.store.wordBankId;
       btn.className = `bank-pill ${active ? 'active' : ''}`;
@@ -367,17 +393,23 @@ export class UIController {
         this.sound.unlock();
         this.sound.playClick();
         this.store.setWordBank(b.id);
-        this.activeWorldBookTab = b.id;
         this.renderBankPills();
         this.refreshHomeStatsOnly();
-        this.refreshMistakePill();
       });
       container.appendChild(btn);
     });
   }
 
+  /**
+   * 首页三项统计的「当前词库视角」刷新：总数、已掌握、错题。
+   *
+   * 切考试和切档位都走这里——两套考试的进度本来就分开存，
+   * 所以切换后必须把三个数字一起换成新词库的，不能只刷新其中一两个。
+   */
   refreshHomeStatsOnly() {
+    document.getElementById('home-total').textContent = String(this.store.examWords.length);
     this.animateStat('home-mastered', this.store.getMasteredCount(), 'word-bank');
+    this.refreshMistakePill();
   }
 
   /**

@@ -76,9 +76,12 @@ export class RideEngine {
     const count = opts.count || ROUND_SIZE;
     if (opts.drillMistakes) {
       // 错题专练：只练错题本里的词。
-      // 错题不足时用当前词库补齐，保证「专练」永远可进入（按钮不会点了没反应）。
-      const wrongIds = this.store.getMistakeIds(this.bank.id);
-      const drillWords = this.bank.words.filter((w) => wrongIds.has(w.id));
+      // 错题本是「这场考试」的，所以专练跨当前档位——KET 的错题不会因为
+      // 切到了另一档就练不到。错题不足时用当前档位词库补齐，
+      // 保证「专练」永远可进入（按钮不会点了没反应）。
+      const wrongIds = this.store.getMistakeIds();
+      const examWords = this.store.examWords;
+      const drillWords = examWords.filter((w) => wrongIds.has(w.id));
       // 专练一局最多 10 个词：正式局是 30 词，但连续练 30 个错词太累，
       // 这里保留原来的专练长度，不跟着正式局一起放大。
       const DRILL_MAX = 10;
@@ -92,7 +95,8 @@ export class RideEngine {
           .filter((w) => !wrongIds.has(w.id));
         chosen = [...drillWords, ...filler].slice(0, target);
       }
-      this.questions = generateRoundQuestionsFromWords(chosen, this.bank.words, this.store, chosen.length);
+      // 干扰项也取自整场考试：错题分散在各档位时，单档词库可能凑不齐选项
+      this.questions = generateRoundQuestionsFromWords(chosen, examWords, this.store, chosen.length);
       this.isDrill = true;
     } else {
       this.questions = generateRoundQuestions(this.bank.words, this.store, count);
@@ -339,8 +343,9 @@ export class RideEngine {
     }
     if (slot === -1) return;
 
-    // 只有一种题型，直接重建；选项会重新洗牌，孩子记不住上次的正确位置
-    this.questions[slot] = buildQuestion(wordItem, this.bank.words);
+    // 只有一种题型，直接重建；选项会重新洗牌，孩子记不住上次的正确位置。
+    // 干扰项池用整场考试：错题专练可能混着不同档位的词。
+    this.questions[slot] = buildQuestion(wordItem, this.store.examWords);
     this.redemptions.push({ wordItem, at: slot });
   }
 
@@ -408,7 +413,7 @@ export class RideEngine {
     } else {
       this.combo = 0;
       this.feverCharge = 0;
-      // 1.0–1.5s 认知加工窗口：减速 + 高亮正解 + 对比误选
+      // 1.0–1.5s 认知加工窗口：减速 + 高亮正解 + 重读单词
       this.slowmoTimer = 1.45;
       this.world3d.rider.triggerWobble();
       this.world3d.shake(0.18);

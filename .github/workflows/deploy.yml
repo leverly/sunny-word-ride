@@ -34,12 +34,13 @@ jobs:
 
       # 构建完整性检查：音频是自包含部署的关键资源，
       # 缺了就是「单词念不出来」的静默故障，必须在发布前拦住。
+      # 3199 = PET 3109 + KET 独有的 90（两套词表重叠的 1626 个词共用一个音频文件）。
       - name: Verify bundled audio
         run: |
           count=$(find dist/audio -name '*.mp3' | wc -l | tr -d ' ')
           echo "bundled mp3: $count"
-          if [ "$count" -lt 3000 ]; then
-            echo "::error::Expected ~3109 mp3 files in dist/audio, found $count"
+          if [ "$count" -lt 3199 ]; then
+            echo "::error::Expected ~3199 mp3 files in dist/audio (PET 3109 + 90 KET-only), found $count"
             exit 1
           fi
 

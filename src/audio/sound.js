@@ -31,7 +31,7 @@ export class SoundManager {
     if (typeof window === 'undefined' || !window.speechSynthesis) return;
     const pick = () => {
       const voices = window.speechSynthesis.getVoices();
-      // PET 偏英音，优先 en-GB，再退回任意英文
+      // 词表是剑桥英音，优先 en-GB，再退回任意英文
       this.enVoice =
         voices.find((v) => /en-GB/i.test(v.lang) && /Sonia|Daniel|Serena|Google UK English/i.test(v.name)) ||
         voices.find((v) => /en-GB/i.test(v.lang)) ||
@@ -232,7 +232,7 @@ export class SoundManager {
 
   /**
    * 朗读一个词。
-   * 优先播放 PET 词库里的真实录音（英音 MP3），没有录音时才退回浏览器 TTS。
+   * 优先播放词库里的真实录音（英音 MP3），没有录音时才退回浏览器 TTS。
    * 播放期间 BGM 自动闪避，保证语音清晰无遮挡。
    */
   speak(text, audioPath) {
@@ -283,7 +283,7 @@ export class SoundManager {
     try {
       window.speechSynthesis.cancel();
       const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = 'en-GB'; // PET 偏英音，与录音保持一致
+      utter.lang = 'en-GB'; // 与录音的英音保持一致
       if (this.enVoice) utter.voice = this.enVoice;
       utter.rate = 0.92;
       utter.pitch = 1.02;
