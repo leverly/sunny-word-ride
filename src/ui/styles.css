@@ -104,6 +104,22 @@ html, body {
   100% { opacity: 0; transform: translate(-50%, -92px) scale(0.95); }
 }
 
+/* 长句提示（撞栏等）：停在下方居中、不上飘。
+   题卡占了屏幕上方 1/3，往上飘的句子会被压在卡片底下糊掉。 */
+.float-pop--long {
+  top: auto;
+  bottom: 18%;
+  font-size: 26px;
+  animation: floatLong 1.5s ease-out forwards;
+}
+
+@keyframes floatLong {
+  0%   { opacity: 0; transform: translate(-50%, 12px) scale(0.86); }
+  16%  { opacity: 1; transform: translate(-50%, 0) scale(1.04); }
+  72%  { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -10px) scale(1); }
+}
+
 #ui-root {
   position: fixed;
   inset: 0;

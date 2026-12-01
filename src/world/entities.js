@@ -36,7 +36,7 @@ function wrapCJK(ctx, text, maxWidth) {
  * 与上一版的区别：那时牌面只画车道形状，释义全靠底部 HTML 按钮。
  * 现在答案就长在这块牌上 —— 它是玩家唯一要看的东西，所以必须自己写清楚。
  */
-function drawOptionCard(option, laneIdx, state = 'idle') {
+function drawOptionCard(option, laneIdx, state = 'idle', standing = false) {
   return makeCanvasTexture(512, 360, (ctx, w, h) => {
     const laneHex = LANE_HEX[laneIdx];
 
@@ -47,6 +47,11 @@ function drawOptionCard(option, laneIdx, state = 'idle') {
     } else if (state === 'wrong') {
       bg.addColorStop(0, '#ffe2e2');
       bg.addColorStop(1, '#ffa8ae');
+    } else if (state === 'crashed') {
+      // 撞过了但还没判定：比 wrong 淡一档，也不打勾打叉 ——
+      // 这只是「这道不行」，不是「这题结束了」。
+      bg.addColorStop(0, '#f2e4e4');
+      bg.addColorStop(1, '#d8bcbc');
     } else if (state === 'eliminated') {
       bg.addColorStop(0, '#d7dde7');
       bg.addColorStop(1, '#9aa7b8');
@@ -69,17 +74,22 @@ function drawOptionCard(option, laneIdx, state = 'idle') {
     ctx.fillStyle =
       state === 'correct' ? '#2ec46a' :
       state === 'wrong' ? '#ff595e' :
+      state === 'crashed' ? '#a86565' :
       state === 'eliminated' ? '#64748b' : laneHex;
     ctx.fillRect(12, 12, w - 24, 26);
     ctx.restore();
 
-    // 边框：选中时加粗成金色，远处也能看出「这是我现在站的路」
+    // 边框：选中时加粗成金色，远处也能看出「这是我现在站的路」。
+    // standing：玩家正站在这条道上但它是撞痕态 —— 保留撞痕配色，但用
+    // 金色粗边补回「我在这儿」，否则两条信息只剩一条。
     rrPath(ctx, 12, 12, w - 24, h - 24, 40);
-    ctx.lineWidth = state === 'selected' ? 18 : 12;
+    ctx.lineWidth = (state === 'selected' || standing) ? 18 : 12;
     ctx.strokeStyle =
+      standing && state === 'crashed' ? '#ffb703' :
       state === 'selected' ? '#ffb703' :
       state === 'correct' ? '#1a8a4f' :
       state === 'wrong' ? '#c2410c' :
+      state === 'crashed' ? '#a86565' :
       state === 'eliminated' ? '#64748b' : laneHex;
     ctx.stroke();
 
@@ -172,6 +182,35 @@ function drawOptionCard(option, laneIdx, state = 'idle') {
       ctx.lineTo(120, h - 70);
       ctx.stroke();
     }
+
+    // 撞过了：右下角一个裂纹圆章，写「撞」而不是打叉。
+    // 用✗会和判定后的错误态混淆 —— 孩子会以为这题已经结算完了。
+    if (state === 'crashed') {
+      const cx = w - 68;
+      const cy = h - 68;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 36, 0, Math.PI * 2);
+      ctx.fillStyle = '#a86565';
+      ctx.fill();
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 7;
+      ctx.lineCap = 'round';
+      // 一道折线裂纹
+      ctx.beginPath();
+      ctx.moveTo(cx - 14, cy - 16);
+      ctx.lineTo(cx - 2, cy - 4);
+      ctx.lineTo(cx - 11, cy + 5);
+      ctx.lineTo(cx + 2, cy + 16);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx + 4, cy - 14);
+      ctx.lineTo(cx + 14, cy - 2);
+      ctx.stroke();
+    }
   });
 }
 
@@ -200,6 +239,12 @@ export class WordGate {
     this.resolved = false;
     this.selectedLane = -1;
     this.eliminatedLanes = new Set();
+    // 撞栏失败过的车道：保留红色痕迹，撞栏重选时不再判定为「可选」
+    this.crashedLanes = new Set();
+    // 撞栏后要平滑退回的 z（null = 不退回）
+    this.returnToStop = null;
+    // 本题是否已因撞栏记过错题（一题只记一次）
+    this.crashPenalized = false;
     this.group = new THREE.Group();
     this.panels = [];
 
@@ -344,16 +389,61 @@ export class WordGate {
     return pick.laneIdx;
   }
 
+  /**
+   * 标记某条道「撞过了」：跳错时用。
+   *
+   * 与 reveal 的关键区别是不揭示正解 —— 撞栏后玩家还要重新选，
+   * 这时把正确答案画出来等于直接送分。所以只把撞上的那一条画成灰败状态，
+   * 其余三条保持原样，正解仍然要自己判断。
+   */
+  markCrashed(laneIdx) {
+    if (this.resolved) return;
+    const p = this.panels[laneIdx];
+    if (!p) return;
+    this.crashedLanes.add(laneIdx);
+    p.state = 'crashed';
+    p.cardMat.map?.dispose();
+    // 撞的就是玩家脚下这条，所以带 standing：撞痕配色 + 金色粗边
+    p.cardMat.map = drawOptionCard(p.option, laneIdx, 'crashed', true);
+    p.cardMat.needsUpdate = true;
+  }
+
+  /**
+   * 撞栏后重新开始作答。
+   *
+   * 撞过的道保留红色痕迹：那是「这条我试过了」的唯一线索。
+   * 如果一并清掉，孩子换道后会忘记刚才撞的是哪条，只能瞎撞。
+   *
+   * @param {number} standingLane 玩家当前所在车道（撞栏后仍站在这儿）
+   */
+  resetForRetry(standingLane = -1) {
+    this.resolved = false;
+    // 保留当前车道，否则下一次 setHighlight 会因为「没变化」而不重绘
+    this.selectedLane = standingLane;
+    this.panels.forEach((p, i) => {
+      if (this.crashedLanes.has(i)) return;   // 撞痕留着
+      p.state = 'idle';
+      p.cardMat.map?.dispose();
+      p.cardMat.map = drawOptionCard(p.option, i, 'idle');
+      p.cardMat.needsUpdate = true;
+      p.popT = 0;
+    });
+  }
+
   setHighlight(laneIdx) {
     if (this.resolved || this.selectedLane === laneIdx) return;
     this.selectedLane = laneIdx;
     this.panels.forEach((p, i) => {
       if (this.eliminatedLanes.has(i)) return;
-      const nextState = i === laneIdx ? 'selected' : 'idle';
+      // 撞过的道优先显示撞痕，压过「选中」的金色：
+      // 玩家撞完还站在这条道上，若显示成选中态，就像在说「这条可以选」。
+      // 他站在哪里本来就看得到（骑手就在那儿），撞痕才是新的信息。
+      const nextState = this.crashedLanes.has(i) ? 'crashed'
+        : i === laneIdx ? 'selected' : 'idle';
       if (p.state !== nextState) {
         p.state = nextState;
         p.cardMat.map?.dispose();
-        p.cardMat.map = drawOptionCard(p.option, i, nextState);
+        p.cardMat.map = drawOptionCard(p.option, i, nextState, i === laneIdx);
         p.cardMat.needsUpdate = true;
       }
     });
@@ -363,7 +453,11 @@ export class WordGate {
     this.resolved = true;
     const ans = this.question.answerIndex;
     this.panels.forEach((p, i) => {
-      const st = i === ans ? 'correct' : i === chosenLane ? 'wrong' : this.eliminatedLanes.has(i) ? 'eliminated' : 'idle';
+      // 撞过的错道在结算时也显示为 wrong：它确实是「选错了的」那一条，
+      // 保留 crashed 的灰色反而看不出「这条是错的」。
+      const st = i === ans ? 'correct'
+        : (i === chosenLane || this.crashedLanes.has(i)) ? 'wrong'
+          : this.eliminatedLanes.has(i) ? 'eliminated' : 'idle';
       p.state = st;
       p.cardMat.map?.dispose();
       p.cardMat.map = drawOptionCard(p.option, i, st);
@@ -372,6 +466,18 @@ export class WordGate {
   }
 
   update(dt, time, speed, curveX, curveY) {
+    // 撞栏后平滑退回停靠线（见 RideEngine._crashGate）。
+    // 这一步必须在累加 speed 之前做：世界在 await 阶段是冻结的，
+    // 全靠这里把栏送回玩家能看清的位置。
+    if (this.returnToStop !== null && this.returnToStop !== undefined) {
+      const k = Math.min(1, dt * 7.5);   // 约 0.35s 到位
+      this.z += (this.returnToStop - this.z) * k;
+      if (Math.abs(this.returnToStop - this.z) < 0.02) {
+        this.z = this.returnToStop;
+        this.returnToStop = null;
+      }
+    }
+
     this.z += speed * dt;
     const off = getCurveOffset(this.z, curveX, curveY);
     this.group.position.set(off.x, off.y, this.z);
@@ -400,11 +506,16 @@ export class WordGate {
           p.roadMat.opacity = Math.max(0.08, p.roadMat.opacity - dt * 0.6);
         }
       } else {
-        const activeScale = (p.state === 'eliminated' ? 0.88 : p.state === 'selected' ? 1.07 : 1.0) * base;
+        // 撞过的道略缩一点（0.94）：不改变可读性，但一眼能看出这条试过、不行
+        const activeScale = (p.state === 'eliminated' ? 0.88
+          : p.state === 'crashed' ? 0.94
+            : p.state === 'selected' ? 1.07 : 1.0) * base;
         p.holder.scale.lerp(new THREE.Vector3(activeScale, activeScale, activeScale), Math.min(1, dt * 11));
-        // 整道栏立在地面上，只让栏板轻微起伏，保持「插在地上」的观感
+        // 整道栏立在地面上，只让栏板轻微起伏，保持「插在地上」的观感。
+        // 撞过的道不晃动 —— 那是「已经试过」的死物，晃动会显得它还有反应。
         p.holder.position.y = 0;
-        p.card.position.y = p.cardY + Math.sin(time * 2.6 + i * 1.1) * 0.035;
+        p.card.position.y = p.cardY
+          + (p.state === 'crashed' ? 0 : Math.sin(time * 2.6 + i * 1.1) * 0.035);
       }
     });
 

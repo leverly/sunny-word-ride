@@ -506,6 +506,21 @@ export class RiderRig {
     this.wobbleTimer = 0.75;
   }
 
+  /**
+   * 撞栏：立刻落回地面。
+   *
+   * 撞上是「被栏杆挡下来」，不是「跳上去又飘着」。物理上也必须落地 ——
+   * triggerJump 要求 jumpY <= 0.08，人在空中时再按跳会被拒，
+   * 表现成「撞完按跳没反应」，那就永远过不去了。
+   */
+  landNow() {
+    this.jumpY = 0;
+    this.jumpVy = 0;
+    this.flipAngle = 0;
+    this.flipSpeed = 0;
+    this.squash = 0.78;   // 落地压缩一下，给一点重量感
+  }
+
   update(dt, time, { speed = 16, lateralVel = 0, fever = false, showcase = false, dashing = false }) {
     // Jump physics
     if (this.jumpY > 0 || this.jumpVy > 0) {

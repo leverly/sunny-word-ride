@@ -77,6 +77,7 @@ export class RideEngine {
     this.questions = [];
     this.qIndex = 0;
     this.activeGate = null;
+    this.crashCount = 0;
 
     this.lane = 1; // 0..LANE_COUNT-1
     this.baseSpeed = SPEED_MAP.normal;
@@ -156,6 +157,7 @@ export class RideEngine {
     }
     this.qIndex = 0;
     this.activeGate = null;
+    this.crashCount = 0;
 
     this.lane = 1;
     this.baseSpeed = SPEED_MAP[this.store.speed] || SPEED_MAP.normal;
@@ -295,10 +297,74 @@ export class RideEngine {
    * 与超时走同一条判定路径，区别只在 phase 是 'clearing' 而非 'await'，
    * 以及此时骑手在空中、判定后要等落地再恢复常态。
    */
+  /**
+   * 跨越完成：按所在车道判定。
+   *
+   * 跳对了 → 正常判定，进下一题。
+   * 跳错了 → 不是判定为错，而是「撞上了」：撞栏失败，题目不解算，
+   *   栏退回停靠位置重新等玩家选，同时在错题本里记一笔。
+   *   这样一次答错不会直接丢一题，孩子能当场改选、当场记住。
+   */
   submitAnswerFromClear() {
     if (this.state !== 'riding' || this.phase !== 'clearing') return false;
-    this._resolveGate(this.activeGate, { timedOut: false, fromClear: true });
+
+    const gate = this.activeGate;
+    if (!gate) return false;
+
+    if (this.lane === gate.question.answerIndex) {
+      this._resolveGate(gate, { timedOut: false, fromClear: true });
+    } else {
+      this._crashGate(gate);
+    }
     return true;
+  }
+
+  /**
+   * 撞栏：跳到了错的那条道上。
+   *
+   * 三件事必须同时做对：
+   *   1. 不 reveal 正解。撞栏后还要重新选，把答案画出来等于送分，
+   *      所以只标红撞上的那一条（WordGate.markCrashed）。
+   *   2. 题不解算：qIndex 不动，栏退回停靠线，世界重新冻结等下一次跳。
+   *   3. 错题只记一次：同一条道反复撞不能把 wrong 计数刷爆，
+   *      也不能反复触发 DDA 与救赎队列。
+   *
+   * 计分上撞栏不扣分也不给分 —— 它只是「这次没跳过去」，
+   * 真正的对错由最后那次成功的跳跃结算。
+   */
+  _crashGate(gate) {
+    const laneIdx = this.lane;
+    gate.markCrashed(laneIdx);
+
+    // 错题只记一次：第一次撞进错题本，之后再撞同题不重复记。
+    if (!gate.crashPenalized) {
+      gate.crashPenalized = true;
+      this.store.recordWordResult(gate.question.wordItem.id, false);
+      this._scheduleRedemption(gate.question.wordItem);
+      this.crashCount++;
+    }
+
+    // 题不解算：栏平滑退回停靠线，世界重新冻结，玩家换道再跳。
+    //
+    // 不能直接赋 z = stopLine()：判定时栏刚擦过骑手（+1.4），
+    // 一帧内挪回 9.5 米外等于瞬移，整个场景会「跳」一下。
+    // 也不能就地不动：+1.4 已经贴着镜头，栏几乎出画，玩家看不清还能选什么。
+    // 所以用 returnToStop 让 WordGate 自己缓慢滑回，约 0.35s 到位。
+    gate.returnToStop = stopLine();
+    gate.resetForRetry(laneIdx);
+    // resetForRetry 会清掉撞栏标记，重新画上这一条，让它留着「撞过」的痕迹
+    gate.markCrashed(laneIdx);
+
+    this.phase = 'await';
+    this.clearTimer = 0;
+    // 立刻落地：人在空中时 triggerJump 会被拒绝（jumpY > 0.08），
+    // 表现就是「撞完再按跳没反应」，题目会卡死在这里。
+    this.world3d.rider.landNow();
+    this.world3d.rider.triggerWobble();
+    this.world3d.shake(0.16);
+    this.sound.playWrong();
+    this.cb.onFloatingText('撞上了！换条道再跳', '#e11d48');
+    this.cb.onAnswerPhase?.('await');
   }
 
   /** 本题作答上限：连错时 DDA 放宽，避免越错越急 */
