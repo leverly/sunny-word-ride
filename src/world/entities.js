@@ -235,30 +235,43 @@ export class WordGate {
     }
 
     question.options.forEach((opt, i) => {
-      // ── 路牌：底边压在路面上、向后仰 40° ──
+      // ── 跨栏：两根立柱 + 上下横杆 + 悬空的栏板 ──
       //
-      // 为什么不真正平铺：相机俯角只有约 4°（world.js 里相机 y=3.15、看向 y=1.55），
-      // 平铺在路面上的字会被压到原高度的 7%，一个字都读不出来。
-      // 仰 40° 时文字在屏幕上仍有约 92% 的有效高度，同时底边贴着地面，
-      // 看起来就是「插在路边的牌子」，而不是飘在空中的对话框。
+      // 之前是「贴地后仰 40° 的广告板 + 细支柱」，读起来像路边广告，不像路上的东西。
+      // 改成跨栏后：栏板悬空、底下留出可以骑过去的净空，和「换道冲线」这件事同构，
+      // 而且栏板接近垂直时正对相机，字最清楚（不用再为可读性牺牲角度）。
+      //
+      // 栏板必须窄于车道间距（2.9）：相邻两道的栏板一旦在三维里相交，
+      // 看上去就是两块板叠在一起，比看不清更糟。
       const holder = new THREE.Group();
       holder.position.set(LANE_X[i], 0, 0);
 
-      const TILT = (40 * Math.PI) / 180;
-      // 矮屏：停靠线更远（engine.js stopLine），牌子在屏幕上被缩小，
-      // 但此时相邻车道在屏幕上拉得更开，所以可以把牌子本身放大一档补回来。
       const vpH = typeof document !== 'undefined'
         ? (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--vp-h')) || 390)
         : 390;
-      const signScale = vpH < 430 ? 1.55 : 1;
-      const CARD_W = 2.66 * signScale;
-      const CARD_H = 2.2 * signScale;
-      const BASE_Y = 0.06;          // 牌底离地：略高于沥青顶面 y=0.02
-      const SIGN_Z = 2.2;           // 排在拱门靠玩家一侧，先见路牌再见门
+      // 矮屏靠「停得更近」放大，不靠加宽栏板 —— 加宽必然撞上隔壁车道
+      const isShort = vpH < 430;
+
+      // 栏板比立柱间距窄一点，两侧露出柱子 —— 这是「栏」而不是「板」的关键
+      const POST_SPAN = 2.62;
+      const CARD_W = POST_SPAN - 0.26;
+      // 贴图是 512×360，保持同比例才不会被横向拉伸
+      const CARD_H = CARD_W / (512 / 360);
+      const BOTTOM_RAIL_Y = 0.72;                 // 下横杆：栏板悬空，底下能骑过去
+      const CARD_BOTTOM = BOTTOM_RAIL_Y + 0.10;   // 栏板再抬一点，和下横杆之间留缝
+      const POST_TOP = CARD_BOTTOM + CARD_H + 0.22;
+      const SIGN_Z = 2.2;                         // 排在拱门靠玩家一侧
+      const LEAN = (8 * Math.PI) / 180;           // 轻微后仰，保留「插在地上」的实感
+
+      // 矮屏靠停得更近放大（engine.js stopLine 已按高度收了距离），
+      // 再把整道栏在自身原点缩放一档 —— 只缩几何，不动车道位置，
+      // 所以不会和隔壁车道撞上。
+      const baseScale = isShort ? 1.28 : 1;
+      if (isShort) holder.scale.setScalar(baseScale);
 
       const tex = drawOptionCard(opt, i, 'idle');
       // 贴图是圆角矩形，四个角外是透明像素。不开 transparent 的话，
-      // WebGL 会把 alpha=0 的部分当黑色画出来 —— 牌面四角就会出现黑框。
+      // WebGL 会把 alpha=0 的部分当黑色画出来 —— 栏板四角就会出现黑框。
       const cardMat = new THREE.MeshBasicMaterial({
         map: tex,
         transparent: true,
@@ -266,18 +279,33 @@ export class WordGate {
         side: THREE.DoubleSide,
       });
       const card = new THREE.Mesh(new THREE.PlaneGeometry(CARD_W, CARD_H), cardMat);
-      card.rotation.x = -TILT;
-      // 绕自身中心旋转，所以中心的 y/z 由「底边位置」反推
-      card.position.set(0, BASE_Y + (CARD_H / 2) * Math.cos(TILT), SIGN_Z + (CARD_H / 2) * Math.sin(TILT));
+      card.rotation.x = -LEAN;
+      card.position.set(0, CARD_BOTTOM + (CARD_H / 2) * Math.cos(LEAN), SIGN_Z + (CARD_H / 2) * Math.sin(LEAN));
       holder.add(card);
 
-      // 支撑柱：把牌子「钉」在地上，避免看起来是悬空的
-      const postMat = toonMat(isBoss ? 0xffd166 : LANE_COLORS[i], { emissive: LANE_COLORS[i], emissiveIntensity: 0.12 });
-      [-CARD_W * 0.34, CARD_W * 0.34].forEach((px) => {
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, BASE_Y + 0.62, 8), postMat);
-        post.position.set(px, BASE_Y + 0.31, SIGN_Z + 0.15);
+      // 立柱 + 横杆：跨栏的结构感全靠这四根杆，去掉就退化成一块悬空的牌子
+      const frameMat = toonMat(isBoss ? 0xffd166 : LANE_COLORS[i], {
+        emissive: LANE_COLORS[i],
+        emissiveIntensity: 0.16,
+      });
+      const halfW = POST_SPAN / 2;
+      [-halfW, halfW].forEach((px) => {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.085, POST_TOP, 8), frameMat);
+        post.position.set(px, POST_TOP / 2, SIGN_Z);
         post.castShadow = true;
         holder.add(post);
+      });
+
+      // 上横杆（顶端）+ 下横杆（栏板下沿）：两道水平杆把「栏」立起来
+      [POST_TOP, BOTTOM_RAIL_Y].forEach((ry) => {
+        const bar = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.075, 0.075, POST_SPAN + 0.16, 8),
+          frameMat,
+        );
+        bar.rotation.z = Math.PI / 2;
+        bar.position.set(0, ry, SIGN_Z);
+        bar.castShadow = true;
+        holder.add(bar);
       });
 
       // 地面色块：把「这条路 = 这个选项」画在沥青上，贴地配方与车道导引光一致
@@ -290,13 +318,13 @@ export class WordGate {
         depthWrite: false,
       });
       const roadPatch = new THREE.Mesh(roadGeo, roadMat);
-      roadPatch.position.set(0, 0.045, SIGN_Z - 0.6);
+      roadPatch.position.set(0, 0.045, SIGN_Z - 0.55);
       holder.add(roadPatch);
 
       this.group.add(holder);
       this.panels.push({
         holder, card, cardMat, roadMat, roadPatch, option: opt, laneIdx: i, state: 'idle',
-        baseY: 0, cardY: card.position.y, cardZ: card.position.z,
+        baseY: 0, cardY: card.position.y, cardZ: card.position.z, isShort, baseScale,
       });
     });
   }
@@ -354,22 +382,27 @@ export class WordGate {
     }
 
     this.panels.forEach((p, i) => {
+      // 矮屏整道栏有一档基础放大（见构造器），交互缩放必须乘在它上面，
+      // 直接 lerp 到绝对值会把基础放大每帧抹掉。
+      const base = p.baseScale || 1;
       if (this.resolved) {
         if (p.state === 'correct') {
-          // 正解：原地弹一下 + 发光。牌子底边贴地，不能像旧版那样整块往上飞，
+          // 正解：原地弹一下 + 发光。栏是立在地上的，不能整块往上飞，
           // 否则会飘在空中、和路面脱节。
           p.holder.position.y = Math.max(0, Math.sin(Math.min(1, p.popT || 0) * Math.PI) * 0.34);
           p.popT = Math.min(1, (p.popT || 0) + dt * 2.2);
-          p.holder.scale.lerp(new THREE.Vector3(1.18, 1.18, 1.18), Math.min(1, dt * 12));
+          const s = 1.18 * base;
+          p.holder.scale.lerp(new THREE.Vector3(s, s, s), Math.min(1, dt * 12));
           p.roadMat.opacity = 0.42 + Math.sin(time * 8) * 0.18;
         } else {
-          p.holder.scale.lerp(new THREE.Vector3(0.9, 0.9, 0.9), Math.min(1, dt * 9));
+          const s = 0.9 * base;
+          p.holder.scale.lerp(new THREE.Vector3(s, s, s), Math.min(1, dt * 9));
           p.roadMat.opacity = Math.max(0.08, p.roadMat.opacity - dt * 0.6);
         }
       } else {
-        const activeScale = p.state === 'eliminated' ? 0.88 : p.state === 'selected' ? 1.07 : 1.0;
+        const activeScale = (p.state === 'eliminated' ? 0.88 : p.state === 'selected' ? 1.07 : 1.0) * base;
         p.holder.scale.lerp(new THREE.Vector3(activeScale, activeScale, activeScale), Math.min(1, dt * 11));
-        // 整块路牌吊在固定的地面高度上，只让牌面轻微起伏，保持「插在地上」的观感
+        // 整道栏立在地面上，只让栏板轻微起伏，保持「插在地上」的观感
         p.holder.position.y = 0;
         p.card.position.y = p.cardY + Math.sin(time * 2.6 + i * 1.1) * 0.035;
       }

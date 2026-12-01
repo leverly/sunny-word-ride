@@ -21,7 +21,7 @@ const GATE_SPAWN_Z = -74;
 // 骑手相对更"高"，中间那条道会被身体压住 20%。所以矮屏停得更远（-11.5），
 // 让骑手在屏幕上缩下去，四块牌都在他头顶以上。
 const GATE_STOP_Z = -9.5;
-const GATE_STOP_Z_SHORT = -11.5;
+const GATE_STOP_Z_SHORT = -10.6;
 
 function stopLine() {
   const vpH = typeof document !== 'undefined'
@@ -70,6 +70,7 @@ export class RideEngine {
     this.qTimer = 0;        // 本题已用时（只在 await 期间累加）
     this.lastAnswerMs = 0;  // 本题真实作答耗时，用于结算与调试
     this.roundElapsed = 0;  // 本局总用时（秒）
+    this.camHold = 0;       // 判定后镜头保持在「抬头看栏」位置的剩余秒数
 
     // Track boosts
     this.boostPadTimer = 0;
@@ -142,6 +143,7 @@ export class RideEngine {
     this.feverTimer = 0;
     this.feverCharge = 0;
     this.boostPadTimer = 0;
+    this.camHold = 0;
 
     this.combo = 0;
     this.maxCombo = 0;
@@ -210,8 +212,10 @@ export class RideEngine {
 
   get currentSpeed() {
     if (this.state !== 'riding') return 0;
-    // 停在路牌前作答：世界冻结（车轮停转 = 「停在路口」，符合直觉）
-    if (this.phase === 'await') return 0;
+    // 停在栏前作答：世界冻结（车轮停转 = 「停在路口」，符合直觉）。
+    // 判定后也不立刻起步：camHold 期间保持静止，让正解栏板留在画面里看清，
+    // 否则骑手会边冲边把变绿的那一块压住。
+    if (this.phase === 'await' || this.camHold > 0) return 0;
     let spd = this.baseSpeed * this.ddaSpeedMul;
     if (this.isFever) spd *= 1.18;
     if (this.boostPadTimer > 0) spd *= 1.25;
@@ -444,17 +448,9 @@ export class RideEngine {
       this.world3d.vfx.burst(LANE_X[this.lane], 2.2, -0.5, gate.isBoss ? 68 : 36);
       this.sound.playCorrect(this.combo);
 
-      // 成长型思维文案：夸节奏与进步，不夸「聪明」
-      const fast = answerTime <= this.timeLimit * 0.35;
-      const praise = gate.isBoss
-        ? 'Chest opened!'
-        : fast ? '⚡ Lightning fast!' : this.combo >= 5 ? 'MEGA COMBO!' : this.combo >= 3 ? 'Nice rhythm!' : 'Correct!';
-      this.cb.onFeedback({
-        correct: true,
-        title: `${praise} +${earned}`,
-        // 不再带音标：全站题面/反馈统一只出单词本身
-        detail: `${q.wordItem.word} · ${q.wordItem.zh}`,
-      });
+      // 答对不弹 toast：栏板变绿 + ✓、分数飘字、欢快音效已经说清了结果，
+      // 再压一条横幅只会盖住刚跨过去的那道栏。
+      // 反馈继续保留在两处不挡视线的地方：HUD 星星跳数与栏上飘出的 +N。
       this.cb.onFloatingText(`+${earned}`, '#ffd166');
       this.nextGateDelay = gate.isBoss ? 1.5 : RIDE_OUT;
     } else {
@@ -490,6 +486,9 @@ export class RideEngine {
     }
 
     this.phase = 'resolved';
+    // 判定后镜头在「抬头看栏」的位置多停一会儿：正解栏板刚变绿，
+    // 这时镜头落回骑乘高度就会让骑手挡住它。
+    this.camHold = Math.max(0.9, this.nextGateDelay - 0.15);
     this.cb.onAnswerPhase?.('resolved');
     this.qIndex++;
     this.cb.onHudUpdate(this.getHudState());
@@ -593,6 +592,7 @@ export class RideEngine {
     if (this.state === 'riding') {
       if (this.slowmoTimer > 0) this.slowmoTimer = Math.max(0, this.slowmoTimer - dt);
       if (this.boostPadTimer > 0) this.boostPadTimer = Math.max(0, this.boostPadTimer - dt);
+      if (this.camHold > 0) this.camHold = Math.max(0, this.camHold - dt);
       if (this.feverTimer > 0) {
         this.feverTimer = Math.max(0, this.feverTimer - dt);
         if (this.feverTimer === 0) this.sound.setBgmFever(false);
@@ -617,8 +617,10 @@ export class RideEngine {
         speed: spd,
         fever: this.isFever,
         dashing: false,
-        // 停稳作答时把镜头抬高后撤，否则骑手会挡住中间两条道的选项
-        inspect: this.phase === 'await',
+        // 停稳作答时把镜头抬高后撤，否则骑手会挡住中间两条道的选项。
+        // 判定后也要多保持一会儿（holdCam）：镜头一落回骑乘高度，
+        // 骑手就会盖住刚变绿的正解栏板，孩子根本看不到正确答案。
+        inspect: this.phase === 'await' || this.camHold > 0,
         onStar: (sx, sy) => {
           const val = this.isFever ? 2 : 1;
           this.roundStars += val;
