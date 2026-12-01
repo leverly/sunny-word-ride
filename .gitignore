@@ -15,3 +15,6 @@ dist/
 #   · PET 3109 个 —— pet-b1-site，用 scripts/sync-audio.sh 重新同步
 #   · KET 独有的 90 个 —— ket-a2-site，用 node scripts/import-ket.mjs 补齐
 #     （两套词表重叠的 1626 个词音频文件名完全一致，只存一份）
+
+# 工具链生成的计划文档，与产品无关
+.zcode/

@@ -4,114 +4,172 @@ import {
   LANE_X, LANE_COLORS, LANE_HEX, LANE_MARKS, getCurveOffset,
 } from './toon.js';
 
+// 路牌贴图的字号下限。释义最长是「（警报）响起；（食物）变质」这类多义项，
+// 牌面只有 2.4 个世界单位宽，靠缩字号换行放下，绝不允许裁字。
+const ANSWER_MIN_FS = 26;
+// 艺术字只有 400 一档，字号小时比系统黑体细；同色描边把视觉重量补回来。
+const ANSWER_FONT = '"ZCOOL KuaiLe", "Baloo 2", "PingFang SC", system-ui, sans-serif';
+
+/**
+ * 把一段中文按可用宽度折行（逐字量宽，中文没有空格可断）。
+ * 返回行数组；单字宽于整行时也强行放一个，避免死循环。
+ */
+function wrapCJK(ctx, text, maxWidth) {
+  const lines = [];
+  let line = '';
+  for (const ch of text) {
+    const next = line + ch;
+    if (line && ctx.measureText(next).width > maxWidth) {
+      lines.push(line);
+      line = ch;
+    } else {
+      line = next;
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+/**
+ * 选项路牌贴图：中文释义直接画在牌面上。
+ *
+ * 与上一版的区别：那时牌面只画车道形状，释义全靠底部 HTML 按钮。
+ * 现在答案就长在这块牌上 —— 它是玩家唯一要看的东西，所以必须自己写清楚。
+ */
 function drawOptionCard(option, laneIdx, state = 'idle') {
-  return makeCanvasTexture(512, 300, (ctx, w, h) => {
+  return makeCanvasTexture(512, 360, (ctx, w, h) => {
     const laneHex = LANE_HEX[laneIdx];
 
     const bg = ctx.createLinearGradient(0, 0, 0, h);
     if (state === 'correct') {
-      bg.addColorStop(0, '#caffbf');
-      bg.addColorStop(1, '#70e000');
+      bg.addColorStop(0, '#d7ffd0');
+      bg.addColorStop(1, '#6ee07a');
     } else if (state === 'wrong') {
-      bg.addColorStop(0, '#ffd6d6');
-      bg.addColorStop(1, '#ff9aa2');
+      bg.addColorStop(0, '#ffe2e2');
+      bg.addColorStop(1, '#ffa8ae');
     } else if (state === 'eliminated') {
-      bg.addColorStop(0, '#cbd5e1');
-      bg.addColorStop(1, '#94a3b8');
+      bg.addColorStop(0, '#d7dde7');
+      bg.addColorStop(1, '#9aa7b8');
     } else if (state === 'selected') {
       bg.addColorStop(0, '#ffffff');
-      bg.addColorStop(1, '#fff5cc');
+      bg.addColorStop(1, '#fff1bf');
     } else {
       bg.addColorStop(0, '#ffffff');
-      bg.addColorStop(1, '#f4f8ff');
+      bg.addColorStop(1, '#eef5ff');
     }
 
-    rrPath(ctx, 10, 10, w - 20, h - 20, 36);
+    rrPath(ctx, 12, 12, w - 24, h - 24, 40);
     ctx.fillStyle = bg;
     ctx.fill();
 
-    // Top ribbon
+    // 顶部车道色条：四条路各一个颜色，配合形状徽标做双重身份
     ctx.save();
-    rrPath(ctx, 10, 10, w - 20, h - 20, 36);
+    rrPath(ctx, 12, 12, w - 24, h - 24, 40);
     ctx.clip();
     ctx.fillStyle =
       state === 'correct' ? '#2ec46a' :
       state === 'wrong' ? '#ff595e' :
       state === 'eliminated' ? '#64748b' : laneHex;
-    ctx.fillRect(10, 10, w - 20, 34);
+    ctx.fillRect(12, 12, w - 24, 26);
     ctx.restore();
 
-    // Border
-    rrPath(ctx, 10, 10, w - 20, h - 20, 36);
-    ctx.lineWidth = state === 'selected' ? 16 : 10;
-    ctx.strokeStyle = state === 'selected' ? '#ffd166' : state === 'eliminated' ? '#64748b' : laneHex;
+    // 边框：选中时加粗成金色，远处也能看出「这是我现在站的路」
+    rrPath(ctx, 12, 12, w - 24, h - 24, 40);
+    ctx.lineWidth = state === 'selected' ? 18 : 12;
+    ctx.strokeStyle =
+      state === 'selected' ? '#ffb703' :
+      state === 'correct' ? '#1a8a4f' :
+      state === 'wrong' ? '#c2410c' :
+      state === 'eliminated' ? '#64748b' : laneHex;
     ctx.stroke();
 
-    // Lane number badge
+    // 左上角：形状 + 序号。形状是色觉障碍下的第二通道，序号对应键盘 1–4。
+    const bx = 62;
+    const by = 74;
     ctx.fillStyle = state === 'eliminated' ? '#64748b' : laneHex;
     ctx.beginPath();
-    ctx.arc(50, 68, 22, 0, Math.PI * 2);
+    ctx.arc(bx, by, 27, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#ffffff';
-    ctx.font = '900 28px system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(String(laneIdx + 1), 50, 70);
+    ctx.font = '900 30px system-ui, -apple-system, sans-serif';
+    ctx.fillText(`${LANE_MARKS[laneIdx] || '●'}`, bx, by + 1);
+    ctx.font = '900 21px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = state === 'eliminated' ? '#8b98a9' : '#8794a8';
+    ctx.fillText(String(laneIdx + 1), bx + 38, by + 1);
 
+    // 释义：艺术字 + 自动缩放到最多 3 行
+    const text = String(option?.label ?? '');
+    const availW = w - 108;
+    const availH = h - 150;
+    const maxRows = 3;
+
+    let fs = 74;
+    let lines = [];
+    for (; fs >= ANSWER_MIN_FS; fs -= 2) {
+      ctx.font = `400 ${fs}px ${ANSWER_FONT}`;
+      lines = wrapCJK(ctx, text, availW);
+      if (lines.length <= maxRows && lines.length * fs * 1.18 <= availH + fs * 0.3) break;
+    }
+    ctx.font = `400 ${fs}px ${ANSWER_FONT}`;
+    lines = wrapCJK(ctx, text, availW);
+
+    ctx.fillStyle = state === 'eliminated' ? '#5b6779' : '#1f2544';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
+    const lineH = fs * 1.18;
+    const blockTop = by + 46 + Math.max(0, (availH - lines.length * lineH) / 2);
+    lines.forEach((ln, i) => {
+      const cy = blockTop + lineH * (i + 0.5);
+      // 描边先画：同色 0.9px，抵消艺术字偏细的笔画
+      ctx.lineWidth = 0.9;
+      ctx.strokeStyle = ctx.fillStyle;
+      ctx.strokeText(ln, w / 2, cy);
+      ctx.fillText(ln, w / 2, cy);
+    });
 
-    // 门上**不写**中文释义，只画车道身份（形状 + 序号颜色）。
-    //
-    // 原因：门从 -74 驶来，只有最后一秒左右才近到能读清字。把释义写在这里，
-    // 眼睛会被吸到远处那个「看得见形状、读不出内容」的位置，等它靠近再反应
-    // 已经来不及；而底部那排中文选项一直是全屏最清晰的作答入口。
-    // 所以让门只承担「这条路是第几道 / 什么颜色」，读答案的活儿全交给底部。
-    // 形状与底部按钮左上角的角标、门上圆标的序号一一对应（●▲■★、1–4）。
-    ctx.fillStyle = state === 'eliminated' ? '#94a3b8' : laneHex;
-    ctx.font = '900 165px system-ui, -apple-system, sans-serif';
-    ctx.fillText(LANE_MARKS[laneIdx] || '●', w / 2, 168);
-
-    // 状态徽标：色觉障碍友好 —— 状态绝不能只靠底色/描边颜色区分
+    // 判定徽标：色觉障碍友好，形状 + 颜色双通道
     if (state === 'correct' || state === 'wrong') {
       const ok = state === 'correct';
-      const cx = w - 58;
-      const cy = h - 58;
+      const cx = w - 66;
+      const cy = h - 66;
       ctx.beginPath();
-      ctx.arc(cx, cy, 32, 0, Math.PI * 2);
+      ctx.arc(cx, cy, 38, 0, Math.PI * 2);
       ctx.fillStyle = ok ? '#1a8a4f' : '#c2410c';
       ctx.fill();
-      ctx.lineWidth = 5;
+      ctx.lineWidth = 6;
       ctx.strokeStyle = '#ffffff';
       ctx.stroke();
 
       ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 8;
+      ctx.lineWidth = 9;
       ctx.lineCap = 'round';
       ctx.beginPath();
       if (ok) {
-        ctx.moveTo(cx - 13, cy + 1);
-        ctx.lineTo(cx - 4, cy + 11);
-        ctx.lineTo(cx + 14, cy - 11);
+        ctx.moveTo(cx - 15, cy + 1);
+        ctx.lineTo(cx - 5, cy + 13);
+        ctx.lineTo(cx + 16, cy - 13);
       } else {
-        ctx.moveTo(cx - 11, cy - 11);
-        ctx.lineTo(cx + 11, cy + 11);
-        ctx.moveTo(cx + 11, cy - 11);
-        ctx.lineTo(cx - 11, cy + 11);
+        ctx.moveTo(cx - 13, cy - 13);
+        ctx.lineTo(cx + 13, cy + 13);
+        ctx.moveTo(cx + 13, cy - 13);
+        ctx.lineTo(cx - 13, cy + 13);
       }
       ctx.stroke();
     }
 
-    // Big red cross if eliminated by Magic Wand!
+    // 被魔法棒排除：盖一个大叉
     if (state === 'eliminated') {
-      ctx.strokeStyle = 'rgba(239, 68, 68, 0.85)';
-      ctx.lineWidth = 18;
+      ctx.strokeStyle = 'rgba(239, 68, 68, 0.8)';
+      ctx.lineWidth = 20;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(120, 75);
-      ctx.lineTo(w - 120, h - 55);
-      ctx.moveTo(w - 120, 75);
-      ctx.lineTo(120, h - 55);
+      ctx.moveTo(120, 110);
+      ctx.lineTo(w - 120, h - 70);
+      ctx.moveTo(w - 120, 110);
+      ctx.lineTo(120, h - 70);
       ctx.stroke();
     }
   });
@@ -177,37 +235,69 @@ export class WordGate {
     }
 
     question.options.forEach((opt, i) => {
+      // ── 路牌：底边压在路面上、向后仰 40° ──
+      //
+      // 为什么不真正平铺：相机俯角只有约 4°（world.js 里相机 y=3.15、看向 y=1.55），
+      // 平铺在路面上的字会被压到原高度的 7%，一个字都读不出来。
+      // 仰 40° 时文字在屏幕上仍有约 92% 的有效高度，同时底边贴着地面，
+      // 看起来就是「插在路边的牌子」，而不是飘在空中的对话框。
       const holder = new THREE.Group();
-      holder.position.set(LANE_X[i], 2.55, 0);
+      holder.position.set(LANE_X[i], 0, 0);
 
-      const frame = new THREE.Mesh(
-        new THREE.BoxGeometry(2.5, 1.72, 0.22),
-        toonMat(isBoss ? 0xffd166 : LANE_COLORS[i], { emissive: isBoss ? 0xffaa00 : LANE_COLORS[i], emissiveIntensity: 0.2 }),
-      );
-      frame.castShadow = true;
-      holder.add(frame);
+      const TILT = (40 * Math.PI) / 180;
+      // 矮屏：停靠线更远（engine.js stopLine），牌子在屏幕上被缩小，
+      // 但此时相邻车道在屏幕上拉得更开，所以可以把牌子本身放大一档补回来。
+      const vpH = typeof document !== 'undefined'
+        ? (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--vp-h')) || 390)
+        : 390;
+      const signScale = vpH < 430 ? 1.55 : 1;
+      const CARD_W = 2.66 * signScale;
+      const CARD_H = 2.2 * signScale;
+      const BASE_Y = 0.06;          // 牌底离地：略高于沥青顶面 y=0.02
+      const SIGN_Z = 2.2;           // 排在拱门靠玩家一侧，先见路牌再见门
 
       const tex = drawOptionCard(opt, i, 'idle');
       // 贴图是圆角矩形，四个角外是透明像素。不开 transparent 的话，
-      // WebGL 会把 alpha=0 的部分当黑色画出来 —— 卡片四角就会出现黑框。
+      // WebGL 会把 alpha=0 的部分当黑色画出来 —— 牌面四角就会出现黑框。
       const cardMat = new THREE.MeshBasicMaterial({
         map: tex,
         transparent: true,
         depthWrite: false,
+        side: THREE.DoubleSide,
       });
-      const card = new THREE.Mesh(new THREE.PlaneGeometry(2.38, 1.6), cardMat);
-      card.position.z = 0.125;
+      const card = new THREE.Mesh(new THREE.PlaneGeometry(CARD_W, CARD_H), cardMat);
+      card.rotation.x = -TILT;
+      // 绕自身中心旋转，所以中心的 y/z 由「底边位置」反推
+      card.position.set(0, BASE_Y + (CARD_H / 2) * Math.cos(TILT), SIGN_Z + (CARD_H / 2) * Math.sin(TILT));
       holder.add(card);
 
-      const pad = new THREE.Mesh(
-        new THREE.BoxGeometry(2.1, 0.06, 0.8),
-        new THREE.MeshBasicMaterial({ color: LANE_COLORS[i], transparent: true, opacity: 0.55 }),
-      );
-      pad.position.set(0, -2.51, 0);
-      holder.add(pad);
+      // 支撑柱：把牌子「钉」在地上，避免看起来是悬空的
+      const postMat = toonMat(isBoss ? 0xffd166 : LANE_COLORS[i], { emissive: LANE_COLORS[i], emissiveIntensity: 0.12 });
+      [-CARD_W * 0.34, CARD_W * 0.34].forEach((px) => {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, BASE_Y + 0.62, 8), postMat);
+        post.position.set(px, BASE_Y + 0.31, SIGN_Z + 0.15);
+        post.castShadow = true;
+        holder.add(post);
+      });
+
+      // 地面色块：把「这条路 = 这个选项」画在沥青上，贴地配方与车道导引光一致
+      const roadGeo = new THREE.PlaneGeometry(CARD_W + 0.1, 2.6);
+      roadGeo.rotateX(-Math.PI / 2);
+      const roadMat = new THREE.MeshBasicMaterial({
+        color: LANE_COLORS[i],
+        transparent: true,
+        opacity: 0.42,
+        depthWrite: false,
+      });
+      const roadPatch = new THREE.Mesh(roadGeo, roadMat);
+      roadPatch.position.set(0, 0.045, SIGN_Z - 0.6);
+      holder.add(roadPatch);
 
       this.group.add(holder);
-      this.panels.push({ holder, card, cardMat, option: opt, laneIdx: i, state: 'idle' });
+      this.panels.push({
+        holder, card, cardMat, roadMat, roadPatch, option: opt, laneIdx: i, state: 'idle',
+        baseY: 0, cardY: card.position.y, cardZ: card.position.z,
+      });
     });
   }
 
@@ -266,16 +356,22 @@ export class WordGate {
     this.panels.forEach((p, i) => {
       if (this.resolved) {
         if (p.state === 'correct') {
-          p.holder.scale.lerp(new THREE.Vector3(1.22, 1.22, 1.22), Math.min(1, dt * 12));
-          p.holder.position.y += 3.2 * dt;
+          // 正解：原地弹一下 + 发光。牌子底边贴地，不能像旧版那样整块往上飞，
+          // 否则会飘在空中、和路面脱节。
+          p.holder.position.y = Math.max(0, Math.sin(Math.min(1, p.popT || 0) * Math.PI) * 0.34);
+          p.popT = Math.min(1, (p.popT || 0) + dt * 2.2);
+          p.holder.scale.lerp(new THREE.Vector3(1.18, 1.18, 1.18), Math.min(1, dt * 12));
+          p.roadMat.opacity = 0.42 + Math.sin(time * 8) * 0.18;
         } else {
-          p.holder.scale.lerp(new THREE.Vector3(0.45, 0.45, 0.45), Math.min(1, dt * 9));
-          p.holder.position.x += (i - 1) * 4.5 * dt;
+          p.holder.scale.lerp(new THREE.Vector3(0.9, 0.9, 0.9), Math.min(1, dt * 9));
+          p.roadMat.opacity = Math.max(0.08, p.roadMat.opacity - dt * 0.6);
         }
       } else {
-        const activeScale = p.state === 'eliminated' ? 0.84 : p.state === 'selected' ? 1.09 : 1.0;
+        const activeScale = p.state === 'eliminated' ? 0.88 : p.state === 'selected' ? 1.07 : 1.0;
         p.holder.scale.lerp(new THREE.Vector3(activeScale, activeScale, activeScale), Math.min(1, dt * 11));
-        p.holder.position.y = 2.55 + Math.sin(time * 3.5 + i * 1.1) * 0.08;
+        // 整块路牌吊在固定的地面高度上，只让牌面轻微起伏，保持「插在地上」的观感
+        p.holder.position.y = 0;
+        p.card.position.y = p.cardY + Math.sin(time * 2.6 + i * 1.1) * 0.035;
       }
     });
 
@@ -286,7 +382,15 @@ export class WordGate {
 
   dispose(scene) {
     scene.remove(this.group);
-    this.panels.forEach((p) => p.cardMat.map?.dispose());
+    this.panels.forEach((p) => {
+      p.cardMat.map?.dispose();
+      p.cardMat.dispose();
+      p.roadMat.dispose();
+      p.roadPatch.geometry.dispose();
+    });
+    this.group.traverse((o) => {
+      if (o.isMesh && o.geometry) o.geometry.dispose();
+    });
   }
 }
 

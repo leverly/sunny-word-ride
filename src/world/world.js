@@ -142,6 +142,7 @@ export class World3D {
       speed = 14,
       fever = false,
       dashing = false,
+      inspect = false,
       onStar = () => {},
       onRamp = () => {},
       onBoostPad = () => {},
@@ -227,12 +228,27 @@ export class World3D {
       this.camera.lookAt(-1.15, 1.25, -1.8);
     } else {
       // Exhilarating third-person riding camera with banking roll & dash FOV!
+      //
+      // 停在路牌前作答时（inspect），镜头抬高后撤成「停车抬头看路牌」的视角：
+      // 骑手正好站在中间两条道前面，平视镜头会被他的头和身体挡住一半选项，
+      // 而选项被挡住就等于这道题无解。抬高约 3 个单位后，
+      // 视线在骑手头顶上方掠过，四块牌子全部露出。
+      this.camInspect = damp(this.camInspect ?? 0, inspect ? 1 : 0, 6, dt);
+      const ins = this.camInspect;
+
+      // 矮屏（手机横屏 / 小窗口）的垂直视野更小，同样的抬高量会把路牌推得很远。
+      // 按逻辑视口高度补偿：矮屏抬得少、也不后撤，牌才保持够大。
+      const vpH = viewport().h;
+      const roomy = THREE.MathUtils.clamp((vpH - 360) / 300, 0, 1);   // 360 → 0，660+ → 1
+      const lift = 1.5 + roomy * 1.4;      // 1.5 .. 2.9
+      const back = roomy * 2.4;            // 0 .. 2.4（矮屏不后撤）
+
       const targetFov = 54
         + (fever ? 7 : 0)
         + (dashing ? 11 : 0)
         + Math.min(5, Math.max(0, (speed - 18) * 0.4))
         + this.rider.jumpY * 1.4;
-      this.camera.fov = damp(this.camera.fov, targetFov, 7, dt);
+      this.camera.fov = damp(this.camera.fov, targetFov + ins * 3, 7, dt);
       this.camera.updateProjectionMatrix();
 
       this.camX = damp(this.camX, this.riderX * 0.78, 8.5, dt);
@@ -240,10 +256,11 @@ export class World3D {
       const targetRoll = THREE.MathUtils.clamp(-lateralVel * 0.0042, -0.052, 0.052);
       this.camRoll = damp(this.camRoll, targetRoll, 9, dt);
 
-      this.camera.position.set(this.camX + sx, this.camY + sy, 5.85);
+      const camZ = 5.85 + ins * back;
+      this.camera.position.set(this.camX + sx, this.camY + ins * lift + sy, camZ);
       this.camera.lookAt(
         this.riderX * 0.55 + this.curveX * 1.1,
-        1.55 + this.rider.jumpY * 0.25,
+        (1.55 + this.rider.jumpY * 0.25) * (1 - ins) + 0.75 * ins,
         -16,
       );
       this.camera.rotation.z += this.camRoll;

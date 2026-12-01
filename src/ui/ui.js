@@ -7,11 +7,11 @@ import { FireworksShow } from './fireworks.js';
 const LANE_MARKS = ['●', '▲', '■', '★'];
 
 export class UIController {
-  constructor({ store, sound, world3d, onStartWorld, onLanePick, onDash, onJump, onReplayAudio, onPause, onResume, onRestart, onQuitToMap }) {
+  constructor({ store, sound, world3d, onStartWorld, onSubmit, onLanePick, onJump, onReplayAudio, onPause, onResume, onRestart, onQuitToMap }) {
     this.store = store;
     this.sound = sound;
     this.world3d = world3d;
-    this.handlers = { onStartWorld, onLanePick, onDash, onJump, onReplayAudio, onPause, onResume, onRestart, onQuitToMap };
+    this.handlers = { onStartWorld, onSubmit, onLanePick, onJump, onReplayAudio, onPause, onResume, onRestart, onQuitToMap };
 
     this.screens = {
       home: document.getElementById('screen-home'),
@@ -35,36 +35,24 @@ export class UIController {
 
     // 旋转/改窗口会换掉 compact/tiny 档位，题面字号的内联值要重新按新卡片宽算，
     // 否则转过屏幕后长单词仍按旧档位的字号排，会溢出或过小。
-    // 选项释义同理：档位变了，按钮宽度和允许行数都变，必须一起重排。
     let refitTimer = null;
     window.addEventListener('resize', () => {
       clearTimeout(refitTimer);
-      refitTimer = setTimeout(() => {
-        this.fitPromptMain();
-        this.fitLaneLabels();
-      }, 120);
-    });
-
-    // 选项用自托管艺术字（ZCOOL KuaiLe），首帧可能还在下载，此时 fitLaneLabels
-    // 量到的是回退字体（PingFang）的宽度 —— 它的字面更宽，缩出来的字号偏小。
-    // 字体就位后必须重量一次，否则整局选项都停在小一号。
-    // 用 loadingdone 而不是 fonts.ready：后者只覆盖启动时那一批，
-    // 首屏没用到选项、字体到后面才被请求时不会再触发。
-    document.fonts?.addEventListener?.('loadingdone', () => {
-      this.fitPromptMain();
-      this.fitLaneLabels();
+      refitTimer = setTimeout(() => this.fitPromptMain(), 120);
     });
   }
 
   /** 一次性抓取所有高频访问节点，避免 HUD 每帧重排查询 */
   _cacheElements() {
     const byId = (id) => document.getElementById(id);
-    const laneBtns = Array.from(document.querySelectorAll('#lane-controls .lane-btn'));
     return {
       hudProgress: byId('hud-progress'),
       hudStars: byId('hud-stars'),
       hudCombo: byId('hud-combo'),
       gateFill: byId('gate-dist-fill'),
+      timerTrack: byId('timer-track'),
+      promptTimer: byId('prompt-timer'),
+      submitBtn: byId('btn-submit'),
       feverFill: byId('fever-fill'),
       feverBox: byId('fever-box'),
       speedLines: byId('speed-lines'),
@@ -77,8 +65,6 @@ export class UIController {
       promptModeTag: byId('prompt-mode-tag'),
       promptMain: byId('prompt-main'),
       promptSub: byId('prompt-sub'),
-      laneLabels: [0, 1, 2, 3].map((i) => byId(`lane-label-${i}`)),
-      laneBtns,
       countdownOverlay: byId('countdown-overlay'),
       countdownText: byId('countdown-text'),
       pauseOverlay: byId('pause-overlay'),
@@ -86,6 +72,7 @@ export class UIController {
       resultTitle: byId('result-title'),
       resCorrect: byId('res-correct'),
       resPoints: byId('res-points'),
+      resTime: byId('res-time'),
       resultRank: byId('result-rank'),
       rankLabel: byId('rank-label'),
       rankPos: byId('rank-pos'),
@@ -160,13 +147,8 @@ export class UIController {
     document.getElementById('btn-jump').addEventListener('click', () => {
       this.handlers.onJump();
     });
-    document.getElementById('btn-dash').addEventListener('click', () => {
-      this.handlers.onDash();
-    });
-    this.el.laneBtns.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        this.handlers.onLanePick(Number(btn.dataset.lane));
-      });
+    this.el.submitBtn?.addEventListener('click', () => {
+      this.handlers.onSubmit();
     });
 
     // Pause overlay
@@ -511,18 +493,38 @@ export class UIController {
     }
     this.fitPromptMain();
 
-    q.options.forEach((opt, i) => {
-      const lbl = this.el.laneLabels[i];
-      if (lbl) lbl.textContent = opt.label;
-    });
-    // 新题：清掉上一题的判对/判错标记
-    this.clearAnswerMarks();
-    this.fitLaneLabels();
+    // 选项释义现在直接画在 3D 路牌上（见 world/entities.js drawOptionCard），
+    // HTML 这一侧不再有可复制的选项文本 —— 唯一来源就是那四块牌子。
+    // 计时条复位：新题还在「驶来」阶段，倒计时不启动。
+    this._setTimerVisible(false);
 
     // 题卡入场：旧内容退场不遮挡新题预读
     card.classList.remove('prompt-in');
     void card.offsetWidth;
     card.classList.add('prompt-in');
+  }
+
+  /** 倒计时条与数字：只在「停在路牌前」阶段显示 */
+  _setTimerVisible(show) {
+    if (this._timerShown === show) return;
+    this._timerShown = show;
+    this.el.timerTrack?.classList.toggle('idle', !show);
+    if (this.el.promptTimer) this.el.promptTimer.textContent = show ? this.el.promptTimer.textContent : '--';
+  }
+
+  /**
+   * 作答阶段切换：'approach'（驶来，不能提交）/ 'await'（停住，可提交）/ 'resolved'。
+   * 提交按钮在 await 之前是禁用态 —— 抢按一下不该把题浪费掉。
+   */
+  setAnswerPhase(phase) {
+    this._answerPhase = phase;
+    const ready = phase === 'await';
+    if (this.el.submitBtn) {
+      this.el.submitBtn.disabled = !ready;
+      this.el.submitBtn.classList.toggle('ready', ready);
+    }
+    this._setTimerVisible(ready);
+    if (this.el.promptCard) this.el.promptCard.classList.toggle('awaiting', ready);
   }
 
   /**
@@ -552,90 +554,6 @@ export class UIController {
     }
   }
 
-  /**
-   * 中文释义自适应字号：在不截断的前提下尽量大，且不超过允许行数。
-   *
-   * 车道选项是「（警报）响起；（食物）变质」这类长释义，固定字号必然溢出；
-   * 而选项被截掉就等于题目无解，所以「完整显示」是硬要求。
-   *
-   * 判定必须用「行数」而不是「有没有溢出」：
-   * .lane-label 高度自适应，scrollHeight 永远等于 clientHeight，
-   * 拿溢出做判据会导致字号一次都不缩、按钮被撑到顶穿屏幕。
-   *
-   * 策略：
-   *   1) 从 CSS 字号往下试，取第一个「行数 ≤ MAX_ROWS」的字号（下限 11px）；
-   *   2) 若 11px 仍超过 MAX_ROWS（极窄屏 + 最长四选项），就按实际行数长高 ——
-   *      完整可见优先于高度整齐，绝不裁字；
-   *   3) 四个按钮统一高度，视觉上对齐。
-   *
-   * 起点取 CSS 计算值（不是硬编码 16px）：手机端 CSS 本就把字号压到 11–13px，
-   * 从这里往下试才不会把字反而放大。
-   *
-   * 只在换题时调用（不是每帧），量一次高度对性能无影响。
-   */
-  fitLaneLabels() {
-    // 下限 12px：这个字号下中文字已经是「能认」，再小就只是「能猜」。
-    // 释义实测最长 7 字、中位数 2 字，正常不会触到这个底。
-    const MIN_FS = 12;
-    // 手机横屏逻辑高度紧张，给 2 行；桌面宽松，允许 3 行
-    const MAX_ROWS = document.documentElement.classList.contains('compact-ui') ? 2 : 3;
-
-    let maxRows = 1;
-    let lineH = 0;
-
-    const results = this.el.laneLabels.map((lbl) => {
-      if (!lbl) return null;
-      const box = lbl.closest('.lane-btn');
-      if (!box) return null;
-      // 每次测量前清掉上一题的痕迹
-      box.style.minHeight = '';
-      lbl.style.fontSize = '';
-
-      // 宽度为 0：还没布局（或不在 HUD），跳过测量
-      if (!lbl.clientWidth) return null;
-
-      const base = parseFloat(getComputedStyle(lbl).fontSize) || 16;
-      const rowsAt = (fs) => {
-        lbl.style.fontSize = `${fs}px`;
-        const lh = parseFloat(getComputedStyle(lbl).lineHeight) || fs * 1.16;
-        return { rows: Math.max(1, Math.round(lbl.scrollHeight / lh)), lh };
-      };
-
-      let chosen = MIN_FS;
-      let measured = rowsAt(base);
-      if (measured.rows <= MAX_ROWS) {
-        chosen = base;
-      } else {
-        for (let fs = base - 0.5; fs >= MIN_FS; fs -= 0.5) {
-          const m = rowsAt(fs);
-          chosen = fs;
-          measured = m;
-          if (m.rows <= MAX_ROWS) break;
-        }
-        // 循环里最后一次 setFontSize 才是生效值，确保与 chosen 一致
-        measured = rowsAt(chosen);
-      }
-      lbl.style.fontSize = `${chosen}px`;
-
-      lineH = Math.max(lineH, measured.lh);
-      maxRows = Math.max(maxRows, measured.rows);
-      return { box };
-    });
-
-    // 按真实行数给足高度：即便缩到 MIN_FS 仍超过 MAX_ROWS，按钮也会向下长高，
-    // 文字永远不会被 overflow 裁掉（选项必须完整可见）。
-    // 下限取当前 CSS 的 min-height（手机 56–58px），这样单行短释义也能占满高度、
-    // 形成一排厚实的「作答条」，而不是四个高度参差的细条。
-    if (lineH) {
-      const cssMin = results.find((r) => r)?.box;
-      const floor = cssMin ? parseFloat(getComputedStyle(cssMin).minHeight) || 44 : 44;
-      const h = Math.max(floor, Math.round(maxRows * lineH + 20));
-      results.forEach((r) => {
-        if (r) r.box.style.minHeight = `${h}px`;
-      });
-    }
-  }
-
   showRideTip() {
     const tip = document.getElementById('ride-tip');
     if (!tip) return;
@@ -656,10 +574,23 @@ export class UIController {
     this._pulseOnIncrease(this.el.hudStars, hud.stars, { duration: 420, showDelta: true });
     this._pulseOnIncrease(this.el.hudCombo, hud.combo, { duration: 200 });
 
-    const gp = Math.round(hud.gateProgress * 100);
-    if (this._lastGate !== gp) {
-      this._lastGate = gp;
-      this.el.gateFill.style.width = `${gp}%`;
+    // 倒计时：宽度按剩余比例回缩，数字显示一位小数。
+    // 只在「停在路牌前」显示（见 setAnswerPhase），驶来阶段是空条。
+    const tr = Math.round((hud.timeRatio ?? 1) * 100);
+    if (this._lastTimer !== tr) {
+      this._lastTimer = tr;
+      this.el.gateFill.style.width = `${tr}%`;
+    }
+    const tText = hud.phase === 'await' ? `${(hud.timeLeft ?? 0).toFixed(1)}s` : '--';
+    if (this._lastTimerText !== tText) {
+      this._lastTimerText = tText;
+      if (this.el.promptTimer) this.el.promptTimer.textContent = tText;
+    }
+    // 剩 3 秒进紧急态：变色 + 脉冲，给一个「该出手了」的强信号
+    const urgent = hud.phase === 'await' && (hud.timeLeft ?? 99) <= 3.0;
+    if (this._lastUrgent !== urgent) {
+      this._lastUrgent = urgent;
+      this.el.promptCard?.classList.toggle('time-up', urgent);
     }
 
     const fr = Math.round(hud.feverRatio * 100);
@@ -676,8 +607,6 @@ export class UIController {
       this._lastBoosted = hud.boosted;
       this.el.speedLines.classList.toggle('active', Boolean(hud.boosted));
     }
-
-    this.highlightLaneBtn(hud.lane);
   }
 
   /**
@@ -763,35 +692,6 @@ export class UIController {
     el._rollRaf = requestAnimationFrame(step);
   }
 
-  highlightLaneBtn(laneIdx) {
-    if (this._lastLane === laneIdx) return;
-    this._lastLane = laneIdx;
-    this.el.laneBtns.forEach((btn) => {
-      const on = Number(btn.dataset.lane) === laneIdx;
-      btn.classList.toggle('active', on);
-      btn.setAttribute('aria-pressed', String(on));
-    });
-  }
-
-  /**
-   * 判定结果标在底部那排选项上：正解绿、选错的红。
-   *
-   * 3D 门只在最后一瞬近到看得清，判定结果如果只画在门上（绿框 + ✓），
-   * 孩子其实看不到 —— 而底部这排中文一直是全屏最清楚的一块。
-   * 所以答案反馈也必须落在这里。
-   */
-  markAnswer(correctLane, pickedLane) {
-    this.el.laneBtns.forEach((btn) => {
-      const lane = Number(btn.dataset.lane);
-      btn.classList.toggle('is-correct', lane === correctLane);
-      btn.classList.toggle('is-wrong', lane === pickedLane && lane !== correctLane);
-    });
-  }
-
-  clearAnswerMarks() {
-    this.el.laneBtns.forEach((btn) => btn.classList.remove('is-correct', 'is-wrong'));
-  }
-
   showFeedback({ correct, title, detail }) {
     const banner = this.el.feedbackBanner;
     banner.classList.remove('hidden', 'wrong', 'right');
@@ -831,6 +731,14 @@ export class UIController {
 
     this.renderRank(res.rank);
     this.renderMistakes(res.history || []);
+
+    // 本局用时：一行「用时」，与正确率、得分并列 —— 计时机制下这是玩家最关心的一项
+    if (this.el.resTime) {
+      const sec = Math.max(0, Math.round(res.elapsedSec || 0));
+      const m = Math.floor(sec / 60);
+      const s = sec % 60;
+      this.el.resTime.textContent = m > 0 ? `${m}m ${String(s).padStart(2, '0')}s` : `${s}s`;
+    }
 
     this.showScreen('result');
     this.playResultAnimations(res);

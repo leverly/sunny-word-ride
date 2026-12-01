@@ -9,24 +9,41 @@ const SPEED_MAP = {
 
 const GATE_SPAWN_Z = -74;
 
-// 认知窗口基准：题面阅读/听辨的基础思考时间（秒）
-// 实际窗口 = 基准 × 题目认知负荷(load) × DDA 系数
+// ── 停靠式答题 ──
 //
-// 原来 3.15s：门从 -74 以 19u/s 驶来天然就要 3.9s，窗口反而比自然行驶还短，
-// 于是「先慢下来读题」的补足逻辑永远进不去（deficit 恒为负）——
-// 孩子看到的是题目一出现就全速冲过来，最后不到 1 秒才来得及对比四个释义。
-// 4.6s 让读题真的有一个「先慢后快」的节奏。
-const THINK_BASE = 4.6;
+// 玩法改成：路牌迎着玩家驶来 → 车停在牌前 → 换道选好 → 回车提交 → 才继续骑。
+// 所以不再需要「边骑边挤出读题时间」那套减速逻辑（THINK_BASE / holdSlow 已删除）：
+// 读题时间是玩家自己掌握的，引擎只需要一个明确的停靠点和超时兜底。
+//
+// 停靠线 -9.5：约在屏幕 60% 高度处，四块牌完整可见、又不被底部按钮压住。
+//
+// 矮屏（手机横屏，逻辑高 < 430）垂直视野小，同一块牌子在屏幕上反而更大，
+// 骑手相对更"高"，中间那条道会被身体压住 20%。所以矮屏停得更远（-11.5），
+// 让骑手在屏幕上缩下去，四块牌都在他头顶以上。
+const GATE_STOP_Z = -9.5;
+const GATE_STOP_Z_SHORT = -11.5;
 
-// 减速段每持续 1 秒，只在总时长上多买到约 0.33 秒：
-// 速度是按 0.34x → 1x 线性恢复的（见 currentSpeed），平均只损失 67% 的位移，
-// 所以「缺 1 秒就慢 1 秒」是错的，要除以这个损失率才补得足。
-const CRAWL_LOSS_RATE = 0.33;
-// 减速段最长 2.6 秒：再长就变成「卡住不走」，违背骑行的节奏感。
-const CRAWL_MAX = 2.6;
+function stopLine() {
+  const vpH = typeof document !== 'undefined'
+    ? (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--vp-h')) || 390)
+    : 390;
+  return vpH < 430 ? GATE_STOP_Z_SHORT : GATE_STOP_Z;
+}
+
+// 每题作答上限（秒）。超时按「当前所在车道」判定 —— 孩子手慢不该白丢分，
+// 停在哪条道就当他选了哪条。连错时 DDA 会放宽这个上限（见 timeLimit）。
+const TIME_LIMIT = 12;
+
+// 判定后继续骑行多久再出下一题：留出看清正解/错选反馈的时间
+const RIDE_OUT = 1.25;
 
 // 每局单词数：一局固定 30 个词，结算后按本局得分排进个人榜
 export const ROUND_SIZE = 30;
+
+// 计分：基础分 × 速度系数。速度系数在 0 秒时 2.0×，到 TIME_LIMIT 时降到 1.0×，
+// 中间连续变化 —— 不必卡在整秒档位，答得快就真的赚得多。
+const BASE_POINTS = 10;
+const BOSS_POINTS = 20;
 
 export class RideEngine {
   constructor({ world3d, store, sound, callbacks }) {
@@ -47,9 +64,15 @@ export class RideEngine {
     this.feverTimer = 0;
     this.feverCharge = 0; // 0..3
 
+    // ── 停靠式答题的状态机 ──
+    // 'approach' 路牌驶来 → 'await' 停在牌前等待作答 → 'resolved' 已判定、继续骑
+    this.phase = 'approach';
+    this.qTimer = 0;        // 本题已用时（只在 await 期间累加）
+    this.lastAnswerMs = 0;  // 本题真实作答耗时，用于结算与调试
+    this.roundElapsed = 0;  // 本局总用时（秒）
+
     // Track boosts
     this.boostPadTimer = 0;
-    this.dashActive = false;
 
     this.combo = 0;
     this.maxCombo = 0;
@@ -64,10 +87,6 @@ export class RideEngine {
     // ── DDA 动态难度（ZPD 75%–85%）──
     this.recent = [];      // 最近的作答结果
     this.dda = 0;          // -1 .. +1，0 = 标称难度
-
-    // ── 认知时间窗口 ──
-    this.holdSlow = 0;     // 剩余「减速让路」秒数
-    this.holdTotal = 0;
 
     // ── 当场救赎：答错的词 3 题后重现 ──
     this.redemptions = []; // [{ wordItem, at }]
@@ -123,7 +142,6 @@ export class RideEngine {
     this.feverTimer = 0;
     this.feverCharge = 0;
     this.boostPadTimer = 0;
-    this.dashActive = false;
 
     this.combo = 0;
     this.maxCombo = 0;
@@ -134,9 +152,12 @@ export class RideEngine {
 
     this.recent = [];
     this.dda = opts.dda ?? 0;
-    this.holdSlow = 0;
-    this.holdTotal = 0;
     this.redemptions = [];
+
+    this.phase = 'approach';
+    this.qTimer = 0;
+    this.lastAnswerMs = 0;
+    this.roundElapsed = 0;
 
     this.state = 'countdown';
     this.countdownTimer = 1.85;
@@ -189,16 +210,12 @@ export class RideEngine {
 
   get currentSpeed() {
     if (this.state !== 'riding') return 0;
+    // 停在路牌前作答：世界冻结（车轮停转 = 「停在路口」，符合直觉）
+    if (this.phase === 'await') return 0;
     let spd = this.baseSpeed * this.ddaSpeedMul;
     if (this.isFever) spd *= 1.18;
     if (this.boostPadTimer > 0) spd *= 1.25;
-    if (this.dashActive) spd *= 2.35;
     if (this.slowmoTimer > 0) spd *= 0.38;
-    // 认知窗口：入场时先慢速滑行，让孩子把题读完再进入判定
-    if (this.holdSlow > 0 && this.holdTotal > 0) {
-      const t = this.holdSlow / this.holdTotal;      // 1 → 0
-      spd *= 0.34 + (1 - t) * 0.66;                  // 0.34x 平滑回到 1x
-    }
     return spd;
   }
 
@@ -208,31 +225,40 @@ export class RideEngine {
     if (next !== this.lane) {
       this.lane = next;
       this.sound.playLane();
-      this.cb.onLaneChange(this.lane);
+      this.cb.onLaneChange?.(this.lane);
     }
   }
 
-  setLane(idx, allowDashIfSame = false) {
+  setLane(idx, submitIfSame = false) {
     if (this.state !== 'riding' && this.state !== 'countdown') return;
     const next = Math.max(0, Math.min(LANE_COUNT - 1, idx));
     if (next !== this.lane) {
       this.lane = next;
       this.sound.playLane();
-      this.cb.onLaneChange(this.lane);
-    } else if (allowDashIfSame && this.state === 'riding') {
-      this.dashToGate();
+      this.cb.onLaneChange?.(this.lane);
+    } else if (submitIfSame) {
+      // 点自己已经站的那条道 = 确认提交（触屏上的「就选这条」）
+      this.submitAnswer();
     }
   }
 
-  dashToGate() {
-    if (this.state !== 'riding' || this.dashActive) return;
-    if (this.activeGate && !this.activeGate.resolved && this.activeGate.z < -6) {
-      this.dashActive = true;
-      this.sound.playDash();
-      this.world3d.vfx.burst(LANE_X[this.lane], 1.1, 0.3, 18, [0xffd166, 0x38b6ff, 0xffffff]);
-      this.cb.onFloatingText('⚡ DASH!', '#ffd166');
-      this.cb.onHudUpdate(this.getHudState());
-    }
+  /**
+   * 提交当前作答：按所在车道判定。
+   *
+   * 只在 'await'（已停在路牌前）生效 —— 还在驶来的路上按回车不判定，
+   * 否则孩子抢按一下就把这道题浪费了。
+   * 超时也走同一条路径（按当前车道判），只是标记 timedOut 用于反馈文案。
+   */
+  submitAnswer(fromTimeout = false) {
+    if (this.state !== 'riding') return false;
+    if (this.phase !== 'await') return false;
+    this._resolveGate(this.activeGate, { timedOut: fromTimeout });
+    return true;
+  }
+
+  /** 本题作答上限：连错时 DDA 放宽，避免越错越急 */
+  get timeLimit() {
+    return TIME_LIMIT * (1 - Math.min(0, this.dda) * 0.25);
   }
 
   jump() {
@@ -279,14 +305,10 @@ export class RideEngine {
     this._speakTimers = [];
   }
 
-  /** 本局应给这个题目多长的思考窗口 */
-  _thinkWindow(q) {
-    const load = q?.load ?? 1.0;
-    // 连续出错的孩子额外延长窗口，避免越错越急
-    const scaffold = this.dda < -0.2 ? 1 + Math.abs(this.dda) * 0.3 : 1;
-    return THINK_BASE * load * this.ddaThinkMul * scaffold;
-  }
-
+  /**
+   * 换车道没有次数限制，但作答期间不许再「冲刺跳过题目」——
+   * 旧版的冲刺是给边骑边答挤出读题时间用的，现在车会停下等，用不上了。
+   */
   _spawnNextGate() {
     if (this.qIndex >= this.questions.length) {
       this._finishRound();
@@ -318,23 +340,14 @@ export class RideEngine {
       this.world3d.extras.spawnCone(otherLane, -28);
     }
 
-    // 认知时间匹配：如果自然行驶时间不够读完题，开场先减速滑行补足。
-    // 减速段必须限长（CRAWL_MAX），否则长短语题会把整段路拖成龟速；
-    // 剩下的缺口靠 THINK_BASE 本身覆盖。
-    const natural = Math.abs(GATE_SPAWN_Z) / Math.max(1, this.baseSpeed * this.ddaSpeedMul);
-    const deficit = this._thinkWindow(q) - natural;
-    if (deficit > 0.1) {
-      // 缺多少「真实秒数」，就要减速多少秒 ÷ 每秒损失率
-      const crawl = Math.min(CRAWL_MAX, deficit / CRAWL_LOSS_RATE);
-      this.holdTotal = crawl;
-      this.holdSlow = crawl;
-    } else {
-      this.holdTotal = 0;
-      this.holdSlow = 0;
-    }
+    // 新题：从头开始计时，进入「驶来」阶段
+    this.phase = 'approach';
+    this.qTimer = 0;
+    this.lastAnswerMs = 0;
 
     this._autoSpeak(q);
     this.cb.onQuestionChange(q, this.qIndex + 1, this.questions.length, isBoss);
+    this.cb.onAnswerPhase?.('approach');
   }
 
   /** 把答错的词排进「当场救赎」队列：3 题后以同一题型重现 */
@@ -364,20 +377,31 @@ export class RideEngine {
     this.redemptions.push({ wordItem, at: slot });
   }
 
-  _resolveGate(gate) {
-    const wasDash = this.dashActive;
-    this.dashActive = false;
+  /**
+   * 判定这一题。
+   *
+   * @param {object} gate     当前路牌
+   * @param {{timedOut?: boolean}} opts  超时提交时由 update() 传入
+   */
+  _resolveGate(gate, opts = {}) {
+    const timedOut = Boolean(opts.timedOut);
     // 本题已判定：停掉还没到点的补读，别再念上一题的词
     this._clearSpeakTimers();
     const q = gate.question;
     const correct = this.lane === q.answerIndex;
 
+    // 本题真实作答耗时：从「停稳」到「提交」，不含驶来的那段路
+    const answerTime = Math.min(this.qTimer, this.timeLimit);
+    this.lastAnswerMs = Math.round(answerTime * 1000);
+
     gate.reveal(this.lane);
-    // 判定结果同步标到底部那排选项上：3D 门只有最后一瞬看得清，
-    // 答案反馈必须落在孩子真正看的那块屏幕上。
-    this.cb.onAnswerMark?.({ correctLane: q.answerIndex, pickedLane: this.lane });
     this.store.recordWordResult(q.wordItem.id, correct);
-    this.history.push({ wordItem: q.wordItem, correct, picked: q.options[this.lane]?.label });
+    this.history.push({
+      wordItem: q.wordItem,
+      correct,
+      picked: q.options[this.lane]?.label,
+      ms: this.lastAnswerMs,
+    });
 
     // ── DDA：滚动正确率 → 难度档位 ──
     this.recent.push(correct ? 1 : 0);
@@ -395,9 +419,13 @@ export class RideEngine {
       this.combo++;
       if (this.combo > this.maxCombo) this.maxCombo = this.combo;
 
-      const baseEarned = gate.isBoss ? 12 : 3;
-      const dashBonus = wasDash ? 2 : 0;
-      const earned = (this.isFever ? baseEarned + 2 : baseEarned) + dashBonus;
+      // 计分 = 基础分 × 速度系数。
+      // 速度系数 2.0×（立刻答）→ 1.0×（压到时限才答），中间连续变化：
+      // 不卡整秒档位，孩子答快一点就真的多拿一点。
+      const base = gate.isBoss ? BOSS_POINTS : BASE_POINTS;
+      const speedMul = 1 + Math.max(0, this.timeLimit - answerTime) / this.timeLimit;
+      const feverMul = this.isFever ? 1.5 : 1;
+      const earned = Math.round(base * speedMul * feverMul);
       this.roundStars += earned;
 
       if (!this.isFever) {
@@ -412,14 +440,15 @@ export class RideEngine {
       }
 
       this.world3d.rider.triggerCheer();
-      this.world3d.shake(gate.isBoss ? 0.22 : wasDash ? 0.14 : 0.08);
-      this.world3d.vfx.burst(LANE_X[this.lane], 2.2, -0.5, gate.isBoss ? 68 : wasDash ? 46 : 36);
+      this.world3d.shake(gate.isBoss ? 0.22 : 0.08);
+      this.world3d.vfx.burst(LANE_X[this.lane], 2.2, -0.5, gate.isBoss ? 68 : 36);
       this.sound.playCorrect(this.combo);
 
       // 成长型思维文案：夸节奏与进步，不夸「聪明」
+      const fast = answerTime <= this.timeLimit * 0.35;
       const praise = gate.isBoss
         ? 'Chest opened!'
-        : wasDash ? '⚡ Quick answer!' : this.combo >= 5 ? 'MEGA COMBO!' : this.combo >= 3 ? 'Nice rhythm!' : 'Correct!';
+        : fast ? '⚡ Lightning fast!' : this.combo >= 5 ? 'MEGA COMBO!' : this.combo >= 3 ? 'Nice rhythm!' : 'Correct!';
       this.cb.onFeedback({
         correct: true,
         title: `${praise} +${earned}`,
@@ -427,7 +456,7 @@ export class RideEngine {
         detail: `${q.wordItem.word} · ${q.wordItem.zh}`,
       });
       this.cb.onFloatingText(`+${earned}`, '#ffd166');
-      this.nextGateDelay = gate.isBoss ? 1.4 : 1.05;
+      this.nextGateDelay = gate.isBoss ? 1.5 : RIDE_OUT;
     } else {
       this.combo = 0;
       this.feverCharge = 0;
@@ -440,8 +469,18 @@ export class RideEngine {
         if (this.state === 'riding') this.sound.speak(q.wordItem.word, q.wordItem.audio);
       }, 280);
 
-      // 答错不弹横幅：正解已经由车道卡片高亮（绿框 + ✓）直接指出，
-      // 再叠一条「Almost — here it is」既重复、又会在减速慢放时挡住赛道。
+      // 超时时给一句明确的解释：孩子需要知道「不是答错，是没来得及」，
+      // 否则会以为自己选了错的那条，对错认知就被教反了。
+      if (timedOut) {
+        this.cb.onFeedback({
+          correct: false,
+          title: "Time's up!",
+          detail: `${q.wordItem.word} · ${q.wordItem.zh}`,
+        });
+      }
+
+      // 答错不弹横幅：正解已经由路牌直接变绿 + ✓ 指出，
+      // 再叠一条「Almost — here it is」既重复、又会在慢放时挡住赛道。
       // 纠错靠三处更轻的反馈完成：正解高亮 + 重读单词 + 3 题后当场重现。
 
       // 当场救赎：3 题后重现同一个词
@@ -450,6 +489,8 @@ export class RideEngine {
       this.nextGateDelay = 1.85;
     }
 
+    this.phase = 'resolved';
+    this.cb.onAnswerPhase?.('resolved');
     this.qIndex++;
     this.cb.onHudUpdate(this.getHudState());
   }
@@ -484,6 +525,8 @@ export class RideEngine {
         total,
         worldId: this.worldCfg.id,
         bankId: this.bank?.id,
+        // 总用时只做展示，不参与排名：排名比的是 score，而 score 已含速度加成
+        timeMs: Math.round(this.roundElapsed * 1000),
       });
 
     this.world3d.rider.triggerCheer();
@@ -499,14 +542,14 @@ export class RideEngine {
       history: this.history,
       dda: this.dda,
       rank,
+      elapsedSec: this.roundElapsed,
     });
   }
 
   getHudState() {
-    let gateProgress = 0;
-    if (this.activeGate && !this.activeGate.resolved) {
-      gateProgress = Math.max(0, Math.min(1, (this.activeGate.z - GATE_SPAWN_Z) / (0 - GATE_SPAWN_Z)));
-    }
+    // 倒计时条：只有在「停在牌前」时才有意义，其余阶段留空
+    const limit = this.timeLimit;
+    const timeLeft = this.phase === 'await' ? Math.max(0, limit - this.qTimer) : limit;
     return {
       qNum: Math.min(this.qIndex + 1, this.questions.length || ROUND_SIZE),
       qTotal: this.questions.length || ROUND_SIZE,
@@ -515,9 +558,11 @@ export class RideEngine {
       lane: this.lane,
       fever: this.isFever,
       feverRatio: this.isFever ? this.feverTimer / 10.0 : this.feverCharge / 3.0,
-      gateProgress,
-      dashing: this.dashActive,
-      boosted: this.isFever || this.dashActive || this.boostPadTimer > 0,
+      phase: this.phase,
+      timeLeft,
+      timeLimit: limit,
+      timeRatio: limit > 0 ? timeLeft / limit : 1,
+      boosted: this.isFever || this.boostPadTimer > 0,
     };
   }
 
@@ -548,10 +593,21 @@ export class RideEngine {
     if (this.state === 'riding') {
       if (this.slowmoTimer > 0) this.slowmoTimer = Math.max(0, this.slowmoTimer - dt);
       if (this.boostPadTimer > 0) this.boostPadTimer = Math.max(0, this.boostPadTimer - dt);
-      if (this.holdSlow > 0) this.holdSlow = Math.max(0, this.holdSlow - dt);
       if (this.feverTimer > 0) {
         this.feverTimer = Math.max(0, this.feverTimer - dt);
         if (this.feverTimer === 0) this.sound.setBgmFever(false);
+      }
+
+      this.roundElapsed += dt;
+
+      // ── 停在牌前作答：世界冻结，只推进题目计时 ──
+      if (this.phase === 'await') {
+        this.qTimer += dt;
+        if (this.qTimer >= this.timeLimit) {
+          // 超时：按当前所在车道判定。孩子停在哪儿就当他想选哪儿，
+          // 手慢不该白丢分；同时给一句 "Time's up!" 说明原因。
+          this.submitAnswer(true);
+        }
       }
 
       const spd = this.currentSpeed;
@@ -560,7 +616,9 @@ export class RideEngine {
         targetLane: this.lane,
         speed: spd,
         fever: this.isFever,
-        dashing: this.dashActive,
+        dashing: false,
+        // 停稳作答时把镜头抬高后撤，否则骑手会挡住中间两条道的选项
+        inspect: this.phase === 'await',
         onStar: (sx, sy) => {
           const val = this.isFever ? 2 : 1;
           this.roundStars += val;
@@ -597,8 +655,14 @@ export class RideEngine {
       if (this.activeGate) {
         if (!this.activeGate.resolved) {
           this.activeGate.setHighlight(this.lane);
-          if (this.activeGate.z >= -0.4) {
-            this._resolveGate(this.activeGate);
+          // 驶到停靠线就停住，等玩家提交（回车 / SUBMIT 按钮 / 超时）。
+          // 这里只把 z 钳住，不动 phase —— 判定由 submitAnswer 触发。
+          const stopZ = stopLine();
+          if (this.phase === 'approach' && this.activeGate.z >= stopZ) {
+            this.activeGate.z = stopZ;
+            this.phase = 'await';
+            this.qTimer = 0;
+            this.cb.onAnswerPhase?.('await');
           }
         } else if (this.activeGate.z > 5.5) {
           this.world3d.removeGate(this.activeGate);

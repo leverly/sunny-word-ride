@@ -205,10 +205,12 @@
         <div class="hud-center">
           <div id="prompt-card" class="prompt-card">
             <div class="prompt-top-row">
-              <span id="prompt-mode-tag" class="prompt-mode-tag">LISTEN</span>
-              <div class="gate-dist-track">
+              <span id="prompt-mode-tag" class="prompt-mode-tag">WORD</span>
+              <!-- 答题倒计时：车停在路牌前才开始走，提交/超时后清空 -->
+              <div class="gate-dist-track" id="timer-track">
                 <div id="gate-dist-fill" class="gate-dist-fill"></div>
               </div>
+              <span id="prompt-timer" class="prompt-timer" aria-live="off">--</span>
               <button id="btn-replay-audio" class="speaker-btn" title="Replay audio (R)" aria-label="Replay audio">
                 <svg class="ic"><use href="#ic-sound"/></svg>
               </button>
@@ -245,35 +247,13 @@
         </div>
       </div>
 
-      <div id="ride-tip" class="ride-tip hidden">👆 Tap a lane to switch · Tap again to dash · R to hear it again</div>
+      <div id="ride-tip" class="ride-tip hidden">← → change lane · Enter to submit · R to hear it again</div>
 
-      <!-- Bottom lane buttons + Quick Dash + Jump buttons -->
+      <!-- 底部只剩「提交」和「跳跃」：四个选项已经长在路面立牌上 -->
       <div class="hud-bottom">
-        <div class="lane-controls" id="lane-controls" role="group" aria-label="Answer options">
-          <button class="lane-btn lane-0" data-lane="0" aria-keyshortcuts="1">
-            <span class="lane-mark" aria-hidden="true">●</span>
-            <span class="lane-key">1</span>
-            <span class="lane-label" id="lane-label-0">猫</span>
-          </button>
-          <button class="lane-btn lane-1" data-lane="1" aria-keyshortcuts="2">
-            <span class="lane-mark" aria-hidden="true">▲</span>
-            <span class="lane-key">2</span>
-            <span class="lane-label" id="lane-label-1">狗</span>
-          </button>
-          <button class="lane-btn lane-2" data-lane="2" aria-keyshortcuts="3">
-            <span class="lane-mark" aria-hidden="true">■</span>
-            <span class="lane-key">3</span>
-            <span class="lane-label" id="lane-label-2">鸟</span>
-          </button>
-          <button class="lane-btn lane-3" data-lane="3" aria-keyshortcuts="4">
-            <span class="lane-mark" aria-hidden="true">★</span>
-            <span class="lane-key">4</span>
-            <span class="lane-label" id="lane-label-3">鱼</span>
-          </button>
-        </div>
-        <button id="btn-dash" class="dash-btn" title="Dash to the gate (Enter / ↓)" aria-label="Dash">
-          <svg class="ic"><use href="#ic-bolt"/></svg>
-          <small>DASH</small>
+        <button id="btn-submit" class="submit-btn" title="Submit answer (Enter)" aria-label="Submit answer">
+          <svg class="ic"><use href="#ic-check"/></svg>
+          <small>SUBMIT</small>
         </button>
         <button id="btn-jump" class="jump-btn" title="Jump (Space)" aria-label="Jump">
           <svg class="ic"><use href="#ic-arrow-up"/></svg>
@@ -345,6 +325,8 @@
 
         <p class="result-line">
           <span id="res-correct">0 / 30</span>
+          <span class="result-dot">·</span>
+          <span id="res-time">0s</span>
           <span class="result-dot">·</span>
           <span id="res-points"><span id="res-points-num">+35</span> <svg class="ic star-inline"><use href="#ic-star"/></svg></span>
         </p>

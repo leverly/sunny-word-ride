@@ -26,10 +26,9 @@ function main() {
     callbacks: {
       onCountdown: (txt) => ui?.showCountdown(txt),
       onQuestionChange: (q, num, total, isBoss) => ui?.setQuestion(q, num, total, isBoss),
-      onLaneChange: (lane) => ui?.highlightLaneBtn(lane),
       onHudUpdate: (hud) => ui?.updateHud(hud),
       onFeedback: (fb) => ui?.showFeedback(fb),
-      onAnswerMark: ({ correctLane, pickedLane }) => ui?.markAnswer(correctLane, pickedLane),
+      onAnswerPhase: (phase) => ui?.setAnswerPhase(phase),
       onFloatingText: (text, color) => ui?.showFloatingText(text, color),
       onResult: (res) => {
         ui?.showResult(res);
@@ -57,7 +56,7 @@ function main() {
       engine.startWorld(worldCfg, opts);
     },
     onLanePick: (laneIdx) => engine.setLane(laneIdx, true),
-    onDash: () => engine.dashToGate(),
+    onSubmit: () => engine.submitAnswer(),
     onJump: () => engine.jump(),
     onReplayAudio: () => engine.replayAudio(),
     onPause: () => engine.pause(),
@@ -88,8 +87,11 @@ function main() {
     } else if (k === '1' || k === '2' || k === '3' || k === '4') {
       engine.setLane(Number(k) - 1, true);
       e.preventDefault();
-    } else if (k === 'enter' || k === 'arrowdown' || k === 's') {
-      engine.dashToGate();
+    } else if (k === 'enter') {
+      // 回车 = 提交当前作答（原来是「冲刺」，冲刺已随停靠式答题一起移除）
+      engine.submitAnswer();
+      e.preventDefault();
+    } else if (k === 'arrowdown' || k === 's') {
       e.preventDefault();
     } else if (k === 'r') {
       engine.replayAudio();
@@ -142,12 +144,16 @@ function main() {
     } else if (dy < -32 && Math.abs(dy) > Math.abs(dx) * 1.15) {
       engine.jump();
     } else if (Math.hypot(dx, dy) < 22) {
-      // Tap a lane directly; tapping the same lane again dashes
+      // 点某条道 = 站过去；点自己已站的道 = 提交（触屏上的「就选这条」）
       const ratio = p1.x / w;
       const laneIdx = Math.max(0, Math.min(LANE_COUNT - 1, Math.floor(ratio * LANE_COUNT)));
       engine.setLane(laneIdx, true);
     }
   });
+
+  // 路牌上的释义是用 canvas 画出来再贴到 3D 上的，字体必须已经在内存里，
+  // 否则第一次出题会画成系统黑体，之后再也不会重画（贴图只生成一次）。
+  document.fonts?.load?.('40px "ZCOOL KuaiLe"').catch(() => {});
 
   // Main animation loop
   let prev = performance.now();
