@@ -35,6 +35,12 @@
     <symbol id="ic-flame" viewBox="0 0 24 24">
       <path d="M12.6 2.4c.35 1.9-.3 3.3-1.5 4.6-1.4 1.5-3.3 3.1-3.3 5.9 0 3.5 2.7 6.4 6.2 6.4s6.2-2.9 6.2-6.4c0-2.6-1.3-4.7-2.9-6.2-.25 1.05-.8 1.9-1.7 2.4.5-2.6-.6-5.3-3-6.7Z" fill="currentColor"/>
     </symbol>
+    <symbol id="ic-stopwatch" viewBox="0 0 24 24">
+      <!-- 秒表：冠 + 圆表身 + 指针。计时的唯一隐喻，不要和闹钟混用 -->
+      <path d="M9.4 2.6h5.2a1.1 1.1 0 0 1 0 2.2h-1.5v1.4h-2.2V4.8H9.4a1.1 1.1 0 0 1 0-2.2Z" fill="currentColor"/>
+      <path d="M12 6.4a8.1 8.1 0 1 1 0 16.2 8.1 8.1 0 0 1 0-16.2Zm0 2.2a5.9 5.9 0 1 0 0 11.8 5.9 5.9 0 0 0 0-11.8Z" fill="currentColor"/>
+      <path d="M12.9 9.6v4.3l2.9 1.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </symbol>
     <symbol id="ic-pause" viewBox="0 0 24 24">
       <rect x="7" y="5" width="3.6" height="14" rx="1.7" fill="currentColor"/>
       <rect x="13.4" y="5" width="3.6" height="14" rx="1.7" fill="currentColor"/>
@@ -196,6 +202,11 @@
             <svg class="ic chip-ic flag-ic"><use href="#ic-flag"/></svg>
             <span id="hud-progress">1 / 30</span>
           </div>
+          <!-- 本局计时：这就是成绩本身（越短越强），所以放在最显眼的位置 -->
+          <div class="hud-chip clock-chip" id="clock-chip">
+            <svg class="ic chip-ic clock-ic"><use href="#ic-stopwatch"/></svg>
+            <span id="hud-clock">0:00.0</span>
+          </div>
           <div class="hud-chip star-chip">
             <svg class="ic chip-ic star-ic"><use href="#ic-star"/></svg>
             <span id="hud-stars">0</span>
@@ -273,6 +284,10 @@
             <span class="ps-lbl">Progress</span>
           </div>
           <div class="pause-stat">
+            <span class="ps-val" id="pause-clock">0:00.0</span>
+            <span class="ps-lbl">Time</span>
+          </div>
+          <div class="pause-stat">
             <span class="ps-val" id="pause-stars">0</span>
             <span class="ps-lbl">Stars</span>
           </div>
@@ -314,15 +329,19 @@
 
         <h2 id="result-title" class="result-title">Ride Complete!</h2>
 
+        <!-- 本局耗时就是成绩：单独一行、最大字号 -->
+        <p class="result-time">
+          <svg class="ic time-ic"><use href="#ic-stopwatch"/></svg>
+          <span id="res-time">0:00.0</span>
+        </p>
+
         <p class="result-line">
           <span id="res-correct">0 / 30</span>
           <span class="result-dot">·</span>
-          <span id="res-time">0s</span>
-          <span class="result-dot">·</span>
-          <span id="res-points"><span id="res-points-num">+35</span> <svg class="ic star-inline"><use href="#ic-star"/></svg></span>
+          <span id="res-points"><span id="res-points-num">0</span> <svg class="ic star-inline"><use href="#ic-star"/></svg></span>
         </p>
 
-        <!-- 排名条：最近这次得分在个人榜（历史所有局）里的位置 -->
+        <!-- 排名条：本局耗时在个人榜（历史所有局）里的位置，越短越强 -->
         <div id="result-rank" class="result-rank hidden" role="status" aria-live="polite">
           <span class="rank-ic" aria-hidden="true"><svg class="ic"><use href="#ic-medal"/></svg></span>
           <span class="rank-text">
@@ -330,7 +349,7 @@
             <b id="rank-pos" class="rank-pos">#1</b>
             <span id="rank-of" class="rank-of">of 1 ride</span>
           </span>
-          <span id="rank-best" class="rank-best">Best 0</span>
+          <span id="rank-best" class="rank-best">Best 0:00.0</span>
         </div>
 
         <!-- 本局错题卡：可听读、可当场看解析（错题闭环） -->

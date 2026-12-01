@@ -737,6 +737,9 @@ html, body {
   box-shadow: var(--shadow-md);
   /* 数字滚动时保持等宽，避免气泡左右抖动 */
   font-variant-numeric: tabular-nums;
+  /* 三个 chip 并排后左栏变窄，「1 / 30」会被折成两行 ——
+     宁可让整行整体溢出一点，也不能让「1 /」和「30」分家。 */
+  white-space: nowrap;
 }
 
 /* HUD chip 内图标：与数字视觉重量一致 */
@@ -747,6 +750,38 @@ html, body {
 
 .hud-chip .flag-ic {
   color: #6b7280;
+}
+
+/* 计时 chip：本局耗时就是成绩，所以让数字比其它 chip 更抢眼一点 */
+.hud-chip .clock-ic {
+  color: #2563eb;
+}
+
+.clock-chip {
+  background: linear-gradient(135deg, #eef4ff, #dbe7ff);
+  color: #1e3a8a;
+}
+
+#hud-clock {
+  display: inline-block;
+  min-width: 4.6ch;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 被障碍拖慢：时钟变橙 + 轻微跳动，让「我在亏时间」看得见 */
+.clock-chip.is-slow {
+  background: linear-gradient(135deg, #fff1e0, #ffd9a8);
+  color: #b45309;
+  border-color: #ffe3bd;
+}
+.clock-chip.is-slow .clock-ic {
+  color: #ea7a0c;
+  animation: clock-slow-pulse 0.5s ease-in-out infinite;
+}
+
+@keyframes clock-slow-pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.16); }
 }
 
 .hud-chip .star-ic {
@@ -1276,6 +1311,7 @@ html, body {
 }
 .compact-ui .result-stars-row { font-size: 36px; }
 .compact-ui .result-title { font-size: 19px; margin-top: 2px; }
+.compact-ui .result-time { font-size: 30px; margin-top: 1px; }
 .compact-ui .result-line { font-size: 13px; margin-top: 2px; }
 /* 排名条在矮屏上收成一行，不加滚动高度 */
 .compact-ui .result-rank {
@@ -1316,6 +1352,7 @@ html, body {
 .tiny-ui .result-card { padding: 10px 14px 10px; border-radius: 20px; }
 .tiny-ui .result-stars-row { font-size: 30px; }
 .tiny-ui .result-title { font-size: 17px; }
+.tiny-ui .result-time { font-size: 25px; margin-top: 0; }
 .tiny-ui .result-line { font-size: 12px; }
 .tiny-ui .result-rank { margin-top: 4px; padding: 2px 8px; font-size: 11px; gap: 4px; }
 .tiny-ui .rank-best { font-size: 9.5px; padding: 1px 6px; }
@@ -1352,6 +1389,26 @@ html, body {
   letter-spacing: 0.01em;
 }
 
+/* 本局耗时：这局唯一的成绩，做成结算卡里最大的数字 */
+.result-time {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: 40px;
+  font-weight: 900;
+  color: #1d4ed8;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  line-height: 1.1;
+}
+.result-time .time-ic {
+  width: 0.78em;
+  height: 0.78em;
+  color: #2563eb;
+}
+
 /* 一行摘要：答对数 · 收获星星 */
 .result-line {
   display: flex;
@@ -1384,7 +1441,7 @@ html, body {
 
 .result-dot { color: #cbd5e1; font-weight: 900; }
 
-/* ── 结算页排名条：最近这次得分在个人榜上的位置 ── */
+/* ── 结算页排名条：本局耗时在个人榜上的位置（越短越强）── */
 .result-rank {
   display: flex;
   align-items: center;
@@ -1713,6 +1770,12 @@ html, body {
   top: 34px;
   width: min(340px, calc(var(--vp-w, 844px) * 0.44));
 }
+
+/* 矮屏上 hud-left 有三个 chip（进度 / 计时 / 星星），按最紧的档位再收一点，
+   否则会把中间的题卡挤窄、或者和右侧连击撞上。 */
+.compact-ui .clock-chip { padding-left: 8px; padding-right: 8px; }
+.tiny-ui .hud-chip { font-size: 12px; padding: 3px 8px; gap: 4px; }
+.tiny-ui #hud-clock { min-width: 4.4ch; }
 
 .tiny-ui .prompt-card {
   padding: 4px 9px 5px;

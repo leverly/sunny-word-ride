@@ -538,7 +538,7 @@ export class WordGate {
   }
 }
 
-// ── Track Extras: Stars, Ramps, Boost Pads, Jumpable Cones ──
+// ── Track Extras: Stars, Ramps, Boost Pads, Jumpable Cones, Roadblocks ──
 function makeStarGeo() {
   const shape = new THREE.Shape();
   for (let i = 0; i < 10; i++) {
@@ -560,6 +560,7 @@ export class TrackExtras {
     this.ramps = [];
     this.boostPads = [];
     this.cones = [];
+    this.barriers = [];
 
     this.starGeo = makeStarGeo();
     this.starMat = toonMat(0xffd93d, { emissive: 0xffaa00, emissiveIntensity: 0.45 });
@@ -570,10 +571,12 @@ export class TrackExtras {
     this.ramps.forEach((r) => this.scene.remove(r.mesh));
     this.boostPads.forEach((b) => this.scene.remove(b.mesh));
     this.cones.forEach((c) => this.scene.remove(c.mesh));
+    this.barriers.forEach((b) => this.scene.remove(b.mesh));
     this.stars = [];
     this.ramps = [];
     this.boostPads = [];
     this.cones = [];
+    this.barriers = [];
   }
 
   spawnStarLine(laneIdx, startZ, count = 4, arcHigh = false) {
@@ -653,6 +656,44 @@ export class TrackExtras {
     this.cones.push({ mesh: group, laneIdx, baseX: LANE_X[laneIdx], z, resolved: false });
   }
 
+  /**
+   * 路障：横在整条道上、跳不过去的长挡板。
+   *
+   * 与锥桶的分工要说清：锥桶能跳过（躲开就是奖励），路障跳不过 ——
+   * 唯一躲法是换道。这样「障碍」就有两种，孩子读到形状就知道该怎么应对。
+   * 跳不过靠 height + 碰撞判定实现：水平撞上就减速，垂直位置再高也躲不掉。
+   */
+  spawnBarrier(laneIdx, z) {
+    const group = new THREE.Group();
+    // 横杆：黄黑相间的施工挡板，视觉上明确「不能通过」
+    const plank = new THREE.Mesh(
+      new THREE.BoxGeometry(2.35, 0.62, 0.28),
+      toonMat(0xffc02a),
+    );
+    plank.position.y = 1.05;
+    plank.castShadow = true;
+    group.add(plank);
+
+    for (let i = 0; i < 3; i++) {
+      const stripe = new THREE.Mesh(
+        new THREE.BoxGeometry(0.3, 0.64, 0.3),
+        toonMat(0x2b2d42),
+      );
+      stripe.position.set(-0.75 + i * 0.75, 1.05, 0);
+      group.add(stripe);
+    }
+
+    // 两条支腿：让挡板看起来是立在地上的，而不是飘着
+    for (const sx of [-0.95, 0.95]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.05, 0.16), toonMat(0x9aa7b8));
+      leg.position.set(sx, 0.52, 0);
+      group.add(leg);
+    }
+
+    this.scene.add(group);
+    this.barriers.push({ mesh: group, laneIdx, baseX: LANE_X[laneIdx], z, resolved: false });
+  }
+
   update(dt, time, speed, curveX, curveY, riderX, riderY, opts) {
     const {
       onStar = () => {},
@@ -660,6 +701,7 @@ export class TrackExtras {
       onBoostPad = () => {},
       onConeJump = () => {},
       onConeBump = () => {},
+      onBarrierHit = () => {},
     } = opts;
     const dz = speed * dt;
 
@@ -739,6 +781,25 @@ export class TrackExtras {
       if (c.z > 8) {
         this.scene.remove(c.mesh);
         this.cones.splice(i, 1);
+      }
+    }
+
+    // 6. Roadblocks: 跳不过去，只能换道躲开
+    for (let i = this.barriers.length - 1; i >= 0; i--) {
+      const b = this.barriers[i];
+      b.z += dz;
+      const off = getCurveOffset(b.z, curveX, curveY);
+      b.mesh.position.set(b.baseX + off.x, off.y, b.z);
+
+      // 判定只看水平是否撞上：不读 riderY —— 这就是「跳不过去」的实现，
+      // 不靠把模型做高来假装（跳得够高就会穿过去，反而更怪）。
+      if (!b.resolved && Math.abs(b.z) < 1.3 && Math.abs(b.baseX - riderX) < 1.5) {
+        b.resolved = true;
+        onBarrierHit(b.baseX);
+      }
+      if (b.z > 9) {
+        this.scene.remove(b.mesh);
+        this.barriers.splice(i, 1);
       }
     }
 

@@ -58,8 +58,9 @@ function defaultState() {
     wordSched: {},
     // 错题本：答错的词 id 集合（答对两次后移出），同样带考试前缀
     mistakes: {},
-    // 个人排行榜：按考试各一张榜，每局结束记一条 { at, score, correct, total, worldId, bankId }
-    //   score = 本局总星数（结算页「+N」的那个得分），排名按它从高到低算
+    // 个人排行榜：按考试各一张榜，每局结束记一条 { at, timeMs, correct, total, stars, worldId, bankId }
+    //   本局成绩 = 完成整局的耗时 timeMs，越短越强，排名按它从小到大算
+    //   stars 是本局路上捡到的星星数（只做货币，不参与排名）
     runsByExam: { ket: [], pet: [] },
     // 当前词库：examId 决定用哪套词，bankByExam 记住每套考试上次练到哪一档
     examId: DEFAULT_EXAM_ID,
@@ -80,9 +81,21 @@ function migrateWordKeys(map) {
   return out;
 }
 
+// 排行榜只收「有耗时」的局：计时本位的榜上，一条没有耗时的成绩无法排序。
+// 旧版按得分记的局（只有 score）在这里被丢掉 —— 见 _load 里的说明。
 function sanitizeRuns(list) {
   return Array.isArray(list)
-    ? list.filter((r) => r && Number.isFinite(Number(r.score)))
+    ? list
+      .filter((r) => r && Number.isFinite(Number(r.timeMs)) && Number(r.timeMs) > 0)
+      .map((r) => ({
+        at: Number(r.at) || 0,
+        timeMs: Math.round(Number(r.timeMs)),
+        correct: Math.max(0, Math.round(Number(r.correct) || 0)),
+        total: Math.max(0, Math.round(Number(r.total) || 0)),
+        stars: Math.max(0, Math.round(Number(r.stars) || 0)),
+        worldId: r.worldId,
+        bankId: r.bankId,
+      }))
     : [];
 }
 
@@ -114,7 +127,9 @@ export class GameStore {
       }
       const examId = getExamById(parsed.examId || legacyBank?.examId || base.examId).id;
 
-      // 排行榜：新存档按考试分开；旧存档是一条扁平 runs，归入 PET
+      // 排行榜：新存档按考试分开；旧存档是一条扁平 runs，归入 PET。
+      // 旧的「按得分」局没有 timeMs，会被 sanitizeRuns 丢掉 —— 计时本位的榜
+      // 无法给一条没有耗时的成绩排序，保留它只会让名次算错。
       const runsByExam = { ...base.runsByExam };
       if (parsed.runsByExam && typeof parsed.runsByExam === 'object') {
         for (const exam of Object.keys(base.runsByExam)) {
@@ -358,20 +373,22 @@ export class GameStore {
   /**
    * 记一局成绩，并算出它在个人排行榜上的名次。
    *
-   * 得分 = 本局总星数（结算页「+N」），同一场考试内跨档位、跨场景统一记一张榜：
-   * 孩子关心的是「这次比我自己以前所有局打得怎么样」。
+   * 成绩 = 本局耗时（timeMs），越短越强。同一场考试内跨档位、跨场景统一记一张榜：
+   * 孩子关心的是「这次比我自己以前所有局快多少」。
    * KET 与 PET 的榜分开——两套词难度不同，混在一起比没有意义。
-   * 同分并列（同分时再比答对数，都相同则共享同一名次）。
+   * 同耗时并列（再比答对数，都相同则共享同一名次）。
    *
-   * @returns {{rank:number, total:number, best:number, isBest:boolean}}
+   * @returns {{rank:number, total:number, best:number|null, isBest:boolean}}
+   *   best 是最佳耗时（ms），榜上空着时为 null
    */
-  recordRun({ score, correct = 0, total = 0, worldId, bankId }) {
+  recordRun({ timeMs, correct = 0, total = 0, stars = 0, worldId, bankId }) {
     const bank = bankId ? getBankById(bankId) : this.currentBank;
     const run = {
       at: Date.now(),
-      score: Math.max(0, Math.round(Number(score) || 0)),
+      timeMs: Math.max(0, Math.round(Number(timeMs) || 0)),
       correct: Math.max(0, Math.round(Number(correct) || 0)),
       total: Math.max(0, Math.round(Number(total) || 0)),
+      stars: Math.max(0, Math.round(Number(stars) || 0)),
       worldId: worldId || this.data.worldId,
       bankId: bank.id,
     };
@@ -393,19 +410,27 @@ export class GameStore {
     return this._runsOf(examId).length;
   }
 
-  /** 某一局在榜上的名次：比我高的局数 + 1（只在同一场考试内比） */
+  /**
+   * 某一局在榜上的名次：比我快的局数 + 1（只在同一场考试内比）。
+   *
+   * 计时本位的排名，比较方向与旧版按得分排名相反：耗时短的排在前面。
+   * 完全同耗时（到毫秒）再比答对数——答对数多的算更「干净」的一局，
+   * 但额外给的星星不影响名次。
+   */
   getRunRank(run, examId = getExamIdOfBank(run.bankId)) {
     const runs = this._runsOf(examId);
     let ahead = 0;
     let tied = false;
-    let best = 0;
+    let best = null; // 最快耗时（ms）
     for (const r of runs) {
-      if (r.score > best) best = r.score;
+      const t = Number(r.timeMs) || 0;
+      if (t > 0 && (best === null || t < best)) best = t;
       if (r === run) continue;
-      if (r.score > run.score || (r.score === run.score && r.correct > run.correct)) ahead++;
-      else if (r.score === run.score && r.correct === run.correct) tied = true;
+      const rt = Number(run.timeMs) || 0;
+      if (t < rt || (t === rt && r.correct > (Number(run.correct) || 0))) ahead++;
+      else if (t === rt && r.correct === (Number(run.correct) || 0)) tied = true;
     }
-    // isBest 只认「严格超过以前的每一局」：同分同名次也算 #1，
+    // isBest 只认「严格快过以前的每一局」：同耗时同名次也算 #1，
     // 但不能把平纪录说成「新纪录」，烟花也不该为平局放。
     return { rank: ahead + 1, total: runs.length, best, isBest: ahead === 0 && !tied };
   }

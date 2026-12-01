@@ -57,13 +57,21 @@ const GATE_CLEAR_POWER = 12.4;
 // 物理滞空时间 2v/g ≈ 0.83s，0.62s 判定时人还在空中，衔接自然。
 const CLEAR_WINDOW = 0.62;
 
-// 每局单词数：一局固定 30 个词，结算后按本局得分排进个人榜
+// 每局单词数：一局固定 30 个词，结算后按本局耗时排进个人榜
 export const ROUND_SIZE = 30;
 
-// 计分：基础分 × 速度系数。速度系数在 0 秒时 2.0×，到 TIME_LIMIT 时降到 1.0×，
-// 中间连续变化 —— 不必卡在整秒档位，答得快就真的赚得多。
-const BASE_POINTS = 10;
-const BOSS_POINTS = 20;
+// ── 比赛本位：耗时 ──
+//
+// 现在一局的成绩就是「完成 30 题一共花了多少秒」，越短越强。
+// 答对不再给分、答错也不扣分 —— 它们只决定这题要花多久：
+//   · 撞栏 / 超时会退回或跳过这题，白花的时间自己记在表里
+//   · 路上撞到障碍会减速，把时间烧掉
+// 星星退化为纯货币（路上收集，用于后续换道具），完全不参与排名。
+//
+// 撞上障碍后的减速：速度乘 SLOW_FACTOR，持续 HIT_SLOW_SECONDS。
+// 不用「冻结」而用「减速」，因为冻结看起来像卡了；减速看得见、还能继续骑。
+const HIT_SLOW_FACTOR = 0.45;
+const HIT_SLOW_SECONDS = 1.6;
 
 export class RideEngine {
   constructor({ world3d, store, sound, callbacks }) {
@@ -101,6 +109,9 @@ export class RideEngine {
     this.correctCount = 0;
     this.roundStars = 0;
     this.history = [];
+
+    // 撞上障碍后的减速剩余秒数（见 HIT_SLOW_*）
+    this.obstacleSlow = 0;
 
     this.countdownTimer = 0;
     this.lastCountdownNum = 4;
@@ -171,6 +182,7 @@ export class RideEngine {
     this.maxCombo = 0;
     this.correctCount = 0;
     this.roundStars = 0;
+    this.obstacleSlow = 0;
     this.history = [];
     this.nextGateDelay = 0;
 
@@ -242,6 +254,9 @@ export class RideEngine {
     let spd = this.baseSpeed * this.ddaSpeedMul;
     if (this.isFever) spd *= 1.18;
     if (this.boostPadTimer > 0) spd *= 1.25;
+    // 撞到障碍：一段可见的减速。比减速更狠的惩罚（冻结）看起来像卡顿，
+    // 而且会让孩子以为游戏坏了；减速既拖慢耗时又读得懂。
+    if (this.obstacleSlow > 0) spd *= HIT_SLOW_FACTOR;
 
     // 跨越中不带慢放：栏必须在这一个跳跃里从脚下掠过。
     // 慢放会把栏的到达时间拖到落地之后，看起来就是人从栏里穿过去。
@@ -451,19 +466,26 @@ export class RideEngine {
     }
 
     // Spawn rich track elements along the approach (tighter & livelier!)
+    // 路上道具：星星是货币（纯收益），锥桶可跳过，路障跳不过只能换道。
+    //
+    // 有两条道会放东西（starLane 与 otherLane），剩两条保持干净 ——
+    // 四道里塞满障碍会把「驶来 → 停稳作答」这段变成障碍赛，
+    // 而这一段是用来读题的。一条奖励道 + 一条风险道已经够有节奏。
     const starLane = Math.floor(Math.random() * LANE_COUNT);
     const otherLane = (starLane + 1 + Math.floor(Math.random() * (LANE_COUNT - 1))) % LANE_COUNT;
 
     const roll = Math.random();
-    if (roll < 0.36) {
+    if (roll < 0.34) {
       this.world3d.extras.spawnRamp(starLane, -22);
       this.world3d.extras.spawnStarLine(starLane, -27, 4, true);
-    } else if (roll < 0.68) {
+    } else if (roll < 0.64) {
       this.world3d.extras.spawnBoostPad(starLane, -22);
       this.world3d.extras.spawnStarLine(starLane, -27, 4, false);
     } else {
       this.world3d.extras.spawnStarLine(starLane, -22, 4, false);
-      this.world3d.extras.spawnCone(otherLane, -28);
+      // 风险道：跳得过就白拿一颗星，跳不过（或路障）就减速
+      if (roll < 0.84) this.world3d.extras.spawnCone(otherLane, -28);
+      else this.world3d.extras.spawnBarrier(otherLane, -28);
     }
 
     // 新题：从头开始计时，进入「驶来」阶段
@@ -547,14 +569,11 @@ export class RideEngine {
       this.combo++;
       if (this.combo > this.maxCombo) this.maxCombo = this.combo;
 
-      // 计分 = 基础分 × 速度系数。
-      // 速度系数 2.0×（立刻答）→ 1.0×（压到时限才答），中间连续变化：
-      // 不卡整秒档位，孩子答快一点就真的多拿一点。
-      const base = gate.isBoss ? BOSS_POINTS : BASE_POINTS;
-      const speedMul = 1 + Math.max(0, this.timeLimit - answerTime) / this.timeLimit;
-      const feverMul = this.isFever ? 1.5 : 1;
-      const earned = Math.round(base * speedMul * feverMul);
-      this.roundStars += earned;
+      // 答对不再加分：一局的成绩只看耗时（roundElapsed），
+      // 每一题的答题时间本来就实实在在地累加进了这个总时间 ——
+      // 答得快 = 总时间短 = 排名靠前，不需要另一套分数再折算一次。
+      // 这里只保留连击、发热与反馈，它们是「手感」而不是分数。
+      const isBoss = Boolean(gate.isBoss);
 
       if (!this.isFever) {
         this.feverCharge++;
@@ -568,15 +587,15 @@ export class RideEngine {
       }
 
       this.world3d.rider.triggerCheer();
-      this.world3d.shake(gate.isBoss ? 0.22 : 0.08);
-      this.world3d.vfx.burst(LANE_X[this.lane], 2.2, -0.5, gate.isBoss ? 68 : 36);
+      this.world3d.shake(isBoss ? 0.22 : 0.08);
+      this.world3d.vfx.burst(LANE_X[this.lane], 2.2, -0.5, isBoss ? 68 : 36);
       this.sound.playCorrect(this.combo);
 
-      // 答对不弹 toast：栏板变绿 + ✓、分数飘字、欢快音效已经说清了结果，
+      // 答对不弹 toast：栏板变绿 + ✓ 与音效已经说清了结果，
       // 再压一条横幅只会盖住刚跨过去的那道栏。
-      // 反馈继续保留在两处不挡视线的地方：HUD 星星跳数与栏上飘出的 +N。
-      this.cb.onFloatingText(`+${earned}`, '#ffd166');
-      this.nextGateDelay = gate.isBoss ? 1.5 : RIDE_OUT;
+      // 连击数留在 HUD 上，不再飘「+N 分」—— 这里没有分数可飘了。
+      this.cb.onFloatingText(isBoss ? '🏆 FINISH!' : '✓', '#2ec46a');
+      this.nextGateDelay = isBoss ? 1.5 : RIDE_OUT;
     } else {
       this.combo = 0;
       this.feverCharge = 0;
@@ -641,23 +660,25 @@ export class RideEngine {
       this.correctCount >= Math.ceil(total * 0.9) ? 3
         : this.correctCount >= Math.ceil(total * 0.6) ? 2
           : 1;
-    const bonus = ratingStars * 5;
-    const totalStars = this.roundStars + bonus;
+    // 路上的星星直接入账（货币）：后续用来换道具。
+    // 一局的星级 + 收集的星星只影响钱包和场景最佳，不参与排名。
+    const collectedStars = this.roundStars;
 
-    this.store.recordWorldResult(this.worldCfg.id, ratingStars, totalStars);
-    // 记进个人排行榜，拿到本局得分所在名次（结算页展示）。
-    // 错题专练是练习模式（题量随错题数变化），不参与 30 词正式局的排名，
-    // 否则练几道错题永远垫底，孩子看着像是在退步。
+    this.store.recordWorldResult(this.worldCfg.id, ratingStars, collectedStars);
+
+    // 记进个人排行榜，名次按「本局耗时」算，越短越强。
+    // 错题专练是练习模式（题量随错题数变化），不参与 30 词正式局的排名 ——
+    // 题量不同耗时没有可比性。
+    const timeMs = Math.round(this.roundElapsed * 1000);
     const rank = this.isDrill
       ? null
       : this.store.recordRun({
-        score: totalStars,
+        timeMs,
         correct: this.correctCount,
         total,
+        stars: collectedStars,
         worldId: this.worldCfg.id,
         bankId: this.bank?.id,
-        // 总用时只做展示，不参与排名：排名比的是 score，而 score 已含速度加成
-        timeMs: Math.round(this.roundElapsed * 1000),
       });
 
     this.world3d.rider.triggerCheer();
@@ -668,12 +689,13 @@ export class RideEngine {
       ratingStars,
       correctCount: this.correctCount,
       totalQuestions: this.questions.length,
-      totalStars,
+      collectedStars,
       maxCombo: this.maxCombo,
       history: this.history,
       dda: this.dda,
       rank,
       elapsedSec: this.roundElapsed,
+      timeMs,
     });
   }
 
@@ -690,10 +712,14 @@ export class RideEngine {
       fever: this.isFever,
       feverRatio: this.isFever ? this.feverTimer / 10.0 : this.feverCharge / 3.0,
       phase: this.phase,
+      // 本局比赛时钟：这就是排名依据，HUD 上要一直看得见
+      elapsedSec: this.roundElapsed,
       timeLeft,
       timeLimit: limit,
       timeRatio: limit > 0 ? timeLeft / limit : 1,
       boosted: this.isFever || this.boostPadTimer > 0,
+      // 撞到障碍减速中：HUD 用来提示「正在被拖慢」，与加速线正好相反，不能共用 boosted
+      slowed: this.obstacleSlow > 0,
     };
   }
 
@@ -724,6 +750,7 @@ export class RideEngine {
     if (this.state === 'riding') {
       if (this.slowmoTimer > 0) this.slowmoTimer = Math.max(0, this.slowmoTimer - dt);
       if (this.boostPadTimer > 0) this.boostPadTimer = Math.max(0, this.boostPadTimer - dt);
+      if (this.obstacleSlow > 0) this.obstacleSlow = Math.max(0, this.obstacleSlow - dt);
       if (this.camHold > 0) this.camHold = Math.max(0, this.camHold - dt);
       if (this.feverTimer > 0) {
         this.feverTimer = Math.max(0, this.feverTimer - dt);
@@ -788,16 +815,31 @@ export class RideEngine {
           this.cb.onFloatingText('⚡ Speed pad!', '#00f5d4');
         },
         onConeJump: (cx) => {
-          this.roundStars += 2;
+          // 跳过障碍本身不奖励分数（分数没了），但给一颗星，让「跳过」有收益
+          this.roundStars += 1;
           this.sound.playConeJump();
           this.world3d.vfx.burst(cx, 1.2, 0, 14, [0xffd166, 0x5ef2ff]);
-          this.cb.onFloatingText('🤸 Jumped! +2', '#5ef2ff');
+          this.cb.onFloatingText('跳过！+1 ⭐', '#5ef2ff');
         },
-        onConeBump: () => {
+        onConeBump: (cx) => {
+          // 撞上障碍：减速。耗时是本局唯一的成绩，减速就是直接的时间惩罚，
+          // 同时也是唯一看得见的惩罚 —— 不用扣分（分已经不存在了）。
+          this.obstacleSlow = HIT_SLOW_SECONDS;
           this.world3d.rider.triggerWobble();
-          this.world3d.shake(0.12);
+          this.world3d.shake(0.16);
           this.sound.playWrong();
-          this.cb.onFloatingText('Press Space to jump!', '#ffb703');
+          if (cx != null) this.world3d.vfx.burst(cx, 0.9, 0, 10, [0xff7b00, 0xffd166]);
+          this.cb.onFloatingText('撞到障碍，减速了！', '#ff7b00');
+        },
+        onBarrierHit: (cx) => {
+          // 路障跳不过去：与锥桶同一个减速惩罚，只是提示不同
+          //（孩子需要知道「这个得换道躲」，而不是继续按跳）。
+          this.obstacleSlow = HIT_SLOW_SECONDS;
+          this.world3d.rider.triggerWobble();
+          this.world3d.shake(0.2);
+          this.sound.playWrong();
+          if (cx != null) this.world3d.vfx.burst(cx, 1.1, 0, 14, [0xffc02a, 0x2b2d42]);
+          this.cb.onFloatingText('路障！要换道躲开', '#ffc02a');
         },
       });
 

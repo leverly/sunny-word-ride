@@ -6,6 +6,23 @@ import { FireworksShow } from './fireworks.js';
 // 圆 = 友善，三角 = 方向，方 = 稳固，星 = 奖励
 const LANE_MARKS = ['●', '▲', '■', '★'];
 
+/**
+ * 把秒数格式化成比赛计时：m:ss.d —— 一局通常 1–3 分钟，十分位足够分辨快慢，
+ * 多出来的百分位在小字号下只会变成噪点。
+ */
+function formatClock(sec) {
+  const total = Math.max(0, Number(sec) || 0);
+  const m = Math.floor(total / 60);
+  const s = Math.floor(total % 60);
+  const d = Math.floor((total * 10) % 10);
+  return `${m}:${String(s).padStart(2, '0')}.${d}`;
+}
+
+/** 毫秒 → 比赛计时串（排行榜存的是 ms） */
+function formatClockMs(ms) {
+  return formatClock((Number(ms) || 0) / 1000);
+}
+
 export class UIController {
   constructor({ store, sound, world3d, onStartWorld, onLanePick, onReplayAudio, onPause, onResume, onRestart, onQuitToMap }) {
     this.store = store;
@@ -49,6 +66,8 @@ export class UIController {
       hudProgress: byId('hud-progress'),
       hudStars: byId('hud-stars'),
       hudCombo: byId('hud-combo'),
+      hudClock: byId('hud-clock'),
+      clockChip: byId('clock-chip'),
       gateFill: byId('gate-dist-fill'),
       timerTrack: byId('timer-track'),
       promptTimer: byId('prompt-timer'),
@@ -237,6 +256,7 @@ export class UIController {
     if (!ov) return;
     const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
     set('pause-progress', this.el.hudProgress?.textContent || '');
+    set('pause-clock', this.el.hudClock?.textContent || '0:00.0');
     set('pause-stars', this.el.hudStars?.textContent || '0');
     set('pause-combo', this.el.hudCombo?.textContent || '0');
     ov.classList.remove('hidden');
@@ -476,9 +496,9 @@ export class UIController {
     // 题面只放单词本身：音标和「怎么答」的提示都已移除，
     // 卡片上只留一个视觉焦点（单词），读题成本最低。
     this.el.promptMain.textContent = q.promptMain;
-    // 副标题只为 Boss 门保留奖励说明，普通题一律不显示
+    // 副标题只为 Boss 门保留说明，普通题一律不显示
     if (isBoss) {
-      this.el.promptSub.textContent = 'Correct opens the chest +12 stars';
+      this.el.promptSub.textContent = 'Last one — finish fast!';
       this.el.promptSub.classList.remove('sub-off');
     } else {
       this.el.promptSub.textContent = '';
@@ -567,6 +587,22 @@ export class UIController {
     // 星星 / 连击：只在数值增加时闪一下，避免每帧重播动画
     this._pulseOnIncrease(this.el.hudStars, hud.stars, { duration: 420, showDelta: true });
     this._pulseOnIncrease(this.el.hudCombo, hud.combo, { duration: 200 });
+
+    // 比赛时钟：每帧都在走，所以直接写 textContent（不做首帧/变化的判断），
+    // 但只在显示串真的变了才写 —— 同一帧重复写会打断 tabular-nums 的排版。
+    if (this.el.hudClock) {
+      const clockText = formatClock(hud.elapsedSec ?? 0);
+      if (this._lastClock !== clockText) {
+        this._lastClock = clockText;
+        this.el.hudClock.textContent = clockText;
+      }
+    }
+    // 撞到障碍减速中：时钟变橙提醒「你现在在亏时间」，与星星的涨不是一回事
+    const slowed = Boolean(hud.slowed);
+    if (this._lastSlowed !== slowed) {
+      this._lastSlowed = slowed;
+      this.el.clockChip?.classList.toggle('is-slow', slowed);
+    }
 
     // 倒计时：宽度按剩余比例回缩，数字显示一位小数。
     // 只在「停在路牌前」显示（见 setAnswerPhase），驶来阶段是空条。
@@ -729,12 +765,9 @@ export class UIController {
     this.renderRank(res.rank);
     this.renderMistakes(res.history || []);
 
-    // 本局用时：一行「用时」，与正确率、得分并列 —— 计时机制下这是玩家最关心的一项
+    // 本局耗时：这就是本局的成绩（越短越强），单独一行大字显示
     if (this.el.resTime) {
-      const sec = Math.max(0, Math.round(res.elapsedSec || 0));
-      const m = Math.floor(sec / 60);
-      const s = sec % 60;
-      this.el.resTime.textContent = m > 0 ? `${m}m ${String(s).padStart(2, '0')}s` : `${s}s`;
+      this.el.resTime.textContent = formatClock(res.elapsedSec ?? 0);
     }
 
     this.showScreen('result');
@@ -746,10 +779,11 @@ export class UIController {
   }
 
   /**
-   * 排名条：最近这次得分在个人榜（历史所有局）里的位置。
+   * 排名条：本局耗时在个人榜（历史所有局）里的位置。
    *
-   * 只显示「第几名 / 共几局」和榜上最高分，不做长列表 ——
-   * 结算卡要塞下错题卡和按钮，孩子也只关心「这次比我以前打得怎么样」。
+   * 榜按耗时从小到大排——越短越强，所以 #1 是最快的。只显示
+   * 「第几名 / 共几局」和榜上最快耗时，不做长列表：结算卡要塞下错题卡和按钮，
+   * 孩子也只关心「这次比我以前跑得快不快」。
    * 第一名且不是首局时换成奖杯 + New best!，让破纪录有即时反馈。
    */
   renderRank(rank) {
@@ -766,7 +800,9 @@ export class UIController {
     this.el.rankLabel.textContent = hero ? 'New best!' : 'Rank';
     this.el.rankPos.textContent = `#${rank.rank}`;
     this.el.rankOf.textContent = `of ${rank.total} ride${rank.total === 1 ? '' : 's'}`;
-    this.el.rankBest.textContent = `Best ${rank.best}`;
+    // 榜上最快耗时：没有历史局时 best 为 null，此时不摆一个假的 0:00.0
+    this.el.rankBest.textContent =
+      rank.best != null ? `Best ${formatClockMs(rank.best)}` : 'First ride';
     // 冠军用奖杯、其余用奖牌：形状差异让「第几名」不靠颜色也能看懂
     const use = box.querySelector('.rank-ic use');
     if (use) use.setAttribute('href', hero ? '#ic-trophy' : '#ic-medal');
@@ -871,10 +907,10 @@ export class UIController {
       requestAnimationFrame(step);
     }
 
-    // 摘要行：收获星星（数字单独滚动，星形图标保持矢量不变形）
+    // 摘要行：本局收集到的星星（货币，不参与排名）
     const pointsEl = document.getElementById('res-points-num') || this.el.resPoints;
     if (pointsEl) {
-      const target = res.totalStars;
+      const target = res.collectedStars ?? 0;
       const t0 = performance.now();
       const step = (now) => {
         const t = Math.min(1, (now - t0) / 900);
