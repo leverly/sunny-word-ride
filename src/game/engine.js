@@ -47,15 +47,32 @@ const RIDE_OUT = 1.25;
 // 栏板在 world/entities.js 里，栏顶约 2.48（0.82 下横杆 + 1.66 栏板），
 // 人体再加约 1.6 才算「人过去了」。抛物线的最高点 h = v²/(2g)，
 // 这里 g = 30（rider.js），取 v = 12.4 得 h ≈ 2.56 —— 刚好高过栏顶。
+// 起跳必须真的越过栏板顶，否则看起来是穿模而不是跨栏。
+// 栏板在 world/entities.js 里，栏顶约 2.48（0.82 下横杆 + 1.66 栏板），
+// 人体再加约 1.6 才算「人过去了」。抛物线的最高点 h = v²/(2g)，
+// 这里 g = 30（rider.js），取 v = 12.4 得 h ≈ 2.56 —— 刚好高过栏顶。
 const GATE_CLEAR_POWER = 12.4;
+
+// 选错道时的起跳力度：跳得起来、但**跳不过栏**。
+//
+// 这是「撞栏」这件事的视觉来源。以前不论对错都用满力跳，人实实在在从栏上
+// 越过去了，只是事后飘一句「撞上了」—— 画面和判定互相打脸，孩子当然读成
+// 「我跳过去了，为什么说错」。现在错的这条道跳不过去：起跳后被栏板挡住，
+// 与判定同时发生，因果当场就能看见。
+// h = v²/(2g)，v = 6.4 → h ≈ 0.68，拦在下横杆高度以下，越不过栏板。
+const GATE_BUMP_POWER = 6.4;
 
 // 起跳后多久判定：必须等栏完全从脚下掠过。
 //
 // 栏停在 -9.5，栏板本身还在门前 2.2 处，所以整道栏要走完需要约 12 个单位；
-// 19 m/s 下是 0.63s。短于这个值，判定发生时栏板还在骑手身下 ——
-// 紧接着 camHold 一冻结，栏就停在骑手脚下不动了，看起来像卡在栏杆里。
-// 物理滞空时间 2v/g ≈ 0.83s，0.62s 判定时人还在空中，衔接自然。
+// 19 m/s 下是 0.63s。短于这个值，判定发生时栏板还在骑手身下。
+// 物理滞空时间 2v/g ≈ 0.83（满跳），0.62s 判定时人还在空中，衔接自然。
 const CLEAR_WINDOW = 0.62;
+
+// 栏板在 gate 组内的前移量（world/entities.js 的 SIGN_Z）。
+// 栏板真正掠过骑手的条件是 group.z + BOARD_Z >= 0，即 group.z >= -BOARD_Z。
+// 判定跟着这个位置走，撞栏才会发生在「栏就在眼前」的那一刻。
+const GATE_BOARD_Z = 2.2;
 
 // 每局单词数：一局固定 30 个词，结算后按本局耗时排进个人榜
 export const ROUND_SIZE = 30;
@@ -361,10 +378,9 @@ export class RideEngine {
 
     // 题不解算：栏平滑退回停靠线，世界重新冻结，玩家换道再跳。
     //
-    // 不能直接赋 z = stopLine()：判定时栏刚擦过骑手（+1.4），
-    // 一帧内挪回 9.5 米外等于瞬移，整个场景会「跳」一下。
-    // 也不能就地不动：+1.4 已经贴着镜头，栏几乎出画，玩家看不清还能选什么。
-    // 所以用 returnToStop 让 WordGate 自己缓慢滑回，约 0.35s 到位。
+    // 判定现在发生在栏板刚到身前（z ≈ -2.2），栏还在镜头正前方、看得见。
+    // 从那里滑回停靠线（-9.5）只有约 7 米，约 0.35s 到位，不会瞬移，
+    // 也不会出现「栏已经在身后、画面空了才说撞上」。
     gate.returnToStop = stopLine();
     gate.resetForRetry(laneIdx);
     // resetForRetry 会清掉撞栏标记，重新画上这一条，让它留着「撞过」的痕迹
@@ -372,11 +388,11 @@ export class RideEngine {
 
     this.phase = 'await';
     this.clearTimer = 0;
-    // 立刻落地：人在空中时 triggerJump 会被拒绝（jumpY > 0.08），
+    // 落地：撞完后还要再跳，人在空中时 triggerJump 会被拒绝，
     // 表现就是「撞完再按跳没反应」，题目会卡死在这里。
     this.world3d.rider.landNow();
     this.world3d.rider.triggerWobble();
-    this.world3d.shake(0.16);
+    this.world3d.shake(0.2);
     this.sound.playWrong();
     this.cb.onFloatingText('撞上了！换条道再跳', '#e11d48');
     this.cb.onAnswerPhase?.('await');
@@ -395,16 +411,27 @@ export class RideEngine {
    *
    * 起跳的瞬间就进入 'clearing'：世界恢复滚动，栏朝玩家掠过来，
    * CLEAR_WINDOW 之后落到脚下，此时按所在车道判定。
+   *
+   * 力度按「这条道对不对」分档：跳对了才有足够高度越过栏板；
+   * 跳错只能蹦一下，被栏挡回来。这样「撞栏」在起跳那一帧就写进了物理，
+   * 而不是人从栏上飞过去之后再补一句「你撞上了」。
    */
   jump() {
     if (this.state !== 'riding') return false;
     if (this.phase !== 'await' || !this.activeGate) return false;
 
-    if (!this.world3d.rider.triggerJump(GATE_CLEAR_POWER)) return false;
+    const gate = this.activeGate;
+    const willClear = this.lane === gate.question.answerIndex;
+    const power = willClear ? GATE_CLEAR_POWER : GATE_BUMP_POWER;
+
+    if (!this.world3d.rider.triggerJump(power)) return false;
 
     this.sound.playJump();
     this.phase = 'clearing';
     this.clearTimer = 0;
+    // 撞栏预演：错道上从起跳就把栏板染成「撞过」的样子，
+    // 而不是等 0.62s 判定后突然变色。
+    if (!willClear) gate.markCrashed(this.lane);
     this.cb.onAnswerPhase?.('clearing');
     return true;
   }
@@ -771,12 +798,17 @@ export class RideEngine {
 
       // ── 跨越中：世界重新滚动，栏朝玩家掠过来 ──
       //
-      // 判定压在 CLEAR_WINDOW 之后而不是起跳当帧：起跳瞬间栏还在两米开外，
-      // 这时就判等于「没跳也算」；等这一小段时间，栏正好落到脚下，
-      // 画面和判定才对得上。
+      // 判定压在栏板真的到达骑手那一刻，而不是一个写死的时间：
+      //   起跳瞬间栏还在两米开外，这时就判等于「没跳也算」；
+      //   等太久，栏已经跑到骑手身后（z > 2.2 就被 visible=false 隐藏），
+      //   撞栏这件事发生时画面上什么都没有 —— 看起来就是「我明明跳过去了」。
+      // 所以按栏的实际位置判：栏板掠过骑手（z 到 0）即结算，
+      // 同时用 CLEAR_WINDOW 兜底，防止某帧掉帧或速度异常导致永远等不到。
       if (this.phase === 'clearing') {
         this.clearTimer += dt;
-        if (this.clearTimer >= CLEAR_WINDOW) {
+        const gate = this.activeGate;
+        const boardPassed = gate && gate.z >= -GATE_BOARD_Z;
+        if ((boardPassed || this.clearTimer >= CLEAR_WINDOW)) {
           this.submitAnswerFromClear();
         }
       }
