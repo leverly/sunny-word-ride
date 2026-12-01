@@ -258,10 +258,11 @@
         </div>
       </div>
 
-      <div id="ride-tip" class="ride-tip hidden">← → 换道 · 向上滑或空格跳过对的那道栏 · R 重听</div>
+      <div id="ride-tip" class="ride-tip hidden">← → 换道 · 空格/上滑跳过对的那道栏 · 不用等停稳，骑到跟前按也来得及 · R 重听</div>
 
-      <!-- 底部没有按钮了：答案在路面立牌上，停在栏前换好道、向上跳过去就是作答。
-           跳跃本身就是提交，所以既不需要 SUBMIT，也不需要独立的 JUMP。 -->
+      <!-- 底部没有按钮了：答案在路面立牌上，换好道、向上跳过去就是作答。
+           跳跃本身就是提交，所以既不需要 SUBMIT，也不需要独立的 JUMP。
+           停稳再跳和提前预跳都行，后者更省时间（耗时就是成绩）。 -->
     </section>
 
     <!-- 4. Countdown Overlay -->
@@ -290,10 +291,6 @@
           <div class="pause-stat">
             <span class="ps-val" id="pause-stars">0</span>
             <span class="ps-lbl">Stars</span>
-          </div>
-          <div class="pause-stat">
-            <span class="ps-val" id="pause-combo">0</span>
-            <span class="ps-lbl">Combo</span>
           </div>
         </div>
 
@@ -350,6 +347,15 @@
             <span id="rank-of" class="rank-of">of 1 ride</span>
           </span>
           <span id="rank-best" class="rank-best">Best 0:00.0</span>
+        </div>
+
+        <!-- 榜上前 5：越短越强，本局那条高亮并标出它的位置 -->
+        <div id="result-top" class="result-top hidden">
+          <div class="top-head">
+            <svg class="ic"><use href="#ic-stopwatch"/></svg>
+            <span>Fastest rides</span>
+          </div>
+          <ol id="top-list" class="top-list"></ol>
         </div>
 
         <!-- 本局错题卡：可听读、可当场看解析（错题闭环） -->

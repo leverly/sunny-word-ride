@@ -74,6 +74,23 @@ const CLEAR_WINDOW = 0.62;
 // 判定跟着这个位置走，撞栏才会发生在「栏就在眼前」的那一刻。
 const GATE_BOARD_Z = 2.2;
 
+// 预跳：行驶中提前按跳，等到这个位置自动起跳。
+//
+// 停稳再跳，读题和思考的时间全记进本局耗时 —— 而耗时就是成绩。
+// 于是「想得快」并不能变成「跑得快」，只要你敢提前按跳，车就不用停。
+//
+// 起跳点必须让满力跳的峰值刚好发生在栏板到达骑手时（见 CLEAR_WINDOW 的推导）：
+// 满力 12.4 / g=30，峰值在 0.41s；19 m/s 下这 0.41s 车走 7.8 个单位。
+// 栏板在 gate 原点前 2.2，所以起跳时 gate.z ≈ -10.0 时峰值正好落在栏板上。
+// 取 -9.5（就是原来的停靠线）：比完美点早半米，任何车速下都跳得过去，
+// 车也不会因为「怕跳早」而白白停一下。
+const PREJUMP_Z = -9.5;
+
+// 预跳窗口：进到这道线之前，提前按跳都算「排队起跳」。
+// 再远就按，说明孩子还没想好，先不收 —— 否则一路狂按就能无脑冲过每道栏。
+// 从 -9.5 往回留 26 个单位，19 m/s 下约 1.4s：够读完一道题再按下。
+const PREJUMP_MAX_Z = -35;
+
 // 每局单词数：一局固定 30 个词，结算后按本局耗时排进个人榜
 export const ROUND_SIZE = 30;
 
@@ -129,6 +146,8 @@ export class RideEngine {
 
     // 撞上障碍后的减速剩余秒数（见 HIT_SLOW_*）
     this.obstacleSlow = 0;
+    // 预跳排队：行驶中提前按了跳，到起跳线自动起跳（见 jump()）
+    this.pendingJump = false;
 
     this.countdownTimer = 0;
     this.lastCountdownNum = 4;
@@ -200,6 +219,7 @@ export class RideEngine {
     this.correctCount = 0;
     this.roundStars = 0;
     this.obstacleSlow = 0;
+    this.pendingJump = false;
     this.history = [];
     this.nextGateDelay = 0;
 
@@ -388,6 +408,8 @@ export class RideEngine {
 
     this.phase = 'await';
     this.clearTimer = 0;
+    // 撞栏后不能还留着预跳排队：那会让孩子什么都没按就又被带着跳一次
+    this.pendingJump = false;
     // 落地：撞完后还要再跳，人在空中时 triggerJump 会被拒绝，
     // 表现就是「撞完再按跳没反应」，题目会卡死在这里。
     this.world3d.rider.landNow();
@@ -406,21 +428,46 @@ export class RideEngine {
   /**
    * 跳 = 作答。
    *
-   * 只有停在栏前（await）才能跳：骑行途中不允许跳，否则孩子会一路乱跳，
-   * 「跳过去」也就不再是「选好了这条道」的意思。
+   * 两条路径，都能作答，区别只在于要不要为「想」付出时间：
    *
-   * 起跳的瞬间就进入 'clearing'：世界恢复滚动，栏朝玩家掠过来，
-   * CLEAR_WINDOW 之后落到脚下，此时按所在车道判定。
+   *   1. 停在栏前（await）按下 → 立刻起跳。稳妥，但停下来思考的那些秒
+   *      全记进本局耗时 —— 耗时就是成绩，所以这是慢的那条路。
+   *   2. 还在驶来（approach）就按下 → 预跳：车不停，一直骑到起跳线
+   *      （PREJUMP_Z）再自动起跳，栏板照样在最佳位置从脚下掠过。
+   *      敢提前按，读题时间就不白等，这是快的那条路。
+   *
+   * 预跳只在栏进入 PREJUMP_MAX_Z 之后才收，否则一路狂按就能无脑冲过每道栏。
+   *
+   * 起跳的瞬间就进入 'clearing'：世界保持滚动，栏朝玩家掠过来，
+   * 栏板到达骑手时判定（见 update 里的 boardPassed）。
    *
    * 力度按「这条道对不对」分档：跳对了才有足够高度越过栏板；
    * 跳错只能蹦一下，被栏挡回来。这样「撞栏」在起跳那一帧就写进了物理，
    * 而不是人从栏上飞过去之后再补一句「你撞上了」。
    */
   jump() {
-    if (this.state !== 'riding') return false;
-    if (this.phase !== 'await' || !this.activeGate) return false;
+    if (this.state !== 'riding' || !this.activeGate) return false;
 
+    // 停稳了：立刻跳
+    if (this.phase === 'await') return this._launchJump();
+
+    // 还在驶来：只有进到预跳窗口才收，排进队，到起跳线自动起跳
+    if (this.phase === 'approach') {
+      if (this.activeGate.z < PREJUMP_MAX_Z) return false;
+      this.pendingJump = true;
+      this.cb.onFloatingText('提前跳过！车不停', '#5ef2ff');
+      this.cb.onAnswerPhase?.('approach');
+      return true;
+    }
+
+    return false;
+  }
+
+  /** 真正起跳：由 await 直接触发，或 approach 排队后到点触发 */
+  _launchJump() {
     const gate = this.activeGate;
+    if (!gate) return false;
+
     const willClear = this.lane === gate.question.answerIndex;
     const power = willClear ? GATE_CLEAR_POWER : GATE_BUMP_POWER;
 
@@ -429,8 +476,9 @@ export class RideEngine {
     this.sound.playJump();
     this.phase = 'clearing';
     this.clearTimer = 0;
+    this.pendingJump = false;
     // 撞栏预演：错道上从起跳就把栏板染成「撞过」的样子，
-    // 而不是等 0.62s 判定后突然变色。
+    // 而不是等判定后突然变色。
     if (!willClear) gate.markCrashed(this.lane);
     this.cb.onAnswerPhase?.('clearing');
     return true;
@@ -519,6 +567,8 @@ export class RideEngine {
     this.phase = 'approach';
     this.qTimer = 0;
     this.lastAnswerMs = 0;
+    // 上一题的预跳不能带到新题上：那等于帮孩子白跳一次
+    this.pendingJump = false;
 
     this._autoSpeak(q);
     this.cb.onQuestionChange(q, this.qIndex + 1, this.questions.length, isBoss);
@@ -747,6 +797,8 @@ export class RideEngine {
       boosted: this.isFever || this.boostPadTimer > 0,
       // 撞到障碍减速中：HUD 用来提示「正在被拖慢」，与加速线正好相反，不能共用 boosted
       slowed: this.obstacleSlow > 0,
+      // 预跳已排队：题卡换成「就要跳过」的提示，孩子才知道按下去生效了
+      pendingJump: this.pendingJump,
     };
   }
 
@@ -878,8 +930,16 @@ export class RideEngine {
       if (this.activeGate) {
         if (!this.activeGate.resolved) {
           this.activeGate.setHighlight(this.lane);
-          // 驶到停靠线就停住，等玩家提交（回车 / SUBMIT 按钮 / 超时）。
-          // 这里只把 z 钳住，不动 phase —— 判定由 submitAnswer 触发。
+
+          // 预跳排队中：车不减速、不停车，到起跳线自动起跳。
+          // 注意这里必须早于下面的「停靠」判断 —— 否则车会先被刹在栏前，
+          // 预跳就退化成「还是得停一下」，白等的时间一分没省。
+          if (this.phase === 'approach' && this.pendingJump && this.activeGate.z >= PREJUMP_Z) {
+            this._launchJump();
+          }
+
+          // 驶到停靠线就停住，等玩家按下跳（见 jump()）。
+          // 没排队预跳才会走到这里：停了 = 用时间换确定的判断。
           const stopZ = stopLine();
           if (this.phase === 'approach' && this.activeGate.z >= stopZ) {
             this.activeGate.z = stopZ;

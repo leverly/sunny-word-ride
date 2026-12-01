@@ -1323,7 +1323,14 @@ html, body {
 }
 .compact-ui .rank-ic .ic { width: 1.4em; height: 1.4em; }
 .compact-ui .rank-best { font-size: 10px; padding: 1px 7px; }
-
+/* 前 5 榜在矮屏上压成紧凑行：它是结算页新增的信息，不能把按钮挤下去 */
+.compact-ui .result-top { margin-top: 5px; padding: 4px 8px; border-radius: 12px; }
+.compact-ui .top-head { margin-bottom: 2px; font-size: 10.5px; }
+.compact-ui .top-list { gap: 1px; }
+.compact-ui .top-row { padding: 1px 6px; font-size: 11.5px; gap: 6px; line-height: 1.35; }
+.compact-ui .top-correct,
+.compact-ui .top-flag { font-size: 9px; }
+.compact-ui .top-flag { padding: 0 5px; }
 /* 矮屏（手机横放）放不下逐条错题列表：
    收起列表，只留「N 个词」+ 专练按钮。孩子仍可一键进入错题专练，
    比在 330px 高的卡片里滚动查看半截单词体验好得多。 */
@@ -1356,6 +1363,12 @@ html, body {
 .tiny-ui .result-line { font-size: 12px; }
 .tiny-ui .result-rank { margin-top: 4px; padding: 2px 8px; font-size: 11px; gap: 4px; }
 .tiny-ui .rank-best { font-size: 9.5px; padding: 1px 6px; }
+/* 极矮屏：榜头省掉（标题已说明是排行榜），只留 5 行数字，把高度让给按钮 */
+.tiny-ui .result-top { margin-top: 4px; padding: 3px 7px; }
+.tiny-ui .top-head { display: none; }
+.tiny-ui .top-row { padding: 0 5px; font-size: 11px; gap: 5px; line-height: 1.3; }
+.tiny-ui .top-correct,
+.tiny-ui .top-flag { font-size: 8.5px; }
 .tiny-ui .result-btn-drill { margin-top: 6px; padding: 7px 10px; font-size: 12px; }
 .tiny-ui .result-btn-primary,
 .tiny-ui .result-btn-ghost { padding: 8px 12px; font-size: 13.5px; }
@@ -1508,6 +1521,97 @@ html, body {
 .result-rank.is-best .rank-of { color: #a16207; }
 .result-rank.is-best .rank-pos { color: #b45309; }
 
+/* ── 榜上前 5：本局那条高亮，一眼看出插到了第几位 ── */
+.result-top {
+  margin-top: 9px;
+  padding: 7px 11px;
+  border-radius: 15px;
+  border: 2px solid #e3ecff;
+  background: #ffffff;
+  text-align: left;
+}
+.result-top.hidden { display: none; }
+
+.top-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 4px;
+  font-size: 11.5px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  color: #64748b;
+}
+.top-head .ic {
+  width: 1.05em;
+  height: 1.05em;
+  flex-shrink: 0;
+}
+
+.top-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.top-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 8px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 900;
+  color: #33436b;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+}
+
+.top-rank {
+  flex: 0 0 auto;
+  min-width: 2.2em;
+  color: #7c93c6;
+}
+.top-row.is-first .top-rank { color: #b45309; }
+
+.top-time { flex: 0 0 auto; }
+
+/* 同耗时按答对数分先后：把答对数写出来，孩子才看得懂为什么谁在前 */
+.top-correct {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 800;
+  color: #94a3b8;
+}
+
+/* 标记位：每行都写同样的字，只有本局那行显形（visibility:hidden 仍占宽）。
+   宽度靠内容撑开而不是写死 em：字号在 compact/tiny 档会变，写死宽度会让
+   「This ride」在窄屏上溢出、在宽屏上留一大块空白。 */
+.top-flag {
+  flex: 0 0 auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: transparent;
+  font-size: 10px;
+  font-weight: 900;
+  white-space: nowrap;
+  visibility: hidden;
+}
+
+/* 本局：蓝底 + 蓝环，和破纪录的金色是两件事，不能用同一套色 */
+.top-row.is-this {
+  background: #e3eeff;
+  box-shadow: inset 0 0 0 2px #b9d4ff;
+}
+.top-row.is-this .top-rank,
+.top-row.is-this .top-correct { color: #1d4ed8; }
+.top-row.is-this .top-flag {
+  background: #1d4ed8;
+  color: #ffffff;
+  visibility: visible;
+}
+
 .result-actions {
   display: flex;
   gap: 10px;
@@ -1630,6 +1734,22 @@ html, body {
 .prompt-card.clearing {
   opacity: 0.72;
   transition: opacity 0.18s ease;
+}
+
+/* 预跳排队中：车还在骑，但已经记下「到那儿就跳」。
+   给一道青色描边，和停下来等待时的琥珀呼吸区分开 —— 两者都表示「操作已收到」，
+   但一个是「停着等你想」，一个是「我替你记住了，继续骑」。
+
+   用 outline 而不是 box-shadow：题卡本身有 .prompt-card 的阴影规则，
+   再叠一层 box-shadow 会被那条更具体的规则盖掉（实测计算值仍是原阴影）。 */
+.prompt-card.prejump {
+  outline: 3px solid rgba(94, 242, 255, 0.85);
+  outline-offset: 2px;
+}
+.prompt-card.prejump .prompt-mode-tag::after {
+  content: ' · JUMP QUEUED';
+  font-size: 0.78em;
+  letter-spacing: 0.04em;
 }
 
 /* 题卡上的倒计时数字 */

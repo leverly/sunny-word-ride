@@ -96,6 +96,8 @@ export class UIController {
       rankPos: byId('rank-pos'),
       rankOf: byId('rank-of'),
       rankBest: byId('rank-best'),
+      resultTop: byId('result-top'),
+      topList: byId('top-list'),
       rmBox: byId('result-mistakes'),
       rmList: byId('rm-list'),
       rmCount: byId('rm-count'),
@@ -258,7 +260,6 @@ export class UIController {
     set('pause-progress', this.el.hudProgress?.textContent || '');
     set('pause-clock', this.el.hudClock?.textContent || '0:00.0');
     set('pause-stars', this.el.hudStars?.textContent || '0');
-    set('pause-combo', this.el.hudCombo?.textContent || '0');
     ov.classList.remove('hidden');
   }
 
@@ -604,6 +605,14 @@ export class UIController {
       this.el.clockChip?.classList.toggle('is-slow', slowed);
     }
 
+    // 预跳已排队：题卡角标显示「跳过中」，孩子才知道那一下按下去生效了 ——
+    // 没有这个反馈，行驶中按跳看起来像没反应，他就会再按一次然后担心。
+    const pending = Boolean(hud.pendingJump);
+    if (this._lastPending !== pending) {
+      this._lastPending = pending;
+      this.el.promptCard?.classList.toggle('prejump', pending);
+    }
+
     // 倒计时：宽度按剩余比例回缩，数字显示一位小数。
     // 只在「停在路牌前」显示（见 setAnswerPhase），驶来阶段是空条。
     const tr = Math.round((hud.timeRatio ?? 1) * 100);
@@ -791,6 +800,7 @@ export class UIController {
     if (!box) return;
     if (!rank || !rank.total) {
       box.classList.add('hidden');
+      this.renderTopList(null);
       return;
     }
     box.classList.remove('hidden');
@@ -806,6 +816,52 @@ export class UIController {
     // 冠军用奖杯、其余用奖牌：形状差异让「第几名」不靠颜色也能看懂
     const use = box.querySelector('.rank-ic use');
     if (use) use.setAttribute('href', hero ? '#ic-trophy' : '#ic-medal');
+
+    this.renderTopList(rank);
+  }
+
+  /**
+   * 榜上前 5：每行「#名次 · 耗时 · 答对数」。
+   *
+   * 本局那一条高亮并在行尾标出「This ride」——孩子一眼能看出自己刚
+   * 插到了第几位、比谁快、比谁慢。名次沿用 store 的口径（同耗时并列），
+   * 所以榜上可能出现两个 #2，这是真实的，不为了好看去补假顺序。
+   * 本局掉出前 5 时列表照常显示，只是没有标记项；顶部排名条仍有总名次。
+   * 只有一局时不显示（首局没有对手可列）。
+   */
+  renderTopList(rank) {
+    const box = this.el.resultTop;
+    const list = this.el.topList;
+    if (!box || !list) return;
+
+    const rows = rank?.top || [];
+    if (rank?.total < 2 || rows.length < 2) {
+      box.classList.add('hidden');
+      list.innerHTML = '';
+      return;
+    }
+    box.classList.remove('hidden');
+
+    const frag = document.createDocumentFragment();
+    for (const r of rows) {
+      const li = document.createElement('li');
+      li.className = `top-row${r.isThis ? ' is-this' : ''}${r.rank === 1 ? ' is-first' : ''}`;
+      // 旧存档可能没有 total：宁可只写答对数，也不要摆出「12/」这种半截值
+      const correctText = r.total ? `${r.correct}/${r.total}` : String(r.correct);
+      // 标记位每行都写同样的字、只把非本局那条藏起来（visibility:hidden）：
+      // 宽度由内容自己撑开，5 行的耗时列和答对数列才能对齐成直线。
+      // 若只在带标记的行放文字，那一行会把数字往左挤，读起来像两张表。
+      // 藏起来的那些对读屏也应该消失，否则会念出 4 遍「This ride」。
+      const flagHidden = r.isThis ? '' : ' aria-hidden="true"';
+      li.innerHTML = `
+        <span class="top-rank">#${r.rank}</span>
+        <span class="top-time">${formatClockMs(r.timeMs)}</span>
+        <span class="top-correct">${correctText}</span>
+        <span class="top-flag"${flagHidden}>This ride</span>
+      `;
+      frag.appendChild(li);
+    }
+    list.replaceChildren(frag);
   }
 
   /**
