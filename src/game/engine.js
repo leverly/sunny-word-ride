@@ -37,6 +37,26 @@ const TIME_LIMIT = 12;
 // 判定后继续骑行多久再出下一题：留出看清正解/错选反馈的时间
 const RIDE_OUT = 1.25;
 
+// ── 跳跃跨栏作答 ──
+//
+// 作答方式改成「停在栏前 → 换到想选的那条道 → 向上跳过去」：
+// 骑手跃起后，栏从脚下掠过，跨过的那一刻就等于提交了这条道。
+// 于是没有提交按钮，也没有单独的「跳跃键」—— 跳跃本身就是作答。
+//
+// 起跳必须真的越过栏板顶，否则看起来是穿模而不是跨栏。
+// 栏板在 world/entities.js 里，栏顶约 2.48（0.82 下横杆 + 1.66 栏板），
+// 人体再加约 1.6 才算「人过去了」。抛物线的最高点 h = v²/(2g)，
+// 这里 g = 30（rider.js），取 v = 12.4 得 h ≈ 2.56 —— 刚好高过栏顶。
+const GATE_CLEAR_POWER = 12.4;
+
+// 起跳后多久判定：必须等栏完全从脚下掠过。
+//
+// 栏停在 -9.5，栏板本身还在门前 2.2 处，所以整道栏要走完需要约 12 个单位；
+// 19 m/s 下是 0.63s。短于这个值，判定发生时栏板还在骑手身下 ——
+// 紧接着 camHold 一冻结，栏就停在骑手脚下不动了，看起来像卡在栏杆里。
+// 物理滞空时间 2v/g ≈ 0.83s，0.62s 判定时人还在空中，衔接自然。
+const CLEAR_WINDOW = 0.62;
+
 // 每局单词数：一局固定 30 个词，结算后按本局得分排进个人榜
 export const ROUND_SIZE = 30;
 
@@ -212,19 +232,27 @@ export class RideEngine {
 
   get currentSpeed() {
     if (this.state !== 'riding') return 0;
-    // 停在栏前作答：世界冻结（车轮停转 = 「停在路口」，符合直觉）。
+    // 停在栏前：世界冻结（车轮停转 = 「停在路口」，符合直觉）。
     // 判定后也不立刻起步：camHold 期间保持静止，让正解栏板留在画面里看清，
     // 否则骑手会边冲边把变绿的那一块压住。
     if (this.phase === 'await' || this.camHold > 0) return 0;
+
     let spd = this.baseSpeed * this.ddaSpeedMul;
     if (this.isFever) spd *= 1.18;
     if (this.boostPadTimer > 0) spd *= 1.25;
+
+    // 跨越中不带慢放：栏必须在这一个跳跃里从脚下掠过。
+    // 慢放会把栏的到达时间拖到落地之后，看起来就是人从栏里穿过去。
+    if (this.phase === 'clearing') return spd;
+
     if (this.slowmoTimer > 0) spd *= 0.38;
     return spd;
   }
 
   moveLane(dir) {
     if (this.state !== 'riding' && this.state !== 'countdown') return;
+    // 已经在跨栏中：这时候换道就等于「跳起来还能改选」，判定车道会飘
+    if (this.phase === 'clearing') return;
     const next = Math.max(0, Math.min(LANE_COUNT - 1, this.lane + dir));
     if (next !== this.lane) {
       this.lane = next;
@@ -235,23 +263,24 @@ export class RideEngine {
 
   setLane(idx, submitIfSame = false) {
     if (this.state !== 'riding' && this.state !== 'countdown') return;
+    if (this.phase === 'clearing') return;
     const next = Math.max(0, Math.min(LANE_COUNT - 1, idx));
     if (next !== this.lane) {
       this.lane = next;
       this.sound.playLane();
       this.cb.onLaneChange?.(this.lane);
     } else if (submitIfSame) {
-      // 点自己已经站的那条道 = 确认提交（触屏上的「就选这条」）
-      this.submitAnswer();
+      // 点自己已经站的那条道：起跳跨过去（跳跃即作答）
+      this.jump();
     }
   }
 
   /**
    * 提交当前作答：按所在车道判定。
    *
-   * 只在 'await'（已停在路牌前）生效 —— 还在驶来的路上按回车不判定，
-   * 否则孩子抢按一下就把这道题浪费了。
-   * 超时也走同一条路径（按当前车道判），只是标记 timedOut 用于反馈文案。
+   * 现在只有超时会走到这里（jump() 才是正常作答路径）。
+   * 保留这个方法是因为超时兜底和「按当前车道判」共用同一段判定逻辑，
+   * 拆成两份迟早会写出不一致的计分。
    */
   submitAnswer(fromTimeout = false) {
     if (this.state !== 'riding') return false;
@@ -260,16 +289,43 @@ export class RideEngine {
     return true;
   }
 
+  /**
+   * 跨越完成：栏已经从脚下掠过，按所在车道判定。
+   *
+   * 与超时走同一条判定路径，区别只在 phase 是 'clearing' 而非 'await'，
+   * 以及此时骑手在空中、判定后要等落地再恢复常态。
+   */
+  submitAnswerFromClear() {
+    if (this.state !== 'riding' || this.phase !== 'clearing') return false;
+    this._resolveGate(this.activeGate, { timedOut: false, fromClear: true });
+    return true;
+  }
+
   /** 本题作答上限：连错时 DDA 放宽，避免越错越急 */
   get timeLimit() {
     return TIME_LIMIT * (1 - Math.min(0, this.dda) * 0.25);
   }
 
+  /**
+   * 跳 = 作答。
+   *
+   * 只有停在栏前（await）才能跳：骑行途中不允许跳，否则孩子会一路乱跳，
+   * 「跳过去」也就不再是「选好了这条道」的意思。
+   *
+   * 起跳的瞬间就进入 'clearing'：世界恢复滚动，栏朝玩家掠过来，
+   * CLEAR_WINDOW 之后落到脚下，此时按所在车道判定。
+   */
   jump() {
-    if (this.state !== 'riding' && this.state !== 'countdown') return;
-    if (this.world3d.rider.triggerJump(11.8)) {
-      this.sound.playJump();
-    }
+    if (this.state !== 'riding') return false;
+    if (this.phase !== 'await' || !this.activeGate) return false;
+
+    if (!this.world3d.rider.triggerJump(GATE_CLEAR_POWER)) return false;
+
+    this.sound.playJump();
+    this.phase = 'clearing';
+    this.clearTimer = 0;
+    this.cb.onAnswerPhase?.('clearing');
+    return true;
   }
 
   replayAudio() {
@@ -385,7 +441,9 @@ export class RideEngine {
    * 判定这一题。
    *
    * @param {object} gate     当前路牌
-   * @param {{timedOut?: boolean}} opts  超时提交时由 update() 传入
+   * @param {{timedOut?: boolean, fromClear?: boolean}} opts
+   *   timedOut  超时兜底（按当前车道判）
+   *   fromClear 跳跃跨栏判定：世界在滚动、骑手在空中，反馈方式要跟着变
    */
   _resolveGate(gate, opts = {}) {
     const timedOut = Boolean(opts.timedOut);
@@ -456,8 +514,12 @@ export class RideEngine {
     } else {
       this.combo = 0;
       this.feverCharge = 0;
-      // 1.0–1.5s 认知加工窗口：减速 + 高亮正解 + 重读单词
-      this.slowmoTimer = 1.45;
+      // 1.0–1.5s 认知加工窗口：减速 + 高亮正解 + 重读单词。
+      //
+      // 但跳跃跨栏时不能慢放：慢放会让 camHold 期间栏停在骑手脚下，
+      // 而这时人刚从栏上翻过去 —— 静态画面里看就是「骑手卡在栏杆里」。
+      // 跨越路径改用 camHold 自己那段停留来传达「停一下看清楚」。
+      if (this.phase !== 'clearing') this.slowmoTimer = 1.45;
       this.world3d.rider.triggerWobble();
       this.world3d.shake(0.18);
       this.sound.playWrong();
@@ -488,7 +550,11 @@ export class RideEngine {
     this.phase = 'resolved';
     // 判定后镜头在「抬头看栏」的位置多停一会儿：正解栏板刚变绿，
     // 这时镜头落回骑乘高度就会让骑手挡住它。
-    this.camHold = Math.max(0.9, this.nextGateDelay - 0.15);
+    //
+    // 跳跃跨栏时这个停留要取消：判定的那一刻栏已经从脚下过去了，
+    // 再冻结世界只会让画面上什么都没有地僵住一下（骑手还悬在半空）。
+    // 此时镜头本来就抬着，正解也已经在身后掠过，直接继续骑更连贯。
+    this.camHold = opts.fromClear ? 0 : Math.max(0.9, this.nextGateDelay - 0.15);
     this.cb.onAnswerPhase?.('resolved');
     this.qIndex++;
     this.cb.onHudUpdate(this.getHudState());
@@ -610,6 +676,18 @@ export class RideEngine {
         }
       }
 
+      // ── 跨越中：世界重新滚动，栏朝玩家掠过来 ──
+      //
+      // 判定压在 CLEAR_WINDOW 之后而不是起跳当帧：起跳瞬间栏还在两米开外，
+      // 这时就判等于「没跳也算」；等这一小段时间，栏正好落到脚下，
+      // 画面和判定才对得上。
+      if (this.phase === 'clearing') {
+        this.clearTimer += dt;
+        if (this.clearTimer >= CLEAR_WINDOW) {
+          this.submitAnswerFromClear();
+        }
+      }
+
       const spd = this.currentSpeed;
 
       this.world3d.update(dt, time, {
@@ -620,7 +698,10 @@ export class RideEngine {
         // 停稳作答时把镜头抬高后撤，否则骑手会挡住中间两条道的选项。
         // 判定后也要多保持一会儿（holdCam）：镜头一落回骑乘高度，
         // 骑手就会盖住刚变绿的正解栏板，孩子根本看不到正确答案。
-        inspect: this.phase === 'await' || this.camHold > 0,
+        //
+        // clearing 期间同样抬着：这一刻栏正从脚下掠过，镜头落回去
+        // 会把「跨过去」这个动作整个挡掉，只剩地面。
+        inspect: this.phase === 'await' || this.phase === 'clearing' || this.camHold > 0,
         onStar: (sx, sy) => {
           const val = this.isFever ? 2 : 1;
           this.roundStars += val;

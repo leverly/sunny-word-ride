@@ -162,8 +162,6 @@ html, body {
 .rm-say .ic,
 .feedback-mark .ic,
 .result-btn-home .ic,
-.submit-btn .ic,
-.jump-btn .ic,
 .world-pill-emoji .ic,
 .world-pill-check .ic,
 .exam-pill .ic,
@@ -989,34 +987,9 @@ html, body {
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
-/* Bottom Lane Controls + Jump Button */
-.hud-bottom {
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  gap: 14px;
-}
-
-.jump-btn {
-  width: 72px;
-  height: 72px;
-  border-radius: 50%;
-  border: 4px solid #ffffff;
-  background: linear-gradient(180deg, #5ef2ff 0%, #38b6ff 100%);
-  color: #ffffff;
-  font-family: inherit;
-  font-weight: 900;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  box-shadow: 0 6px 0 #1d84cc, var(--shadow-md);
-  transition: transform 0.12s;
-}
-.jump-btn .ic { font-size: 24px; }
-.jump-btn small { font-size: 13px; }
-.jump-btn:active { transform: translateY(3px) scale(0.95); }
+/* 底部按钮已移除：跳跃本身就是作答，屏幕上不再有 SUBMIT / JUMP。
+   原先的 .hud-bottom / .jump-btn / .submit-btn 样式块一并删掉，
+   否则这些类只留在 CSS 里成为死代码。 */
 
 .prompt-card.boss {
   border-color: #ffd166;
@@ -1569,61 +1542,21 @@ html, body {
   display: none;
 }
 
-/* 提交按钮：只有停在路牌前才可点，其余阶段是灰的。
-   这是作答的唯一入口（另一条是键盘 Enter），所以视觉上要比 JUMP 更重。 */
-.submit-btn {
-  width: 82px;
-  height: 82px;
-  border-radius: 50%;
-  border: 4px solid #ffffff;
-  background: linear-gradient(135deg, #ffd166, #ff9f1c);
-  color: #1f2544;
-  font-family: inherit;
-  font-weight: 900;
-  font-size: 24px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  line-height: 1;
-  box-shadow: 0 6px 0 #d97706, var(--shadow-md);
-  cursor: pointer;
-  pointer-events: auto;
-  transition: transform 0.12s ease, background 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease;
+/* 停在栏前：题卡呼吸一下，把「现在该跳了」说清楚。
+   屏幕上已经没有按钮了，这是唯一告诉孩子「轮到你了」的信号。 */
+.prompt-card.awaiting {
+  animation: promptReady 1.8s ease-in-out infinite;
 }
 
-.submit-btn .ic {
-  font-size: 30px;
+@keyframes promptReady {
+  0%, 100% { box-shadow: var(--shadow-lg); }
+  50% { box-shadow: 0 0 0 8px rgba(255, 183, 3, 0.22), var(--shadow-lg); }
 }
 
-.submit-btn small {
-  font-size: 10px;
-  margin-top: 3px;
-  letter-spacing: 0.04em;
-}
-
-/* 驶来阶段：按钮在但不可点 —— 抢按一下不该把这道题浪费掉 */
-.submit-btn:disabled {
-  background: #dfe5ef;
-  color: #97a3b6;
-  box-shadow: 0 6px 0 #c3ccda;
-  cursor: default;
-  opacity: 0.85;
-}
-
-/* 可以提交：轻微呼吸，把「现在该你了」说清楚 */
-.submit-btn.ready {
-  animation: submitPulse 1.6s ease-in-out infinite;
-}
-
-.submit-btn.ready:active {
-  transform: translateY(3px) scale(0.95);
-  animation: none;
-}
-
-@keyframes submitPulse {
-  0%, 100% { box-shadow: 0 6px 0 #d97706, var(--shadow-md); }
-  50% { box-shadow: 0 6px 0 #d97706, 0 0 0 7px rgba(255, 183, 3, 0.3), var(--shadow-md); }
+/* 正在跨栏：卡片收一下，注意力交回赛道（这时该看栏从脚下过去了） */
+.prompt-card.clearing {
+  opacity: 0.72;
+  transition: opacity 0.18s ease;
 }
 
 /* 题卡上的倒计时数字 */
@@ -1727,7 +1660,7 @@ html, body {
   /* 首页只剩场景一组选择：矮横屏下略收紧，但保持比原先更醒目的尺寸 */
 .compact-ui .home-section { gap: 6px; }.compact-ui .home-section-title { font-size: 12px; letter-spacing: 0.12em; }.compact-ui .world-pills { width: min(760px, calc(var(--vp-w, 844px) * 0.86)); gap: 9px; }.compact-ui .world-pill { padding: 10px 12px; border-radius: 17px; border-width: 2px; gap: 8px; }.compact-ui .world-pill-emoji { font-size: 26px; }.compact-ui .world-pill-name { font-size: 15.5px; }.compact-ui .world-pill-check { width: 16px; height: 16px; font-size: 10.5px; }
   /* 骑行 HUD 在矮横屏下收紧，避免溢出 */
-.compact-ui #screen-hud { padding: 8px 12px 10px; }.compact-ui .hud-top { gap: 8px; }.compact-ui .hud-chip { font-size: 13px; padding: 4px 10px; }.compact-ui .prompt-card { padding: 8px 12px; }.compact-ui .fever-box { min-width: 96px; padding: 4px 9px; }.compact-ui .fever-label { font-size: 10px; }.compact-ui .hud-bottom { gap: 8px; padding-bottom: 2px; }
+.compact-ui #screen-hud { padding: 8px 12px 10px; }.compact-ui .hud-top { gap: 8px; }.compact-ui .hud-chip { font-size: 13px; padding: 4px 10px; }.compact-ui .prompt-card { padding: 8px 12px; }.compact-ui .fever-box { min-width: 96px; padding: 4px 9px; }.compact-ui .fever-label { font-size: 10px; }
 
 /* 暂停/设置按钮里的图标：与文字基线对齐 */
 .pause-btn .pb-icon {
@@ -1741,18 +1674,8 @@ html, body {
   display: none;
 }
 
-/* 5b) 手机端 SUBMIT / JUMP 必须始终可见：一个是作答入口，一个是越障入口。
-   热区不小于 52px，保证 7–9 岁儿童的菲茨定律下限。 */
-.compact-ui .submit-btn,
-.compact-ui .jump-btn {
-  width: 60px;
-  height: 60px;
-  flex-shrink: 0;
-}
-.compact-ui .submit-btn small,
-.compact-ui .jump-btn small {
-  font-size: 9px;
-}
+/* 5b) 手机端不再有 SUBMIT / JUMP 按钮：作答改为「停在栏前向上滑」，
+   屏幕上只剩题卡和赛道，小屏的垂直空间也宽松了。 */
 
 /* 6) 反馈条：抬到按钮排之上。
    底部按钮带安全区，反馈条必须让开，否则「答对了」的提示会压在按钮上。 */
@@ -1804,12 +1727,8 @@ html, body {
   font-size: 12px;
 }
 
-.tiny-ui .submit-btn,
-.tiny-ui .jump-btn {
-  width: 52px;
-  height: 52px;
-  flex-shrink: 0;
-}
+/* 极小屏同理：按钮已移除，这里不再需要缩小热区 */
+
 
 /* 星星气泡下方冒出的「+1」飞字（顶部栏空间不足，所以向下飘） */
 .hud-delta {

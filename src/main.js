@@ -56,8 +56,6 @@ function main() {
       engine.startWorld(worldCfg, opts);
     },
     onLanePick: (laneIdx) => engine.setLane(laneIdx, true),
-    onSubmit: () => engine.submitAnswer(),
-    onJump: () => engine.jump(),
     onReplayAudio: () => engine.replayAudio(),
     onPause: () => engine.pause(),
     onResume: () => engine.resume(),
@@ -81,15 +79,13 @@ function main() {
     } else if (k === 'arrowright' || k === 'd') {
       engine.moveLane(1);
       e.preventDefault();
-    } else if (k === ' ' || k === 'arrowup' || k === 'w') {
+    } else if (k === ' ' || k === 'arrowup' || k === 'w' || k === 'enter') {
+      // 空格 / 上 / 回车都等于「跳」—— 跳跃就是提交，没有单独的确认键。
+      // 骑行途中跳不起来（engine.jump 只在停在栏前生效），所以乱按也不会跳过题目。
       engine.jump();
       e.preventDefault();
     } else if (k === '1' || k === '2' || k === '3' || k === '4') {
       engine.setLane(Number(k) - 1, true);
-      e.preventDefault();
-    } else if (k === 'enter') {
-      // 回车 = 提交当前作答（原来是「冲刺」，冲刺已随停靠式答题一起移除）
-      engine.submitAnswer();
       e.preventDefault();
     } else if (k === 'arrowdown' || k === 's') {
       e.preventDefault();
@@ -142,9 +138,11 @@ function main() {
     if (Math.abs(dx) > 28 && Math.abs(dx) > Math.abs(dy) * 1.15) {
       engine.moveLane(dx > 0 ? 1 : -1);
     } else if (dy < -32 && Math.abs(dy) > Math.abs(dx) * 1.15) {
+      // 上滑 = 跳过这道栏（跳跃即作答）
       engine.jump();
     } else if (Math.hypot(dx, dy) < 22) {
-      // 点某条道 = 站过去；点自己已站的道 = 提交（触屏上的「就选这条」）
+      // 点某条道 = 站过去；点自己已站的道 = 直接跳过去
+      // （触屏上没有键盘，所以「再点一次」就是「我选这条，跳！」）
       const ratio = p1.x / w;
       const laneIdx = Math.max(0, Math.min(LANE_COUNT - 1, Math.floor(ratio * LANE_COUNT)));
       engine.setLane(laneIdx, true);

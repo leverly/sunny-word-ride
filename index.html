@@ -247,19 +247,10 @@
         </div>
       </div>
 
-      <div id="ride-tip" class="ride-tip hidden">← → change lane · Enter to submit · R to hear it again</div>
+      <div id="ride-tip" class="ride-tip hidden">← → 换道 · 向上滑或空格跳过对的那道栏 · R 重听</div>
 
-      <!-- 底部只剩「提交」和「跳跃」：四个选项已经长在路面立牌上 -->
-      <div class="hud-bottom">
-        <button id="btn-submit" class="submit-btn" title="Submit answer (Enter)" aria-label="Submit answer">
-          <svg class="ic"><use href="#ic-check"/></svg>
-          <small>SUBMIT</small>
-        </button>
-        <button id="btn-jump" class="jump-btn" title="Jump (Space)" aria-label="Jump">
-          <svg class="ic"><use href="#ic-arrow-up"/></svg>
-          <small>JUMP</small>
-        </button>
-      </div>
+      <!-- 底部没有按钮了：答案在路面立牌上，停在栏前换好道、向上跳过去就是作答。
+           跳跃本身就是提交，所以既不需要 SUBMIT，也不需要独立的 JUMP。 -->
     </section>
 
     <!-- 4. Countdown Overlay -->

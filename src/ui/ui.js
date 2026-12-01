@@ -7,11 +7,11 @@ import { FireworksShow } from './fireworks.js';
 const LANE_MARKS = ['●', '▲', '■', '★'];
 
 export class UIController {
-  constructor({ store, sound, world3d, onStartWorld, onSubmit, onLanePick, onJump, onReplayAudio, onPause, onResume, onRestart, onQuitToMap }) {
+  constructor({ store, sound, world3d, onStartWorld, onLanePick, onReplayAudio, onPause, onResume, onRestart, onQuitToMap }) {
     this.store = store;
     this.sound = sound;
     this.world3d = world3d;
-    this.handlers = { onStartWorld, onSubmit, onLanePick, onJump, onReplayAudio, onPause, onResume, onRestart, onQuitToMap };
+    this.handlers = { onStartWorld, onLanePick, onReplayAudio, onPause, onResume, onRestart, onQuitToMap };
 
     this.screens = {
       home: document.getElementById('screen-home'),
@@ -52,7 +52,6 @@ export class UIController {
       gateFill: byId('gate-dist-fill'),
       timerTrack: byId('timer-track'),
       promptTimer: byId('prompt-timer'),
-      submitBtn: byId('btn-submit'),
       feverFill: byId('fever-fill'),
       feverBox: byId('fever-box'),
       speedLines: byId('speed-lines'),
@@ -143,12 +142,6 @@ export class UIController {
     });
     document.getElementById('btn-replay-audio').addEventListener('click', () => {
       this.handlers.onReplayAudio();
-    });
-    document.getElementById('btn-jump').addEventListener('click', () => {
-      this.handlers.onJump();
-    });
-    this.el.submitBtn?.addEventListener('click', () => {
-      this.handlers.onSubmit();
     });
 
     // Pause overlay
@@ -513,18 +506,19 @@ export class UIController {
   }
 
   /**
-   * 作答阶段切换：'approach'（驶来，不能提交）/ 'await'（停住，可提交）/ 'resolved'。
-   * 提交按钮在 await 之前是禁用态 —— 抢按一下不该把题浪费掉。
+   * 作答阶段切换：'approach'（驶来）/ 'await'（停在栏前，可以跳）/ 'clearing'（正在跨）/ 'resolved'。
+   *
+   * 现在没有提交按钮了，这个阶段只驱动题卡与计时条的视觉状态：
+   * 停在栏前时题卡进入 awaiting 态、计时条亮起，飞过栏时提示「跳！」。
    */
   setAnswerPhase(phase) {
     this._answerPhase = phase;
     const ready = phase === 'await';
-    if (this.el.submitBtn) {
-      this.el.submitBtn.disabled = !ready;
-      this.el.submitBtn.classList.toggle('ready', ready);
-    }
     this._setTimerVisible(ready);
-    if (this.el.promptCard) this.el.promptCard.classList.toggle('awaiting', ready);
+    if (this.el.promptCard) {
+      this.el.promptCard.classList.toggle('awaiting', ready);
+      this.el.promptCard.classList.toggle('clearing', phase === 'clearing');
+    }
   }
 
   /**
