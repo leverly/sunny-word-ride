@@ -388,6 +388,10 @@
           <span>You've been riding a while — look far away for 20 seconds.</span>
         </p>
       </div>
+
+      <!-- 破纪录烟花：画在结算卡之上（additive 发光在深色遮罩上才亮，
+           光点很小不会挡住文字），pointer-events:none 保证按钮可点 -->
+      <canvas id="fireworks-canvas" class="fireworks-canvas" aria-hidden="true"></canvas>
     </section>
 
     <!-- 7. Settings Overlay（词库 + 三路音量 + 动效偏好） -->

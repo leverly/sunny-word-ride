@@ -1,5 +1,6 @@
 import { WORLDS } from '../data/worlds.js';
 import { EXAMS, getExamBanks, getExamById } from '../data/wordbanks.js';
+import { FireworksShow } from './fireworks.js';
 
 // 车道形状语言（色觉障碍友好：不能只靠颜色区分）
 // 圆 = 友善，三角 = 方向，方 = 稳固，星 = 奖励
@@ -23,6 +24,10 @@ export class UIController {
 
     // ── DOM 缓存：updateHud 每帧调用，绝不能在帧循环里 querySelector ──
     this.el = this._cacheElements();
+
+    // 破纪录烟花：canvas 在结算页里，离屏（非结算页）时量不到尺寸，
+    // 由 showResult 在切屏之后调用 play()
+    this.fireworks = new FireworksShow(document.getElementById('fireworks-canvas'));
 
     this._bindEvents();
     this._applyAccessibility();
@@ -97,6 +102,9 @@ export class UIController {
     Object.entries(this.screens).forEach(([k, el]) => {
       el.classList.toggle('active', k === name);
     });
+
+    // 离开结算页就收掉烟花：画布隐藏后量不到尺寸，继续跑只会空转 rAF
+    if (name !== 'result') this.fireworks?.stop();
 
     if (name === 'home') {
       this.world3d.setMode('home');
@@ -785,6 +793,10 @@ export class UIController {
 
     this.showScreen('result');
     this.playResultAnimations(res);
+
+    // 破纪录才放烟花（且不是第一局：人人都是第一的时候放烟花就不值钱了）
+    if (res.rank && res.rank.isBest && res.rank.total > 1) this.fireworks.play();
+    else this.fireworks.stop();
   }
 
   /**
