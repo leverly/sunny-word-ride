@@ -234,37 +234,30 @@ function makeTreasureChest() {
 //
 // 玩家跳起来之后，整道栏不是「被甩在身后」，而是继续朝镜头扑过来：
 // 判定点 z = -2.2 时栏板刚到骑手身上，而相机在骑手身后 5.85 个单位，
-// 所以栏板还要在镜头前飞完这 5.8 个单位。四块栏板里三块是近白的
-// （#fff → #eef5ff，只有正解会被染绿），越近越大 ——
-// 实测白色像素在判定前一刻涨到 3.96%（把四块栏板隐藏后只剩 0.09%）。
-// 所以白闪发生在**跳跃途中**，不是判定之后：等到判定再淡已经晚了。
+// 所以栏板还要在镜头前飞完这 5.8 个单位。四块栏板都接近白/浅色
+// （#fff → #eef5ff，正解 #d7ffd0），越近越大，最后被 visible = false 硬切。
+// 这就是「跳过单词卡之后白光闪一下」。
 //
-// 两个窗口，因为两组东西要的时机相反：
-//   · plain（早窗）：立柱、拱、横杆、地面色块，以及**还没变绿的栏板**。
-//     它们负责白闪，从起跳后不久就开始收。
-//   · correct（晚窗）：判定后的绿色正解栏板。它要到 reveal 那一刻才变绿，
-//     而它是「答对了」的唯一证据，必须亮着 —— 所以判定后切到另一个窗口，
-//     仍是全亮，等栏压到屏幕下缘才淡。
+// 一个窗口就够了，整道栏一起连续淡出：
+//   · 起点 -9.2 晚于停靠线（-9.5 / 矮屏 -10.6），停在栏前读题时仍是全亮；
+//   · 起跳后栏越过停靠线才开始收，到掠过镜头前淡完；
+//   · 全程只减不增，中间没有任何一帧会突然变亮。
 //
-// 判定前正解板也必须和其他三块一起淡：只有它不淡，就等于在判定之前
-// 把答案画出来了。所以「用哪个窗口」是跟着 resolved 切的，不是跟着车道。
+// **判定那一刻绝不能把正解板重新弹亮**。上一版让正解板在 reveal 时 alpha
+// 从 0.02 跳回 1.0 来「让人看见答对了」—— 但它的底色 #d7ffd0 是极浅绿，
+// 在一帧之内凭空出现一大块浅色卡，本身就是一次白闪，而且是在跳跃最需要的
+// 那几帧里。颜色（绿 + ✓）已经足以说明答对，不需要再靠亮度喊一次。
 //
-// 淡出只看 z，不看 resolved —— 但窗口起点必须晚于停靠线，否则
-// 停在栏前读题时白板就已经在淡了。停靠线是 -9.5（矮屏 -10.6），
-// 所以早窗从 -9.2 起：停稳那一刻还是全亮，只有真的跳起来、
-// 栏越过停靠线朝镜头来，才会开始收。
-// 撞栏跳错时 gate.returnToStop 把栏送回停靠线，alpha 自动回到 1，
-// 玩家能重新读选项 —— 不需要任何复位代码。
+// 撞栏跳错时 gate.returnToStop 把栏送回停靠线，z 退回起点之外，
+// alpha 自动回到 1，玩家能重新读选项 —— 不需要任何复位代码。
 //
 // 单位是世界 z（19 m/s 下 1 个单位 ≈ 0.05s）。
-const GATE_FADE_PLAIN_START = -9.2;
-const GATE_FADE_PLAIN_END = -1.6;
-const GATE_FADE_CORRECT_START = -1.6;
-const GATE_FADE_CORRECT_END = 2.2;
+const GATE_FADE_START = -9.2;
+const GATE_FADE_END = 1.6;
 
-/** z 在 [start, end] 之间的淡出 alpha：起点前 1，终点后 0，中间线性 */
-function fadeAlpha(z, start, end) {
-  const t = Math.min(1, Math.max(0, (z - start) / (end - start)));
+/** 过栏淡出 alpha：起点之前 1，终点之后 0，中间线性 */
+function gateFadeAlpha(z) {
+  const t = Math.min(1, Math.max(0, (z - GATE_FADE_START) / (GATE_FADE_END - GATE_FADE_START)));
   return 1 - t;
 }
 
@@ -416,38 +409,14 @@ export class WordGate {
 
     // 过栏淡出要用的材质表（见 update 里的 GATE_FADE_*）。
     //
-    // 分成两组，因为两组要的时机正好相反：
-    //   · plain：立柱、拱、横杆、地面色块，以及**没答对的那三块栏板**。
-    //     栏板底色是近白的（#fff → #eef5ff），跳过栏之后继续朝镜头扑过来，
-    //     越近越大，白闪就是它们 —— 实测把四块栏板隐藏，白色像素从
-    //     1.69% 掉到 0.09%。这一组要早收。
-    //   · correct：正解栏板。判定那一刻它被 reveal() 染绿，是「答对了」的
-    //     唯一证据。注意：判定**之前**它必须和其他三块一起走早窗（否则
-    //     「只有它不淡」等于提前泄露答案），判定之后才切到晚窗重新亮起来。
+    // 整道栏一起淡，不再分「正解 / 其余」两组：正解板的底色 #d7ffd0 同样是
+    // 浅色，分开处理只会让它在判定那一刻单独弹亮，反而制造一次白闪。
     //
     // transparent 在这里一次性打开，而不是等到淡出那一刻再切：
     // 切换 transparent 会改掉 WebGLProgram 的缓存键，触发着色器重编译 ——
     // 那一帧正好落在「过栏」，等于用一个卡顿换掉一次白闪。
     // 常开的话 opacity 一直是 1，混合结果与不透明完全一致。
-    const plainMats = new Set();
-    const correctMats = new Set();
-    this.panels.forEach((p) => {
-      const bucket = p.laneIdx === this.question.answerIndex ? correctMats : plainMats;
-      bucket.add(p.cardMat);
-      p.holder.traverse((o) => {
-        // 地面色块单独处理（它自己还会呼吸/衰减），别混进通用表里
-        if (o.material && o.material !== p.roadMat) bucket.add(o.material);
-      });
-    });
-    // 拱门 / 立柱 / 宝箱这些不属于任何车道，归到「尽快让开」那一组
-    this.group.traverse((o) => {
-      if (o.material && !correctMats.has(o.material) && !plainMats.has(o.material)) {
-        plainMats.add(o.material);
-      }
-    });
-
-    this.fadePlain = [];
-    this.fadeCorrect = [];
+    this.fadeMats = [];
     const seen = new Set();
     this.group.traverse((o) => {
       const m = o.material;
@@ -458,8 +427,7 @@ export class WordGate {
       seen.add(m);
       m.transparent = true;
       m.needsUpdate = true;
-      const entry = { mat: m, base: m.opacity ?? 1 };
-      (correctMats.has(m) ? this.fadeCorrect : this.fadePlain).push(entry);
+      this.fadeMats.push({ mat: m, base: m.opacity ?? 1 });
     });
   }
 
@@ -617,27 +585,16 @@ export class WordGate {
 
     // 过栏淡出（见 GATE_FADE_*）。
     //
-    // 跳过栏之后整道栏会继续朝镜头扑过来，四块里三块是近白的，
-    // 越近越大，最后被 visible = false 硬切 —— 那一瞬间就是一记白光。
-    // 这里让它们提前淡掉：白板早收（判定前就该收，因为白闪发生在跳跃途中），
-    // 正解板晚收（判定那一刻它才变绿，要让人看见）。
+    // 跳过栏之后整道栏会继续朝镜头扑过来，栏板都是浅色的，越近越大，
+    // 最后被 visible = false 硬切 —— 那一瞬间就是一记白光。
+    // 整道栏一起连续淡掉，全程只减不增，所以中途没有任何一帧会突然变亮。
+    //
+    // 不看 resolved：撞栏退回时 z 会回到起点之外，alpha 自动回到 1。
     {
-      const aPlain = fadeAlpha(this.z, GATE_FADE_PLAIN_START, GATE_FADE_PLAIN_END);
-      const aCorrect = fadeAlpha(this.z, GATE_FADE_CORRECT_START, GATE_FADE_CORRECT_END);
-      for (const { mat, base } of this.fadePlain) mat.opacity = base * aPlain;
-      for (const { mat, base } of this.fadeCorrect) {
-        // 判定前正解板必须和其他三块一起淡，否则「只有它没在淡」就是
-        // 在判定之前把答案画出来了。判定那一刻 reveal() 会把它染绿，
-        // 同一帧切到晚窗口（回到全亮）—— 颜色变化和亮度变化同时发生，
-        // 观感是「这块亮起来变绿了」，正是我们要的反馈。
-        mat.opacity = base * (this.resolved ? aCorrect : aPlain);
-      }
-      // 地面色块：呼吸/衰减已经写进 p.roadOpacity，这里再乘淡出。
-      this.panels.forEach((p) => {
-        const isCorrect = p.laneIdx === this.question.answerIndex;
-        const a = isCorrect && this.resolved ? aCorrect : aPlain;
-        p.roadMat.opacity = p.roadOpacity * a;
-      });
+      const alpha = gateFadeAlpha(this.z);
+      for (const { mat, base } of this.fadeMats) mat.opacity = base * alpha;
+      // 地面色块：呼吸/衰减已经写进 p.roadOpacity，这里再乘淡出
+      for (const p of this.panels) p.roadMat.opacity = p.roadOpacity * alpha;
     }
   }
 
