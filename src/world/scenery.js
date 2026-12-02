@@ -569,10 +569,15 @@ export class SceneryManager {
     const pos = new Float32Array(PCOUNT * 3);
     const cols = new Float32Array(PCOUNT * 3);
     const cTmp = new THREE.Color();
+    // 环境粒子回收线：必须挡在相机前方较远处（相机在 z = 4.1..8.25）。
+    // 粒子如果飘到镜头前 0.2~1 个单位，PointsMaterial 的近大远小会把柔光圆点
+    // 放大到数百像素，形成一闪而过的白色/浅色蒙层。
+    const PARTICLE_NEAR_Z = -4;
+    this.particleNearZ = PARTICLE_NEAR_Z;
     for (let i = 0; i < PCOUNT; i++) {
       pos[i * 3] = (Math.random() - 0.5) * 34;
       pos[i * 3 + 1] = 0.8 + Math.random() * 12;
-      pos[i * 3 + 2] = 6 - Math.random() * 90;
+      pos[i * 3 + 2] = PARTICLE_NEAR_Z - Math.random() * 90;
       if (theme.ambientParticle === 'snow') {
         cTmp.setHex(0xffffff);
       } else if (theme.ambientParticle === 'confetti') {
@@ -653,7 +658,7 @@ export class SceneryManager {
       let z = pos.getZ(i) + dz * 0.9;
       y -= (isSnow ? 2.4 : 0.45) * dt;
       x += Math.sin(time * 2 + i) * 0.6 * dt;
-      if (z > 10 || y < 0.2) {
+      if (z > this.particleNearZ || y < 0.2) {
         z = -82 - Math.random() * 14;
         y = 2 + Math.random() * 11;
         x = (Math.random() - 0.5) * 34;

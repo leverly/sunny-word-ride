@@ -47,7 +47,7 @@ export class World3D {
     this.rider = new RiderRig(equipped);
     this.scene.add(this.rider.group);
 
-    this.extras = new TrackExtras(this.scene);
+    this.extras = new TrackExtras(this.scene, () => ({ x: this.curveX, y: this.curveY }));
     this.vfx = new VfxSystem(this.scene);
     this.gates = [];
 
@@ -120,7 +120,7 @@ export class World3D {
   }
 
   spawnGate(question, z = -96, isBoss = false) {
-    const gate = new WordGate(question, z, isBoss);
+    const gate = new WordGate(question, z, isBoss, this.curveX, this.curveY);
     this.scene.add(gate.group);
     this.gates.push(gate);
     return gate;

@@ -273,7 +273,7 @@ function gateFadeAlpha(z) {
 
 // ── Rainbow Word Gate: one option card per lane (supports Boss Golden Treasure Gate + Magic Wand!) ──
 export class WordGate {
-  constructor(question, z, isBoss = false) {
+  constructor(question, z, isBoss = false, curveX = 0, curveY = 0) {
     this.question = question;
     this.z = z;
     this.isBoss = isBoss;
@@ -287,6 +287,10 @@ export class WordGate {
     // 本题是否已因撞栏记过错题（一题只记一次）
     this.crashPenalized = false;
     this.group = new THREE.Group();
+    // 构造时立刻摆到目标位置：新题常在 world3d.update 之后、render 之前生成，
+    // 否则首帧会留在世界原点 (0,0,0)——栏板正好贴在镜头前形成一帧白闪。
+    const initOff = getCurveOffset(z, curveX, curveY);
+    this.group.position.set(initOff.x, initOff.y, z);
     this.panels = [];
 
     const pillarMat = toonMat(isBoss ? 0xffd166 : 0xffffff, isBoss ? { emissive: 0xffaa00, emissiveIntensity: 0.25 } : {});
@@ -638,8 +642,9 @@ function makeStarGeo() {
 }
 
 export class TrackExtras {
-  constructor(scene) {
+  constructor(scene, getCurve = () => ({ x: 0, y: 0 })) {
     this.scene = scene;
+    this.getCurve = getCurve;
     this.stars = [];
     this.ramps = [];
     this.boostPads = [];
@@ -648,6 +653,12 @@ export class TrackExtras {
 
     this.starGeo = makeStarGeo();
     this.starMat = toonMat(0xffd93d, { emissive: 0xffaa00, emissiveIntensity: 0.45 });
+  }
+
+  _place(obj, x, y, z) {
+    const { x: cx, y: cy } = this.getCurve();
+    const off = getCurveOffset(z, cx, cy);
+    obj.position.set(x + off.x, y + off.y, z);
   }
 
   clear() {
@@ -669,6 +680,7 @@ export class TrackExtras {
       mesh.castShadow = true;
       const z = startZ - i * 4.2;
       const y = arcHigh ? 1.1 + Math.sin((i / Math.max(1, count - 1)) * Math.PI) * 2.2 : 1.05;
+      this._place(mesh, LANE_X[laneIdx], y, z);
       this.scene.add(mesh);
       this.stars.push({ mesh, laneIdx, x: LANE_X[laneIdx], baseX: LANE_X[laneIdx], y, baseY: y, z, collected: false });
     }
@@ -701,6 +713,7 @@ export class TrackExtras {
       group.add(bar);
     }
 
+    this._place(group, LANE_X[laneIdx], 0, z);
     this.scene.add(group);
     this.ramps.push({ mesh: group, laneIdx, baseX: LANE_X[laneIdx], z, triggered: false });
   }
@@ -722,6 +735,7 @@ export class TrackExtras {
       chev.position.set(0, 0.09, 1.5 - i * 1.5);
       group.add(chev);
     }
+    this._place(group, LANE_X[laneIdx], 0, z);
     this.scene.add(group);
     this.boostPads.push({ mesh: group, laneIdx, baseX: LANE_X[laneIdx], z, triggered: false });
   }
@@ -736,6 +750,7 @@ export class TrackExtras {
     const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.30, 0.22, 12), toonMat(0xffffff));
     stripe.position.y = 0.58;
     group.add(base, cone, stripe);
+    this._place(group, LANE_X[laneIdx], 0, z);
     this.scene.add(group);
     this.cones.push({ mesh: group, laneIdx, baseX: LANE_X[laneIdx], z, resolved: false });
   }
@@ -774,6 +789,7 @@ export class TrackExtras {
       group.add(leg);
     }
 
+    this._place(group, LANE_X[laneIdx], 0, z);
     this.scene.add(group);
     this.barriers.push({ mesh: group, laneIdx, baseX: LANE_X[laneIdx], z, resolved: false });
   }
