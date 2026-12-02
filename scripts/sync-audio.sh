@@ -40,4 +40,14 @@ for (const p of Object.values(KET_AUDIO)) {
 rsync -a --delete --exclude-from="$EXCLUDES" "$SRC"/ "$DST"/
 echo "PET 音频已同步（排除 $(wc -l < "$EXCLUDES" | tr -d ' ') 个 KET 独有文件）"
 
+# 3) 覆盖上游念错的个别词条。
+#    上游是两个独立仓库，改不了它们的源文件，修正放在 scripts/audio-fixes/。
+#    必须在 rsync 之后跑，否则会被同步拉回来的旧音频盖掉。
+node "$ROOT/scripts/apply-audio-fixes.mjs"
+
+# 4) 裁掉 KET 侧多出来的静音尾巴。
+#    ket-a2-site 把它的音频统一垫到 1.92 秒，单词念完要干等近 1 秒，
+#    BGM 闪避也跟着多压 1 秒。这里是幂等的：已经够短的文件直接跳过。
+node "$ROOT/scripts/trim-audio.mjs"
+
 echo "public/audio 共 $(find "$DST" -name '*.mp3' | wc -l | tr -d ' ') 个音频"

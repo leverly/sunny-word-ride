@@ -161,6 +161,18 @@
       <path fill-rule="evenodd" fill="currentColor"
             d="M6.4 10.3h11.2a2.6 2.6 0 0 1 2.6 2.6v5.7a2.6 2.6 0 0 1-2.6 2.6H6.4a2.6 2.6 0 0 1-2.6-2.6v-5.7a2.6 2.6 0 0 1 2.6-2.6Zm5.6 3.5a1.65 1.65 0 0 0-.92 3.02v2.05a.92.92 0 0 0 1.84 0v-2.05A1.65 1.65 0 0 0 12 13.8Z"/>
     </symbol>
+    <symbol id="ic-bunny" viewBox="0 0 24 24">
+      <!-- 兔头：两片长耳 + 圆脸。耳朵细长是兔子和猫最省笔墨的区别。
+           耳朵用椭圆+旋转，不能用锥形——锥形在小尺寸下会退化成三角形，
+           又会和上面的猫头撞脸。 -->
+      <ellipse cx="8.5" cy="5.9" rx="1.8" ry="4.0" transform="rotate(-13 8.5 5.9)" fill="currentColor"/>
+      <ellipse cx="15.5" cy="5.9" rx="1.8" ry="4.0" transform="rotate(13 15.5 5.9)" fill="currentColor"/>
+      <path d="M12 8.5c4.4 0 7.6 2.7 7.6 6.4 0 3.9-3.2 6.2-7.6 6.2s-7.6-2.3-7.6-6.2c0-3.7 3.2-6.4 7.6-6.4Z"
+            fill="currentColor"/>
+      <circle cx="9.4" cy="14.2" r="1.3" fill="#ffffff"/>
+      <circle cx="14.6" cy="14.2" r="1.3" fill="#ffffff"/>
+      <path d="M12 16.7l-1.35 1.15h2.7z" fill="#ffffff"/>
+    </symbol>
     <symbol id="ic-cat" viewBox="0 0 24 24">
       <!-- 猫头：两只三角耳 + 圆脸。只画轮廓，小尺寸下才不糊 -->
       <path d="M4.4 10.9 3.2 3.9l5 2.6a9.4 9.4 0 0 1 7.6 0l5-2.6-1.2 7a8.2 8.2 0 0 1 .5 4.7c-.9 3.4-4.2 5.1-8.1 5.1s-7.2-1.7-8.1-5.1a8.2 8.2 0 0 1 .5-4.7Z"
@@ -188,13 +200,6 @@
           <span class="pill-icon ic-badge gold"><svg class="ic"><use href="#ic-star"/></svg></span>
           <span id="home-stars">0</span>
         </div>
-        <!-- 星星商店：星星在这里变现成宠物。入口紧挨星星总数，
-             孩子看到「我有 45 颗」的下一眼就是「能拿去换什么」 -->
-        <button id="btn-shop" class="pill-badge shop-entry" title="Star Shop — spend stars on pets" aria-label="Open the star shop">
-          <span class="pill-icon ic-badge purple"><svg class="ic"><use href="#ic-shop"/></svg></span>
-          <span class="shop-entry-name">Shop</span>
-          <span id="shop-entry-dot" class="shop-entry-dot hidden" aria-hidden="true"></span>
-        </button>
         <div class="pill-badge word-bank">
           <span class="pill-icon ic-badge mint"><svg class="ic"><use href="#ic-book-open"/></svg></span>
           <span id="home-mastered">0</span>/<span id="home-total">0</span>
@@ -203,6 +208,13 @@
           <span class="pill-icon ic-badge coral"><svg class="ic"><use href="#ic-book-mark"/></svg></span>
           <span id="home-mistakes">0</span>
         </div>
+        <!-- 星星商店：星星在这里变现成宠物。入口排在进度与错题之后，
+             先把「学了多少、错了几道」讲完，再给孩子看「星星能换什么」 -->
+        <button id="btn-shop" class="pill-badge shop-entry" title="Star Shop — spend stars on pets" aria-label="Open the star shop">
+          <span class="pill-icon ic-badge purple"><svg class="ic"><use href="#ic-shop"/></svg></span>
+          <span class="shop-entry-name">Shop</span>
+          <span id="shop-entry-dot" class="shop-entry-dot hidden" aria-hidden="true"></span>
+        </button>
         <!-- 词库切换：KET / PET 两套考试词库，进度各自独立记录 -->
         <div id="home-exam-switch" class="exam-switch" role="group" aria-label="Choose KET or PET word pack"></div>
         <button id="btn-settings" class="icon-btn" title="Settings" aria-label="Settings">

@@ -84,6 +84,53 @@ function migrateWordKeys(map) {
   return out;
 }
 
+// 曾经作为「伴飞宠物」出售、现在是「骑手」的 id。
+// 加新猫时把 id 补在这里，老存档才会跟着迁移。
+const CAT_RIDER_IDS = new Set([
+  'cat-orange', 'cat-cow', 'cat-black',
+  'cat-calico', 'cat-siamese', 'cat-persian',
+]);
+
+/**
+ * 把老存档里买过的猫从 pets 挪到 riders。
+ *
+ * 这是纯数据搬迁，不动钱包：孩子已经付过星星，只是这只猫换了站位
+ * （从「跟在后面飞」改成「骑在车上」）。已解锁集合、装备槽各搬一次；
+ * 如果当时正戴着某只猫当宠物，改成把它骑上车，宠物槽退回默认的小星星。
+ *
+ * 幂等：迁移后再读一次存档不会有任何变化，因为 pets 里已经没有 cat-* 了。
+ */
+function migrateCatSlots(parsed) {
+  const base = defaultState();
+  const riders = [...(parsed.unlocked?.riders || base.unlocked.riders)];
+  const pets = [...(parsed.unlocked?.pets || base.unlocked.pets)];
+
+  const newRiders = [];
+  const newPets = [];
+  for (const id of riders) newRiders.push(id);
+  for (const id of pets) {
+    if (CAT_RIDER_IDS.has(id)) newRiders.push(id); // 猫升格为骑手
+    else newPets.push(id);
+  }
+
+  const equipped = { ...base.equipped, ...(parsed.equipped || {}) };
+  // 之前把猫当宠物戴着 → 改成骑上车，宠物槽退回小星星
+  if (CAT_RIDER_IDS.has(equipped.pet)) {
+    equipped.rider = equipped.pet;
+    equipped.pet = 'star';
+  }
+
+  return {
+    // 去重：同一只猫可能同时出现在两个列表里（新存档的中间态）
+    unlocked: {
+      riders: [...new Set(newRiders)],
+      bikes: parsed.unlocked?.bikes || base.unlocked.bikes,
+      pets: [...new Set(newPets)],
+    },
+    equipped,
+  };
+}
+
 // 排行榜只收「有耗时」的局：计时本位的榜上，一条没有耗时的成绩无法排序。
 // 旧版按得分记的局（只有 score）在这里被丢掉 —— 见 _load 里的说明。
 function sanitizeRuns(list) {
@@ -142,14 +189,18 @@ export class GameStore {
         runsByExam.pet = sanitizeRuns(parsed.runs);
       }
 
+      // 猫咪从「伴飞宠物」改成「骑手」：老存档里买过的 cat-* 在 pets 下，
+      // 而新的 RIDERS 才是它们的归属。不迁移的话，孩子会看到自己付过星星
+      // 买的猫又变回「未解锁」，要再付一次钱 —— 这是最不该出现的回归。
+      const migrated = migrateCatSlots(parsed);
       const data = {
         ...base,
         ...parsed,
-        equipped: { ...base.equipped, ...(parsed.equipped || {}) },
+        equipped: { ...base.equipped, ...(migrated.equipped || {}) },
         unlocked: {
-          riders: parsed.unlocked?.riders || base.unlocked.riders,
-          bikes: parsed.unlocked?.bikes || base.unlocked.bikes,
-          pets: parsed.unlocked?.pets || base.unlocked.pets,
+          riders: migrated.unlocked.riders,
+          bikes: migrated.unlocked.bikes,
+          pets: migrated.unlocked.pets,
         },
         worldBestStars: { ...base.worldBestStars, ...(parsed.worldBestStars || {}) },
         volumes: { ...base.volumes, ...(parsed.volumes || {}) },

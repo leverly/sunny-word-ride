@@ -21,6 +21,8 @@ export class SoundManager {
     this.starPitchIdx = 0;
     this.enVoice = null;
     this.speakAudio = null;
+    // 当前这段朗读的收尾回调：被打断时也要调用，让排队等它的补读继续走
+    this._speakDone = null;
     // ducking：语音播放期间 BGM 增益系数
     this.duck = 1;
     this.duckTarget = 1;
@@ -234,39 +236,55 @@ export class SoundManager {
    * 朗读一个词。
    * 优先播放词库里的真实录音（英音 MP3），没有录音时才退回浏览器 TTS。
    * 播放期间 BGM 自动闪避，保证语音清晰无遮挡。
+   *
+   * 返回 Promise，在「这一段念完 / 被掐断 / 出错」时 resolve。
+   * 引擎靠它把「再读一遍」排在上一遍真正播完之后 —— 用固定定时器补读会把
+   * 长短语（tourist information centre 有 2.2 秒）拦腰截断。
    */
   speak(text, audioPath) {
-    if (!this.enabled || !text) return;
-    if (this.vol.master * this.vol.voice <= 0) return;
+    if (!this.enabled || !text) return Promise.resolve();
+    if (this.vol.master * this.vol.voice <= 0) return Promise.resolve();
+
+    // 收掉上一段：它的 Promise 会立刻 resolve，避免调用方永远等下去
+    this._stopSpeakAudio();
 
     this.duckTarget = 0.42; // ≈ -7.5dB 闪避
 
-    if (audioPath) {
-      try {
-        this._stopSpeakAudio();
-        const audio = new Audio(encodeURI(audioPath));
-        audio.volume = Math.min(1, this.vol.master * this.vol.voice);
-        this.speakAudio = audio;
-        const done = () => {
-          if (this.speakAudio === audio) this.speakAudio = null;
-          this.duckTarget = 1;
-        };
-        audio.addEventListener('ended', done);
-        audio.addEventListener('error', done);
-        audio.play().catch(() => {
-          if (this.speakAudio === audio) this.speakAudio = null;
-          this._speakTts(text);
-        });
-        return;
-      } catch {
-        // 落到下面的 TTS 分支
-      }
-    }
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        if (this._speakDone === done) this._speakDone = null;
+        this.duckTarget = 1;
+        resolve();
+      };
+      this._speakDone = done;
 
-    this._speakTts(text);
+      if (audioPath) {
+        try {
+          const audio = new Audio(encodeURI(audioPath));
+          audio.volume = Math.min(1, this.vol.master * this.vol.voice);
+          this.speakAudio = audio;
+          audio.addEventListener('ended', done);
+          audio.addEventListener('error', done);
+          audio.play().catch(() => {
+            if (this.speakAudio === audio) this.speakAudio = null;
+            this._speakTts(text, done);
+          });
+          return;
+        } catch {
+          // 落到下面的 TTS 分支
+        }
+      }
+
+      this._speakTts(text, done);
+    });
   }
 
   _stopSpeakAudio() {
+    const finish = this._speakDone;
+    this._speakDone = null;
     if (this.speakAudio) {
       try {
         this.speakAudio.pause();
@@ -276,10 +294,15 @@ export class SoundManager {
       }
       this.speakAudio = null;
     }
+    if (finish) finish();
   }
 
-  _speakTts(text) {
-    if (typeof window === 'undefined' || !window.speechSynthesis) return;
+  _speakTts(text, done) {
+    const finish = done || (() => { this.duckTarget = 1; });
+    if (typeof window === 'undefined' || !window.speechSynthesis) {
+      finish();
+      return;
+    }
     try {
       window.speechSynthesis.cancel();
       const utter = new SpeechSynthesisUtterance(text);
@@ -288,11 +311,11 @@ export class SoundManager {
       utter.rate = 0.92;
       utter.pitch = 1.02;
       utter.volume = Math.min(1, this.vol.master * this.vol.voice);
-      utter.onend = () => { this.duckTarget = 1; };
-      utter.onerror = () => { this.duckTarget = 1; };
+      utter.onend = finish;
+      utter.onerror = finish;
       window.speechSynthesis.speak(utter);
     } catch {
-      this.duckTarget = 1;
+      finish();
     }
   }
 }

@@ -339,7 +339,7 @@ html, body {
 }
 
 /* 商店入口：长得像其他徽章，但它是按钮，所以要有自己的 hover/按压反馈。
-   位置紧挨星星数，红点用绝对定位挂在右上角，不占布局宽度。 */
+   位置排在错题记录之后，红点用绝对定位挂在右上角，不占布局宽度。 */
 .shop-entry {
   position: relative;
   border: 3px solid #ffffff;
@@ -2421,11 +2421,11 @@ html, body {
 
 .shop-grid {
   display: grid;
-  /* 三列固定上限并居中：六只猫正好 3+3 两排。
-     卡片宽度受两个上限共同夹住 —— 横向 184px，纵向由缩略图比例反推 ——
-     因为第二排必须和第一排一起落在可视区里：如果靠滚动才能看到最贵的
-     两只猫，大部分孩子根本不会往下滚，会以为商店只卖前四只。 */
-  grid-template-columns: repeat(3, minmax(0, 184px));
+  /* 列数由 JS 按商品数量写进 --shop-cols（见 ui.js 的 renderShopGrid）：
+     3 只动物 → 2 列，6 只猫 → 3 列，8 位明星 → 4 列。
+     写死 3 列时，八位明星会排成 3+3+2，第三排正好落在滚动区外 ——
+     看起来就像商店只卖六位，最贵的两位（奥特曼、艾莎）永远看不到。 */
+  grid-template-columns: repeat(var(--shop-cols, 3), minmax(0, var(--shop-card-w, 184px)));
   justify-content: center;
   /* 行高按内容走，绝不让网格把行撑开：
      在可滚动的 flex 子元素里，auto 行会被拉长到超过容器（实测行高 255px
@@ -2532,6 +2532,13 @@ html, body {
 
 /* 3D 渲染图边缘有抗锯齿的半透明像素，放大一点点避免缩略图里显小 */
 .shop-thumb-img { transform: scale(1.04); }
+
+/* 骑手缩略图：一辆单车 + 一个人纵向比宠物高得多，同样 contain 会显得很小。
+   放大到 1.16 并允许轻微出血（父级 overflow:hidden 会裁掉），
+   人物的头才不会缩成一个点。 */
+.shop-thumb.is-rider .shop-thumb-img {
+  transform: scale(1.16);
+}
 
 /* 未解锁：右上角小锁 */
 .shop-lock {
@@ -2687,9 +2694,11 @@ html, body {
 
 .shop-toast.win { border-color: #2ec46a; box-shadow: 0 6px 16px rgba(46, 196, 106, 0.28); }
 
-/* 矮横屏：必须一排放下六只猫。
+/* 矮横屏：尽量一排放下全部。
    四列会折成两排，第二排正好落到 Done 按钮后面 —— 看起来像商店只卖四只。
-   六列时卡片变窄，所以同步缩小缩略图里的留白与文字。 */
+   列数仍由 JS 写进 --shop-cols（见 ui.js）：矮屏下它会算成「一行排满」，
+   这里只负责把卡片压扁、留白收窄。
+   千万不能再写死 6 列 —— 八位明星骑手会被排成 6+2，第二排同样被裁掉。 */
 .compact-ui .shop-card {
   width: min(720px, calc(var(--vp-w, 844px) * 0.96));
   padding: 14px 14px 10px;
@@ -2697,7 +2706,10 @@ html, body {
 }
 .compact-ui .shop-head .pause-title { font-size: 19px; }
 .compact-ui .shop-tabs { margin: 7px 0 7px; gap: 6px; }
-.compact-ui .shop-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 7px; }
+.compact-ui .shop-grid {
+  grid-template-columns: repeat(var(--shop-cols, 6), minmax(0, 1fr));
+  gap: 7px;
+}
 .compact-ui .shop-card-item { height: 132px; padding: 6px 5px 6px; border-radius: 15px; border-width: 2px; }
 .compact-ui .shop-thumb { height: 66px; border-radius: 11px; }
 .compact-ui .shop-name { font-size: 12.5px; margin-top: 4px; }

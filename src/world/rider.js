@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { toonMat, glossMat, damp } from './toon.js';
 import { getRiderCfg, getBikeCfg, getPetCfg } from '../data/customization.js';
+import { buildHeroHead, buildHeroGear } from './heroes.js';
 
 function makeWheel(rimColor) {
   const wheel = new THREE.Group();
@@ -53,9 +54,428 @@ function makeTube(p1, p2, radius, mat) {
   return mesh;
 }
 
+/**
+ * 猫咪骑手的头。
+ *
+ * 和伴飞猫共用 cat 参数（毛色、花纹、眼色），但尺寸按骑手放大到
+ * 和兔子/熊猫同一量级（颅骨半径 0.31），并且戴头盔 + 护目镜 ——
+ * 骑手不戴头盔在赛道上是错的示范，孩子会照着学。
+ *
+ * 头盔会盖住耳朵根部和额头，所以花纹只画在露出来的部分：
+ * 脸颊的花斑、口鼻两侧的胡须、眼睛。虎斑的额头「王」字被头盔挡住
+ * 就干脆不画，改成脸颊两道纹 —— 画了看不见等于白费顶点。
+ */
+function buildCatHead(riderCfg, head, c) {
+  const k = riderCfg.cat;
+  const furMat = toonMat(k.fur);
+  const darkMat = toonMat(k.furDark);
+  const bellyMat = toonMat(k.belly);
+  const maskMat = k.mask != null ? toonMat(k.mask) : null;
+
+  // 颅骨：比兔子的略扁一点，猫脸更圆
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.31, 20, 18), furMat);
+  skull.scale.set(1.08, 0.94, 1.0);
+  skull.castShadow = true;
+  head.add(skull);
+
+  // 口鼻：浅色小鼓包，猫脸的分界线（暹罗猫用脸罩色）
+  const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.13, 14, 12), maskMat || bellyMat);
+  muzzle.position.set(0, -0.075, -0.235);
+  muzzle.scale.set(1.35, 0.85, 0.95);
+  head.add(muzzle);
+
+  // 鼻子
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.038, 10, 8), toonMat(0xff8fa8));
+  nose.position.set(0, -0.045, -0.335);
+  nose.scale.set(1.3, 0.9, 0.8);
+  head.add(nose);
+
+  // 眼睛：猫科竖瞳。这一条是「它是猫」最强的识别点，
+  // 哪怕戴着护目镜、缩到 40px 也读得出来。
+  const eyeMat = glossMat(k.eye, {
+    roughness: 0.15,
+    emissive: k.eyeGlow ?? 0x000000,
+    emissiveIntensity: k.eyeGlow ? 0.5 : 0,
+  });
+  const pupilMat = glossMat(0x14161f, { roughness: 0.1 });
+  const glintMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  [-1, 1].forEach((side) => {
+    const iris = new THREE.Mesh(new THREE.SphereGeometry(0.078, 14, 12), eyeMat);
+    iris.position.set(side * 0.125, 0.045, -0.245);
+    iris.scale.set(0.94, 1.0, 0.72);
+    head.add(iris);
+
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.04, 10, 10), pupilMat);
+    pupil.position.set(side * 0.125, 0.045, -0.293);
+    pupil.scale.set(0.48, 1.3, 0.4);
+    head.add(pupil);
+
+    const glint = new THREE.Mesh(new THREE.SphereGeometry(0.017, 8, 8), glintMat);
+    glint.position.set(side * 0.142, 0.075, -0.307);
+    head.add(glint);
+
+    // 腮红：和兔子/熊猫保持同一套「可爱」语言
+    const blush = new THREE.Mesh(new THREE.SphereGeometry(0.052, 10, 8), toonMat(0xff8fab));
+    blush.position.set(side * 0.215, -0.06, -0.215);
+    blush.scale.set(1.1, 0.62, 0.42);
+    head.add(blush);
+  });
+
+  // 胡须：从口鼻两侧往外撇，位置压低，不横穿眼睛
+  const whiskerMat = toonMat(k.whisker, { transparent: true, opacity: 0.8 });
+  [-1, 1].forEach((side) => {
+    [0.0, -0.045].forEach((y, i) => {
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.17), whiskerMat);
+      w.rotation.z = Math.PI / 2;
+      w.rotation.y = side * (0.4 - i * 0.12);
+      w.position.set(side * 0.19, y - 0.075, -0.28);
+      head.add(w);
+    });
+  });
+
+  // 脸颊花纹（虎斑两道、奶牛/三花贴一块小斑）
+  if (k.pattern === 'tabby') {
+    [-1, 1].forEach((side) => {
+      [0.11, 0.02].forEach((y, i) => {
+        const stripe = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), darkMat);
+        stripe.position.set(side * 0.235, y, -0.13 - i * 0.02);
+        stripe.scale.set(0.7, 0.32, 0.9);
+        head.add(stripe);
+      });
+    });
+  } else if (k.pattern === 'cow' || k.pattern === 'calico') {
+    const patchMat = k.pattern === 'calico' ? toonMat(k.patch2) : darkMat;
+    const patch = new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 8), patchMat);
+    patch.position.set(-0.2, 0.13, -0.16);
+    patch.scale.set(0.85, 0.8, 0.55);
+    head.add(patch);
+  }
+
+  // ── 头盔 ── 兔子/熊猫那顶同款半圆盔，猫戴上也成立
+  const helmet = new THREE.Mesh(
+    new THREE.SphereGeometry(0.345, 20, 16, 0, Math.PI * 2, 0, Math.PI * 0.54),
+    toonMat(c.helmet),
+  );
+  helmet.position.y = 0.055;
+  helmet.castShadow = true;
+  head.add(helmet);
+
+  const visor = new THREE.Mesh(
+    new THREE.TorusGeometry(0.29, 0.045, 8, 20, Math.PI * 0.7),
+    glossMat(c.visor, { emissive: c.visor, emissiveIntensity: 0.18 }),
+  );
+  visor.position.set(0, 0.10, -0.045);
+  visor.rotation.x = Math.PI / 2 + 0.16;
+  visor.rotation.z = Math.PI * 0.65;
+  head.add(visor);
+
+  // ── 猫耳 ── 从盔沿两侧支出来。戴头盔的猫耳要露出盔外，
+  // 否则头盔把耳朵整个盖掉，这张脸就认不出是猫了。
+  const ears = [];
+  [-1, 1].forEach((side) => {
+    const earPivot = new THREE.Group();
+    earPivot.position.set(side * 0.2, 0.27, 0.03);
+    earPivot.rotation.z = -side * 0.26;
+
+    // 奶牛猫左耳、暹罗猫双耳用深色
+    const outerMat = (k.pattern === 'cow' && side < 0) || (k.pattern === 'siamese' && maskMat)
+      ? (maskMat || darkMat)
+      : furMat;
+    const outer = new THREE.Mesh(new THREE.ConeGeometry(0.115, 0.255, 4), outerMat);
+    outer.rotation.y = Math.PI / 4;
+    outer.position.y = 0.1;
+    outer.castShadow = true;
+    earPivot.add(outer);
+
+    const inner = new THREE.Mesh(new THREE.ConeGeometry(0.066, 0.155, 4), toonMat(k.inner));
+    inner.rotation.y = Math.PI / 4;
+    inner.position.set(0, 0.095, -0.028);
+    earPivot.add(inner);
+
+    earPivot.userData.side = side;
+    head.add(earPivot);
+    ears.push(earPivot);
+  });
+
+  return { head, ears };
+}
+
+/**
+ * 兔子骑手的头。
+ *
+ * 和 buildCatHead 是同一个「戴头盔的动物头」骨架，但兔子的识别点完全不同：
+ *
+ *   · 长耳必须**伸出盔外**。头盔盖住耳根以后，一只猫和一只兔子在 40px
+ *     的缩略图里几乎没有区别；唯一的区别就是那对竖起来的耳朵。
+ *     垂耳品种则相反 —— 让耳朵从盔沿两侧挂下来，这是垂耳兔才有的剪影。
+ *   · 圆瞳，不是竖缝。猫眼一条竖线，兔眼一整个圆，这是第二个分水岭。
+ *   · 门牙 + 三瓣嘴。鼻子下面两颗小白板牙，成本极低、识别度极高。
+ *   · 脸颊更圆、口鼻更短更扁，比猫「鼓」。
+ */
+function buildBunnyHead(riderCfg, head, c) {
+  const k = riderCfg.bunny;
+  const furMat = toonMat(k.fur);
+  const darkMat = toonMat(k.furDark);
+  const bellyMat = toonMat(k.belly);
+  // 荷兰兔：深色身子 + 白围兜，底色要反过来用深色
+  const baseMat = k.pattern === 'dutch' ? darkMat : furMat;
+
+  // 颅骨：比猫更圆更鼓（兔子脸本来就圆）
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.305, 20, 18), baseMat);
+  skull.scale.set(1.06, 1.0, 1.0);
+  skull.castShadow = true;
+  head.add(skull);
+
+  // 脸颊：两侧鼓包把脸撑宽，兔子脸「鼓鼓的」全靠这两颗
+  [-1, 1].forEach((side) => {
+    const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.13, 14, 12), baseMat);
+    cheek.position.set(side * 0.15, -0.1, -0.205);
+    cheek.scale.set(1.0, 0.95, 0.9);
+    head.add(cheek);
+  });
+
+  // 口鼻：短而宽，比猫的更扁。
+  // z 必须和猫头那套对齐（口鼻 -0.255 / 鼻 -0.362）：头盔半径 0.345
+  // 会把躲在 -0.24 的五官整个罩住 —— 第一版眼睛被扣在盔里，
+  // 卡片上只剩一张没眼睛的脸，怎么调色都救不回来。
+  //
+  // 宽度收到 1.28（不是 1.5）：1.5 的口鼻横跨整张脸，和毛色对比一大就
+  // 像戴了个口罩（焦糖第一版就是这样）。兔子的口鼻本来就是一小团。
+  const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.135, 14, 12), bellyMat);
+  muzzle.position.set(0, -0.1, -0.258);
+  muzzle.scale.set(1.28, 0.82, 0.9);
+  head.add(muzzle);
+
+  // 鼻子（粉，比猫的更大更圆）
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 10), toonMat(k.nose ?? 0xff9aae));
+  nose.position.set(0, -0.058, -0.362);
+  nose.scale.set(1.3, 0.95, 0.8);
+  head.add(nose);
+
+  // 三瓣嘴的中缝：鼻子往下一条细线
+  const lipSplit = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.007, 0.007, 0.075, 6),
+    toonMat(0xb07f7f),
+  );
+  lipSplit.position.set(0, -0.142, -0.375);
+  head.add(lipSplit);
+
+  // ── 门牙 ── 兔子最便宜也最有效的一个特征
+  [-1, 1].forEach((side) => {
+    const tooth = new THREE.Mesh(
+      new THREE.BoxGeometry(0.036, 0.044, 0.022),
+      glossMat(0xfffdf3, { roughness: 0.35, metalness: 0 }),
+    );
+    tooth.position.set(side * 0.022, -0.192, -0.372);
+    head.add(tooth);
+  });
+
+  // ── 眼睛 ── 圆瞳 + 一大一小两点高光。这一条和猫的竖瞳是分水岭
+  const eyeMat = glossMat(k.eye, {
+    roughness: 0.14,
+    emissive: k.eyeGlow ?? 0x000000,
+    emissiveIntensity: k.eyeGlow ? 0.5 : 0,
+  });
+  const pupilMat = glossMat(0x101218, { roughness: 0.1 });
+  const glintMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  [-1, 1].forEach((side) => {
+    const iris = new THREE.Mesh(new THREE.SphereGeometry(0.082, 16, 14), eyeMat);
+    iris.position.set(side * 0.133, 0.045, -0.276);
+    iris.scale.set(0.96, 1.0, 0.7);
+    head.add(iris);
+
+    // 圆瞳：不是竖缝
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.046, 12, 12), pupilMat);
+    pupil.position.set(side * 0.133, 0.043, -0.322);
+    pupil.scale.set(0.95, 1.0, 0.42);
+    head.add(pupil);
+
+    const glint = new THREE.Mesh(new THREE.SphereGeometry(0.019, 8, 8), glintMat);
+    glint.position.set(side * 0.15, 0.077, -0.337);
+    head.add(glint);
+    const glint2 = new THREE.Mesh(new THREE.SphereGeometry(0.010, 6, 6), glintMat);
+    glint2.position.set(side * 0.116, 0.017, -0.34);
+    head.add(glint2);
+
+    // 腮红
+    const blush = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 8), toonMat(0xff8fab));
+    blush.position.set(side * 0.225, -0.105, -0.24);
+    blush.scale.set(1.1, 0.62, 0.42);
+    head.add(blush);
+  });
+
+  // 胡须：从口鼻两侧撇出去，压低，别横穿眼睛
+  const whiskerMat = toonMat(k.whisker, { transparent: true, opacity: 0.8 });
+  [-1, 1].forEach((side) => {
+    [0.0, -0.05].forEach((y, i) => {
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.0045, 0.0045, 0.18), whiskerMat);
+      w.rotation.z = Math.PI / 2;
+      w.rotation.y = side * (0.4 - i * 0.12);
+      w.position.set(side * 0.19, y - 0.09, -0.31);
+      head.add(w);
+    });
+  });
+
+  // ── 花纹 ──
+  if (k.pattern === 'dutch') {
+    // 白火：鼻梁到额头一条竖纹，三颗扁白球叠起来，全部压进颅骨只露一层皮
+    [0.0, 0.075, 0.15].forEach((y, i) => {
+      const blaze = new THREE.Mesh(new THREE.SphereGeometry(0.052, 10, 8), bellyMat);
+      blaze.position.set(0, y - 0.02, -0.27 + i * 0.03);
+      blaze.scale.set(0.8 - i * 0.08, 1.3, 0.5);
+      head.add(blaze);
+    });
+  } else if (k.pattern === 'rex') {
+    // 雷克斯：脸颊两侧各一块更深的鞍纹延伸，绒面的层次感
+    [-1, 1].forEach((side) => {
+      const shade = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), darkMat);
+      shade.position.set(side * 0.245, 0.02, -0.1);
+      shade.scale.set(0.62, 0.85, 0.85);
+      head.add(shade);
+    });
+  }
+
+  // ── 鬃毛（狮子头兔）── 一圈围在**下巴高度**的金毛环。
+  //
+  // 关键：环必须整个落在颅骨（半径 0.305、x 向放大到 0.323）之外。
+  // 之前取 0.335 看似够大，但头盔赤道在 0.345，一圈簇刚好卡在盔壁里，
+  // 只在脸侧漏出一小角——渲染出来像下巴沾了块毛。取 0.375 才整圈露出来。
+  // 颜色用 fur + belly 两色交替：同色簇贴在同色毛上等于没长。
+  // 正前方（a≈-π/2）留空，否则会糊住下巴和门牙。
+  if (k.mane) {
+    const maneLight = toonMat(k.belly);
+    const maneDark = toonMat(k.furDark);
+    const N = 12;
+    for (let i = 0; i < N; i++) {
+      const a = (i / N) * Math.PI * 2;
+      if (Math.sin(a) < -0.55) continue; // 正前方留空
+      const tuft = new THREE.Mesh(
+        new THREE.SphereGeometry(0.098, 10, 8),
+        i % 2 ? maneDark : maneLight,
+      );
+      tuft.position.set(
+        Math.cos(a) * 0.375,
+        -0.155 + Math.sin(a) * 0.06,
+        -0.02 + Math.sin(a) * 0.08,
+      );
+      tuft.scale.set(0.82, 1.0, 0.7);
+      tuft.rotation.z = a;
+      head.add(tuft);
+    }
+  }
+
+  // ── 头盔 ── 半圆盔，开一个更高的口让长耳穿过
+  const helmet = new THREE.Mesh(
+    new THREE.SphereGeometry(0.345, 20, 16, 0, Math.PI * 2, 0, Math.PI * 0.54),
+    toonMat(c.helmet),
+  );
+  helmet.position.y = 0.055;
+  helmet.castShadow = true;
+  head.add(helmet);
+
+  const visor = new THREE.Mesh(
+    new THREE.TorusGeometry(0.29, 0.045, 8, 20, Math.PI * 0.7),
+    glossMat(c.visor, { emissive: c.visor, emissiveIntensity: 0.18 }),
+  );
+  visor.position.set(0, 0.10, -0.045);
+  visor.rotation.x = Math.PI / 2 + 0.16;
+  visor.rotation.z = Math.PI * 0.65;
+  head.add(visor);
+
+  // ── 兔耳 ── 三种耳型，全部从盔外长出来。
+  //
+  // 每种耳型都要在**剪影**上和另外两种分开，卡片上只有 128px：
+  //   立耳：细长竖起来、略外撇 —— 兔子的第一识别符号
+  //   垂耳：从盔沿两侧往下、往外垂到脸颊外侧，耳尖低于下巴
+  //   短耳：圆钝一小截 —— 耳朵越短，侏儒兔的圆脸越突出
+  //
+  // 垂耳最容易画错：如果绕 Z 转向脸内侧，两片耳朵会像两条香肠贴在
+  // 脸上、还挡住眼睛。必须往外（同侧）转，耳根也要推到盔沿外侧。
+  const ears = [];
+  [-1, 1].forEach((side) => {
+    const earPivot = new THREE.Group();
+    const type = k.ear || 'up';
+    const droop = type === 'lop';
+    const short = type === 'short';
+    // 短耳的「短」要靠长径和短径的比例，不是整体缩小：
+    // 0.03 长的胶囊缩到盔后又小又圆，看起来像头盔上钉了两颗铆钉。
+    // 侏儒兔的耳其实是「短而阔的小立耳」—— 给它 0.17 的长度、
+    // 明显外撇的角度，让它从盔顶两侧张开成两片小扇子。
+    // （再短就只剩圆点，再长就又变成标准立耳兔。）
+    const long = short ? 0.17 : droop ? 0.24 : 0.34;
+    const rad = short ? 0.075 : droop ? 0.082 : 0.094;
+
+    const outer = new THREE.Mesh(new THREE.CapsuleGeometry(rad, long, 8, 14), baseMat);
+    outer.scale.set(1, 1, 0.52); // 压扁成耳片，不是一根管
+    outer.position.y = long * 0.5 + rad * 0.9;
+    outer.castShadow = true;
+    earPivot.add(outer);
+
+    // 内耳：贴在正面，窄一号
+    const inner = new THREE.Mesh(
+      new THREE.CapsuleGeometry(rad * 0.6, long * 0.8, 6, 12),
+      toonMat(k.inner),
+    );
+    inner.scale.set(1, 1, 0.38);
+    inner.position.set(0, long * 0.5 + rad * 0.9, -rad * 0.4);
+    earPivot.add(inner);
+
+    // 耳尖深色（焦糖 / 银绒 / 蓝莓的辨识点）
+    if (k.earTip) {
+      const tip = new THREE.Mesh(new THREE.SphereGeometry(rad * 0.82, 10, 8), darkMat);
+      tip.position.y = long + rad * 1.3;
+      tip.scale.set(1, 0.62, 0.55);
+      earPivot.add(tip);
+    }
+
+    // 耳根：立耳/短耳在盔顶两侧，垂耳挂在盔沿外侧下方。
+    // 垂耳的耳根推到 x≈0.3（颅骨半径 0.305 之外），耳朵才垂在头的轮廓外面；
+    // 放在 0.235 时整片耳朵贴着腮，正面看还是像贴纸。
+    // 垂耳还要往前推一点（z 更负），否则两只耳片在正面视角下几乎并成一片，
+    // 读起来像下巴底下围了条围巾。
+    earPivot.position.set(
+      side * (droop ? 0.3 : short ? 0.19 : 0.2),
+      droop ? 0.1 : 0.275,
+      droop ? -0.07 : 0.03,
+    );
+    // 垂耳：绕 Z 转到「朝下并向外」（约 170°）。转不够会贴在脸上，
+    // 转过了耳尖会翘回水平、看起来像两只把手。
+    const baseZ = droop ? -side * 3.0 : -side * (short ? 0.85 : 0.2);
+    const baseX = droop ? 0.0 : short ? 0.34 : 0.1;
+    earPivot.rotation.z = baseZ;
+    earPivot.rotation.x = baseX;
+    earPivot.userData = { side, baseZ, baseX, droop, type, bunnyEar: true };
+    head.add(earPivot);
+    ears.push(earPivot);
+  });
+
+  return { head, ears };
+}
+
 function buildAnimalHead(riderCfg) {
   const head = new THREE.Group();
-  const c = riderCfg.colors;
+  // 猫骑手的「裸皮肤色」在 riderCfg.cat.fur 里，不在 colors.body。
+  // 统一在这里抹平：后面所有用到 colors.body 的地方（手臂、尾巴、脚）
+  // 都拿得到正确颜色，不必到处写 if (kind === 'cat')。
+  const colors = riderCfg.kind === 'cat'
+    ? { ...riderCfg.colors, body: riderCfg.cat.fur }
+    : riderCfg.kind === 'bunny'
+      ? { ...riderCfg.colors, body: riderCfg.bunny.fur }
+      : riderCfg.colors;
+  const c = colors;
+
+  // 猫咪骑手：头型、五官、花纹和伴飞猫共用一套参数（riderCfg.cat），
+  // 但骑手要戴头盔、露出上半张脸，所以这里单独铺一遍几何。
+  if (riderCfg.kind === 'cat') return buildCatHead(riderCfg, head, c);
+
+  // 兔子骑手：和猫同一套「戴头盔的动物头」思路，但兔子的识别点全在
+  // 头盔外面那对长耳、圆瞳（不是竖缝）、以及鼻子下面的两颗门牙上。
+  if (riderCfg.kind === 'bunny') return buildBunnyHead(riderCfg, head, c);
+
+  // 明星骑手：脸、发型、耳角全部在 heroes.js 里按角色单独建模。
+  // 它们不走「圆头 + 头盔」这一套 —— 艾莎的辫子和奥特曼的头镖
+  // 都不是一顶通用头盔能表达的。
+  if (riderCfg.kind === 'hero') return buildHeroHead(riderCfg);
 
   // Main cute spherical head
   const skull = new THREE.Mesh(new THREE.SphereGeometry(0.31, 18, 16), toonMat(c.body));
@@ -371,7 +791,7 @@ function buildCat(petCfg) {
     tail.add(seg);
   }
 
-  return { root, wings: [], tail, ears };
+  return { root, wings: [], tail, ears, kind: 'cat' };
 }
 
 export function buildPet(petCfg) {
@@ -483,6 +903,20 @@ export class RiderRig {
     const petCfg = getPetCfg(equipped.pet);
     this.bikeCfg = bikeCfg;
 
+    // 猫骑手的「肤色」在 cat.fur 里，补一份 colors.body 供手臂/尾巴/鞋使用
+    const riderColors = riderCfg.kind === 'cat'
+      ? { ...riderCfg.colors, body: riderCfg.cat.fur }
+      : riderCfg.colors;
+
+    // 明星骑手的四肢和动物不是一套配色：动物是毛色手臂 + 深色骑行裤，
+    // 明星是人 —— 手臂是袖子，腿是裤子/裙子，鞋是角色自己的鞋。
+    // 这三处如果不分开，蜘蛛侠会露出一条橙色毛胳膊，小黄人会穿猫的蓝裤子。
+    const isHero = riderCfg.kind === 'hero';
+    const h = riderCfg.hero || {};
+    const armColor = isHero ? (h.sleeve ?? riderColors.shirt) : riderColors.body;
+    const legColor = isHero ? (h.legs ?? 0x3a4a6b) : 0x3a4a6b;
+    const shoeColor = isHero ? (h.shoes ?? 0x22262e) : riderColors.helmet;
+
     const frameMat = toonMat(bikeCfg.frame);
     const accentMat = toonMat(bikeCfg.accent);
     const chromeMat = glossMat(0xeef2f7, { metalness: 0.4, roughness: 0.2 });
@@ -559,7 +993,7 @@ export class RiderRig {
     // Torso (colorful sporty hoodie)
     const torso = new THREE.Mesh(
       new THREE.CapsuleGeometry(0.23, 0.34, 8, 14),
-      toonMat(riderCfg.colors.shirt),
+      toonMat(riderColors.shirt),
     );
     torso.position.set(0, 0.30, -0.05);
     torso.rotation.x = -0.30;
@@ -567,18 +1001,72 @@ export class RiderRig {
     this.riderGroup.add(torso);
 
     // Cute mini backpack!
-    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.34, 0.18), toonMat(riderCfg.colors.scarf));
-    pack.position.set(0, 0.32, 0.17);
-    pack.rotation.x = -0.30;
-    pack.castShadow = true;
-    this.riderGroup.add(pack);
+    //
+    // 动物骑手背小书包；明星骑手不背 —— 艾莎背着双肩包、奥特曼背着双肩包，
+    // 一眼就把刚做出来的「经典形象」打回成一个穿 costume 的小孩。
+    // 他们的背部交给披风（scarfSegs 的加宽版）和各自的配件。
+    if (!isHero) {
+      const pack = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.34, 0.18), toonMat(riderColors.scarf));
+      pack.position.set(0, 0.32, 0.17);
+      pack.rotation.x = -0.30;
+      pack.castShadow = true;
+      this.riderGroup.add(pack);
+    }
 
     // Dino tail if dino
     if (riderCfg.id === 'dino') {
-      const tail = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.42, 10), toonMat(riderCfg.colors.body));
+      const tail = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.42, 10), toonMat(riderColors.body));
       tail.position.set(0, 0.08, 0.28);
       tail.rotation.x = 1.15;
       this.riderGroup.add(tail);
+    }
+
+    // 兔子尾巴：一坨白色棉球，从背包下面露出来。
+    // 和猫的曲面长尾是两种完全不同的剪影，侧影里一眼能分开。
+    this.bunnyTail = null;
+    if (riderCfg.kind === 'bunny') {
+      const k = riderCfg.bunny;
+      const pomMat = k.pattern === 'dutch' ? toonMat(k.belly) : toonMat(k.belly);
+      const g = new THREE.Group();
+      g.position.set(0, 0.16, 0.2);
+      this.riderGroup.add(g);
+      const R = 0.075 * (1 + (k.fluffy || 0) * 0.3);
+      const main = new THREE.Mesh(new THREE.SphereGeometry(R, 12, 10), pomMat);
+      main.castShadow = true;
+      g.add(main);
+      // 三颗小球把「一团毛」的边界打散
+      [[0.045, 0.03, -0.02], [-0.04, 0.035, -0.01], [0.0, -0.035, 0.03]].forEach(([x, y, z]) => {
+        const p = new THREE.Mesh(new THREE.SphereGeometry(R * 0.56, 8, 8), pomMat);
+        p.position.set(x, y, z);
+        g.add(p);
+      });
+      this.bunnyTail = g;
+    }
+
+    // 猫尾巴：从背包下面翘出来一串球，整组交给 update() 摆。
+    // 猫骑手没有背鳍，尾巴就是它最鲜明的轮廓特征 —— 侧面看过去
+    // 一条翘起的尾巴能立刻把它和兔子/熊猫分开。
+    this.catTail = null;
+    if (riderCfg.kind === 'cat') {
+      const tailGroup = new THREE.Group();
+      tailGroup.position.set(0, 0.22, 0.2);
+      this.riderGroup.add(tailGroup);
+      this.catTail = tailGroup;
+
+      const k = riderCfg.cat;
+      const tailMat = k.mask != null ? toonMat(k.mask) : toonMat(k.fur);
+      const SEGS = 6;
+      const baseRad = 0.055 * (1 + (k.fluffy || 0) * 0.4);
+      for (let i = 0; i < SEGS; i++) {
+        const t = i / (SEGS - 1);
+        const seg = new THREE.Mesh(
+          new THREE.SphereGeometry(baseRad * (1 - t * 0.4), 10, 8),
+          tailMat,
+        );
+        seg.position.set(0, t * 0.12 + Math.sin(t * 1.9) * 0.1, t * 0.3);
+        seg.castShadow = true;
+        tailGroup.add(seg);
+      }
     }
 
     // Head
@@ -589,45 +1077,115 @@ export class RiderRig {
     this.riderGroup.add(head);
 
     // Flowing animated scarf (4 segments trailing behind neck!)
+    //
+    // 明星骑手如果有披风（艾莎、白雪公主），这几节就当披风用：加宽、变长、
+    // 颜色用 hero.cape。披风是这两位角色最显眼的动势 —— 站着不动也认得出，
+    // 跑起来往后翻就是「女王/公主」该有的样子。
+    //
+    // 没有披风的明星角色（尼克、蜘蛛侠、奥特曼……）一律不挂围巾：
+    // 围巾是动物骑手的造型语言，挂在这几位脖子上只会是一根横着的条子，
+    // 从背后看尤其像插了一根棍子。
     this.scarfSegs = [];
-    const scarfMat = toonMat(riderCfg.colors.scarf);
-    let parentScarf = this.riderGroup;
-    for (let i = 0; i < 4; i++) {
-      const segPivot = new THREE.Group();
-      if (i === 0) segPivot.position.set(0.10, 0.56, 0.04);
-      else segPivot.position.set(0, 0, 0.18);
-      const segMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(0.15 - i * 0.015, 0.055, 0.20),
-        scarfMat,
+    const capeMode = isHero && h.cape != null;
+    const scarfMat = toonMat(capeMode ? h.cape : riderColors.scarf);
+    if (capeMode) {
+      // 披风挂在双肩之间、位置比围巾低：围巾挂脖子，披风挂肩胛。
+      //
+      // 每一节是「竖直往下垂的一片」，整串沿 -y 连下去，每节只错开一点点 z，
+      // 让整片贴着后背往下淌。两个坑都踩过：
+      //   · 沿 +z 往后排的水平薄片 → 得到一块从背后伸出去的红板；
+      //   · 每节窄、节间有空隙 → 侧面看是一叠分开的红色方片，不像布。
+      // 所以这里节高 0.145 而间距 0.13（互相重叠），宽度由肩到脚收窄。
+      const capePivot = new THREE.Group();
+      capePivot.position.set(0, 0.53, 0.185);
+      this.riderGroup.add(capePivot);
+      let parentCape = capePivot;
+      const SEGS = 5;
+      for (let i = 0; i < SEGS; i++) {
+        const segPivot = new THREE.Group();
+        segPivot.position.set(0, i === 0 ? 0 : -0.13, i === 0 ? 0 : 0.014);
+        // 越往下越窄，收成一件披风该有的梯形
+        const w = 0.4 - i * 0.038;
+        const segMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(w, 0.16, 0.036),
+          toonMat(h.cape, { side: THREE.DoubleSide }),
+        );
+        segMesh.position.set(0, -0.08, 0);
+        segPivot.add(segMesh);
+        parentCape.add(segPivot);
+        this.scarfSegs.push(segPivot);
+        parentCape = segPivot;
+      }
+      // 领口：肩上一条横片，把披风和脖子连起来，抬头看不到「披风凭空长出来」
+      const collar = new THREE.Mesh(
+        new THREE.BoxGeometry(0.42, 0.07, 0.1),
+        toonMat(h.cape, { side: THREE.DoubleSide }),
       );
-      segMesh.position.z = 0.09;
-      segPivot.add(segMesh);
-      parentScarf.add(segPivot);
-      this.scarfSegs.push(segPivot);
-      parentScarf = segPivot;
+      collar.position.set(0, 0.55, 0.13);
+      this.riderGroup.add(collar);
+    } else if (!isHero) {
+      let parentScarf = this.riderGroup;
+      for (let i = 0; i < 4; i++) {
+        const segPivot = new THREE.Group();
+        if (i === 0) segPivot.position.set(0.10, 0.56, 0.04);
+        else segPivot.position.set(0, 0, 0.18);
+        const segMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(0.15 - i * 0.015, 0.055, 0.20),
+          scarfMat,
+        );
+        segMesh.position.z = 0.09;
+        segPivot.add(segMesh);
+        parentScarf.add(segPivot);
+        this.scarfSegs.push(segPivot);
+        parentScarf = segPivot;
+      }
     }
 
     // Arms (animated to raise & cheer on correct answers!)
-    const armMat = toonMat(riderCfg.colors.body);
+    //
+    // 动物骑手是「两只前爪朝前伸」，圆滚滚的胶囊横着出去正好是毛茸茸的手感；
+    // 明星骑手是人，同样的姿势会像稻草人 —— 两条胳膊平举在胸前。
+    // 人形压到 0.38π（约 68°）：向前下方够车把，袖口正好落在横把上方。
+    //
+    // 手掌必须算在袖口末端，不能凭感觉给一个 z：手臂是绕 X 转的胶囊，
+    // 末端位置 = 组内位移 - 0.285·(cos θ, sin θ)。给错了就是一个
+    // 悬在车把旁边的肉球 —— 渲染图里看得很清楚。
+    const armMat = toonMat(armColor);
+    const armTilt = isHero ? Math.PI * 0.38 : Math.PI * 0.42;
+    const armCuffY = -0.05 - 0.285 * Math.cos(armTilt);
+    const armCuffZ = -0.26 - 0.285 * Math.sin(armTilt);
+
     this.armL = new THREE.Group();
-    this.armL.position.set(-0.24, 0.46, -0.12);
+    this.armL.position.set(isHero ? -0.225 : -0.24, isHero ? 0.45 : 0.46, -0.12);
     const armLMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.065, 0.44, 6, 10), armMat);
     armLMesh.position.set(-0.04, -0.05, -0.26);
-    armLMesh.rotation.x = Math.PI * 0.42;
+    armLMesh.rotation.x = armTilt;
     this.armL.add(armLMesh);
+    if (isHero) {
+      const handMat = toonMat(h.hand ?? h.skin ?? riderColors.body);
+      const handL = new THREE.Mesh(new THREE.SphereGeometry(0.074, 10, 9), handMat);
+      handL.position.set(-0.04, armCuffY, armCuffZ);
+      this.armL.add(handL);
+    }
     this.riderGroup.add(this.armL);
 
     this.armR = new THREE.Group();
-    this.armR.position.set(0.24, 0.46, -0.12);
+    this.armR.position.set(isHero ? 0.225 : 0.24, isHero ? 0.45 : 0.46, -0.12);
     const armRMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.065, 0.44, 6, 10), armMat);
     armRMesh.position.set(0.04, -0.05, -0.26);
-    armRMesh.rotation.x = Math.PI * 0.42;
+    armRMesh.rotation.x = armTilt;
     this.armR.add(armRMesh);
+    if (isHero) {
+      const handMat = toonMat(h.hand ?? h.skin ?? riderColors.body);
+      const handR = new THREE.Mesh(new THREE.SphereGeometry(0.074, 10, 9), handMat);
+      handR.position.set(0.04, armCuffY, armCuffZ);
+      this.armR.add(handR);
+    }
     this.riderGroup.add(this.armR);
 
     // Legs (animated with crank!)
-    const legMat = toonMat(0x3a4a6b);
-    const shoeMat = toonMat(riderCfg.colors.helmet);
+    const legMat = toonMat(legColor);
+    const shoeMat = toonMat(shoeColor);
     this.legL = new THREE.Group();
     this.legL.position.set(-0.16, 0.04, 0);
     const thighL = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.44, 6, 10), legMat);
@@ -645,6 +1203,11 @@ export class RiderRig {
     shoeR.position.set(0, -0.49, -0.04);
     this.legR.add(thighR, shoeR);
     this.riderGroup.add(this.legR);
+
+    // 明星角色专属配件：裙摆、警徽、背带、闪电尾巴……
+    // 放在四肢之后、影盘之前 —— 它们要覆盖在躯干上，但仍在 riderGroup 里，
+    // 所以倾身、跳跃、挥舞手臂时都跟着动。
+    if (isHero) buildHeroGear(riderCfg, this.riderGroup);
 
     // Soft contact ground shadow disc
     const shadowGeo = new THREE.CircleGeometry(0.82, 20);
@@ -819,8 +1382,38 @@ export class RiderRig {
     // Subtle rider breathing & ear bounce
     this.headGroup.position.y = 0.78 + Math.sin(time * (fever ? 14 : 8)) * 0.025;
     this.ears.forEach((ear, idx) => {
-      ear.rotation.x = 0.24 + Math.sin(time * (fever ? 16 : 9) + idx) * 0.16 + (this.jumpVy * 0.025);
+      const ud = ear.userData || {};
+      if (ud.heroEar) {
+        // 明星角色的耳朵（狐狸、皮卡丘）是硬的、不能前后翻：
+        // 动物耳那套 0.24 的前倾角会把皮卡丘的长耳甩成两根天线。
+        ear.rotation.x = ud.baseX + Math.sin(time * (fever ? 15 : 9) + idx) * 0.07;
+      } else if (ud.droop) {
+        // 垂耳兔：耳朵挂在盔沿两边，只能轻轻晃 —— 用动物耳那套 0.24
+        // 前倾会把它们翻到脸前去。绕 z 也跟着呼吸摆一点。
+        ear.rotation.x = ud.baseX + Math.cos(time * (fever ? 9 : 5) + idx) * 0.06;
+        ear.rotation.z = ud.baseZ + ud.side * Math.sin(time * (fever ? 7 : 4) + idx * 1.3) * 0.07;
+      } else if (ud.type === 'short') {
+        // 侏儒兔的短耳几乎不摆，只抖一下 —— 短耳朵大幅度摆会像两粒球在跳
+        const twitch = Math.max(0, Math.sin(time * (fever ? 4 : 2.6) + idx * 1.7) - 0.92) * 4;
+        ear.rotation.x = ud.baseX + Math.sin(time * (fever ? 11 : 7) + idx) * 0.06 + twitch * 0.05;
+      } else if (ud.bunnyEar) {
+        // 兔子立耳（也覆盖了 hero 之外的所有动物）：随风后仰 + 偶尔一抖。
+        // 姿态从 baseX/baseZ 起算，不再套 0.24 —— 兔耳根在盔顶，
+        // 固定前倾 0.24 会让两只耳朵趴在头盔上。
+        const twitch = Math.max(0, Math.sin(time * (fever ? 4.2 : 2.4) + idx * 1.9) - 0.9) * 5;
+        const windBack = Math.min(0.16, speed * 0.004) + (fever ? 0.08 : 0);
+        ear.rotation.x = ud.baseX + windBack + Math.sin(time * (fever ? 14 : 8) + idx) * 0.1 + twitch * 0.06;
+        ear.rotation.z = ud.baseZ - ud.side * Math.sin(time * (fever ? 6 : 3.6) + idx) * 0.05;
+      } else {
+        ear.rotation.x = 0.24 + Math.sin(time * (fever ? 16 : 9) + idx) * 0.16 + (this.jumpVy * 0.025);
+      }
     });
+
+    // 兔子棉球尾：整团轻轻颠，不摆 —— 兔子尾巴本来就不会像猫那样甩
+    if (this.bunnyTail) {
+      this.bunnyTail.position.y = 0.16 + Math.sin(time * (fever ? 11 : 6)) * 0.012;
+      this.bunnyTail.scale.setScalar(1 + Math.sin(time * (fever ? 10 : 5.5)) * 0.04);
+    }
 
     // Flowing wind scarf
     const windAmp = fever ? 0.34 : 0.18;
@@ -829,6 +1422,14 @@ export class RiderRig {
       seg.rotation.y = Math.sin(time * windFreq - i * 0.85) * windAmp;
       seg.rotation.x = 0.08 + Math.cos(time * windFreq * 0.7 - i * 0.6) * 0.09;
     });
+
+    // 猫尾巴：骑快时向后飘、兴奋时甩得更欢。整条尾巴绕根部摆，
+    // 不要去动每一节（那会像橡皮筋一样抖成一团）。
+    if (this.catTail) {
+      const wag = fever ? 0.42 : 0.22;
+      this.catTail.rotation.y = Math.sin(time * (fever ? 7.5 : 3.4)) * wag;
+      this.catTail.rotation.x = -0.28 - Math.min(0.35, speed * 0.012) + Math.cos(time * 2.6) * 0.07;
+    }
 
     // Companion pet floating & celebratory orbit
     let petX = 1.08 + Math.sin(time * 2.2) * 0.16;

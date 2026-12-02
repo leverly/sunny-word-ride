@@ -162,6 +162,8 @@ export class RideEngine {
 
     // ── 单词自动重读的定时器（换题/暂停/结束时必须清掉）──
     this._speakTimers = [];
+    // 补读轮次令牌：清定时器时自增，作废还挂在 Promise 链上的后续补读
+    this._speakGen = 0;
   }
 
   startWorld(worldCfg, opts = {}) {
@@ -485,14 +487,17 @@ export class RideEngine {
   }
 
   replayAudio() {
+    // 手动重播只念一遍，但要先把还没到点的自动补读清掉 ——
+    // 否则补读的定时器会在这遍念到一半时把它掐断，听感正是「卡带」。
+    this._clearSpeakTimers();
     this._speakCurrentWord();
   }
 
   /** 朗读当前题目的单词（点喇叭 / R 键 / 自动重播都走这里） */
   _speakCurrentWord() {
     const q = this.activeGate?.question;
-    if (!q?.speakText) return;
-    this.sound.speak(q.speakText, q.wordItem?.audio);
+    if (!q?.speakText) return Promise.resolve();
+    return this.sound.speak(q.speakText, q.wordItem?.audio);
   }
 
   /**
@@ -500,24 +505,55 @@ export class RideEngine {
    *
    * 只听一遍对小学生（尤其非母语）远远不够：孩子可能正在换道/跳跃分了神，
    * 或者第一遍没反应过来。多读几遍相当于「自带回放」，而且不打断骑行。
+   *
+   * 补读不能写死成 1.5s / 3.4s：录音里有 2.2 秒的短语
+   * （tourist information centre），固定间隔会在半句话上把录音掐断再从头上，
+   * 听感像卡带。这里改成「上一遍真正播完 → 再等一段空档 → 下一遍」，
+   * 每个词都完整念完，长短语只是把整轮循环拉长。
    */
   _autoSpeak(q) {
     this._clearSpeakTimers();
-    this._speakCurrentWord();
-    // 两次补读的时间点错开，避免和音效撞在一起变成噪音
-    [1500, 3400].forEach((delay) => {
-      const t = setTimeout(() => {
-        // 已经换题 / 结算 / 暂停，就不再补读旧词
-        if (this.state !== 'riding') return;
-        if (this.activeGate?.question !== q || this.activeGate.resolved) return;
-        this._speakCurrentWord();
-      }, delay);
-      this._speakTimers.push(t);
-    });
+    const REPEATS = 3;
+    const GAPS = [1500, 1400]; // 第 2、3 遍之前的空档（毫秒）
+    // 这一轮补读的身份。清定时器只会清「已经排上的 setTimeout」，
+    // 还挂在播完 Promise 上的那一步不受影响 —— 没有令牌的话，它会在
+    // 手动重播之后又往队列里塞一遍，把新念的那遍从中间掐断。
+    const gen = this._speakGen;
+
+    const stillCurrent = () =>
+      this._speakGen === gen &&
+      this.state === 'riding' &&
+      this.activeGate?.question === q &&
+      !this.activeGate.resolved;
+
+    const round = (index) => {
+      if (index >= REPEATS) return;
+      if (!stillCurrent()) return;
+
+      const spoken = this._speakCurrentWord();
+
+      const entry = { timer: null };
+      const schedule = () => {
+        if (index + 1 >= REPEATS) return;
+        if (!stillCurrent()) return;
+        const gap = GAPS[index] ?? 1400;
+        entry.timer = setTimeout(() => {
+          this._speakTimers = this._speakTimers.filter((x) => x !== entry);
+          round(index + 1);
+        }, gap);
+        this._speakTimers.push(entry);
+      };
+
+      Promise.resolve(spoken).then(schedule);
+    };
+
+    round(0);
   }
 
   _clearSpeakTimers() {
-    this._speakTimers.forEach(clearTimeout);
+    // 换一轮身份：作废所有还在 Promise 链上等待的补读
+    this._speakGen = (this._speakGen || 0) + 1;
+    for (const entry of this._speakTimers) clearTimeout(entry?.timer ?? entry);
     this._speakTimers = [];
   }
 
