@@ -996,6 +996,10 @@ export class RideEngine {
         },
         onConeBump: (cx, laneIdx) => {
           const lane = laneIdx ?? this.lane;
+          if (this.lane !== lane) {
+            this.lane = lane;
+            this.cb.onLaneChange?.(this.lane);
+          }
           if (!this.blockedObstacle || this.blockedObstacle.lane !== lane) {
             this.blockedObstacle = { type: 'cone', lane };
             this.world3d.rider.triggerWobble();
@@ -1007,6 +1011,10 @@ export class RideEngine {
         },
         onBarrierHit: (cx, laneIdx) => {
           const lane = laneIdx ?? this.lane;
+          if (this.lane !== lane) {
+            this.lane = lane;
+            this.cb.onLaneChange?.(this.lane);
+          }
           if (!this.blockedObstacle || this.blockedObstacle.lane !== lane) {
             this.blockedObstacle = { type: 'barrier', lane };
             this.world3d.rider.triggerWobble();

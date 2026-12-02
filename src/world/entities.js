@@ -861,14 +861,20 @@ export class TrackExtras {
       const c = this.cones[i];
       c.z += dz;
 
-      if (!c.resolved && c.z >= -1.6 && c.z <= 0.8 && c.laneIdx === targetLane && Math.abs(c.baseX - riderX) < 1.45) {
+      const inContact = !c.resolved && c.z >= -1.6 && c.z <= 0.8 && Math.abs(c.baseX - riderX) < 1.35;
+      const escaping = c.blocking && c.laneIdx !== targetLane;
+      if (inContact && !escaping) {
         if (riderY > 0.62) {
           c.resolved = true;
+          c.blocking = false;
           onConeJump(c.baseX);
         } else {
+          c.blocking = true;
           c.z = Math.min(c.z, -1.25);
           onConeBump(c.baseX, c.laneIdx);
         }
+      } else if (!inContact) {
+        c.blocking = false;
       }
 
       const off = getCurveOffset(c.z, curveX, curveY);
@@ -885,9 +891,14 @@ export class TrackExtras {
       const b = this.barriers[i];
       b.z += dz;
 
-      if (!b.resolved && b.z >= -1.8 && b.z <= 0.8 && b.laneIdx === targetLane && Math.abs(b.baseX - riderX) < 1.55) {
+      const inContact = !b.resolved && b.z >= -1.8 && b.z <= 0.8 && Math.abs(b.baseX - riderX) < 1.45;
+      const escaping = b.blocking && b.laneIdx !== targetLane;
+      if (inContact && !escaping) {
+        b.blocking = true;
         b.z = Math.min(b.z, -1.45);
         onBarrierHit(b.baseX, b.laneIdx);
+      } else if (!inContact) {
+        b.blocking = false;
       }
 
       const off = getCurveOffset(b.z, curveX, curveY);
