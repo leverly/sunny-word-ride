@@ -976,13 +976,28 @@ export class RiderRig {
     this.riderGroup.position.set(0, 1.15, 0.26);
     this.bikeBody.add(this.riderGroup);
 
-    // Torso (colorful sporty hoodie)
-    const torso = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.23, 0.34, 8, 14),
-      toonMat(riderColors.shirt),
-    );
-    torso.position.set(0, 0.30, -0.05);
-    torso.rotation.x = -0.30;
+    // Torso (customized per star hero silhouette!)
+    let torsoGeo;
+    let torsoPos = [0, 0.30, -0.05];
+    let torsoRotX = -0.30;
+    if (riderCfg.id === 'minion') {
+      // 小黄人经典「头身一体」大胶囊！
+      torsoGeo = new THREE.CapsuleGeometry(0.285, 0.54, 12, 18);
+      torsoPos = [0, 0.43, -0.09];
+      torsoRotX = -0.20;
+    } else if (riderCfg.id === 'pikachu') {
+      // 皮卡丘圆滚滚胖身子
+      torsoGeo = new THREE.CapsuleGeometry(0.275, 0.26, 10, 16);
+      torsoPos = [0, 0.27, -0.04];
+      torsoRotX = -0.26;
+    } else if (riderCfg.id === 'snowwhite' || riderCfg.id === 'elsa') {
+      torsoGeo = new THREE.CapsuleGeometry(0.205, 0.34, 8, 14);
+    } else {
+      torsoGeo = new THREE.CapsuleGeometry(0.23, 0.34, 8, 14);
+    }
+    const torso = new THREE.Mesh(torsoGeo, toonMat(riderColors.shirt));
+    torso.position.set(torsoPos[0], torsoPos[1], torsoPos[2]);
+    torso.rotation.x = torsoRotX;
     torso.castShadow = true;
     this.riderGroup.add(torso);
 
@@ -1090,7 +1105,9 @@ export class RiderRig {
 
     // Head
     const { head, ears } = buildAnimalHead(riderCfg);
-    head.position.set(0, 0.78, -0.16);
+    this.headBaseY = riderCfg.id === 'pikachu' ? 0.66 : riderCfg.id === 'minion' ? 0.65 : 0.78;
+    const headZ = riderCfg.id === 'pikachu' ? -0.14 : riderCfg.id === 'minion' ? -0.15 : -0.16;
+    head.position.set(0, this.headBaseY, headZ);
     this.headGroup = head;
     this.ears = ears;
     this.riderGroup.add(head);
@@ -1135,14 +1152,22 @@ export class RiderRig {
       this.riderGroup.add(capePivot);
       let parentCape = capePivot;
       const SEGS = 5;
+      const isIceCape = riderCfg.id === 'elsa';
+      const capeMat = toonMat(h.cape, {
+        side: THREE.DoubleSide,
+        transparent: isIceCape,
+        opacity: isIceCape ? 0.78 : 1.0,
+        emissive: isIceCape ? 0x7ad7ff : 0x000000,
+        emissiveIntensity: isIceCape ? 0.25 : 0,
+      });
       for (let i = 0; i < SEGS; i++) {
         const segPivot = new THREE.Group();
         segPivot.position.set(0, i === 0 ? 0 : -0.13, i === 0 ? 0 : 0.014);
         // 越往下越窄，收成一件披风该有的梯形
-        const w = 0.4 - i * 0.038;
+        const w = (isIceCape ? 0.44 : 0.4) - i * 0.032;
         const segMesh = new THREE.Mesh(
-          new THREE.BoxGeometry(w, 0.16, 0.036),
-          toonMat(h.cape, { side: THREE.DoubleSide }),
+          new THREE.BoxGeometry(w, 0.16, 0.032),
+          capeMat,
         );
         segMesh.position.set(0, -0.08, 0);
         segPivot.add(segMesh);
@@ -1438,7 +1463,7 @@ export class RiderRig {
     }
 
     // Subtle rider breathing & ear bounce
-    this.headGroup.position.y = 0.78 + Math.sin(time * (fever ? 14 : 8)) * 0.025;
+    this.headGroup.position.y = (this.headBaseY ?? 0.78) + Math.sin(time * (fever ? 14 : 8)) * 0.025;
     this.ears.forEach((ear, idx) => {
       const ud = ear.userData || {};
       if (ud.heroEar) {
