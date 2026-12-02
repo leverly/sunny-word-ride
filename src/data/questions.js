@@ -61,6 +61,36 @@ const sensesOf = (zh) =>
 // ─────────────────────────────────────────────────────────────
 
 /**
+ * 词性拆成集合。
+ *
+ * 源词表的复合词性顺序不固定：`over` 是 `prep, adv`，同义的 `above` 却是
+ * `adv, prep`。整串比较会把这两个「同为介词兼副词」的词判成不同词性，
+ * 全库 29% 的同词性词对都会这样被漏掉（实测 over 的干扰项有 35% 词性不符，
+ * 拉来 club / ready / dark 这些名词形容词，一眼就能排除，等于没考）。
+ *
+ * `n pl`（复数名词）归到 `n`：中文释义不分单复数，
+ * 「people 人们」和「person 人」在牌面上就是同一个语法位。
+ */
+function posSet(pos) {
+  const out = new Set();
+  for (const raw of String(pos || '').split(',')) {
+    const p = raw.trim();
+    if (!p) continue;
+    out.add(p === 'n pl' ? 'n' : p);
+  }
+  return out;
+}
+
+/** 两个词条是否共享至少一个词性（语法结构一致才构成真选择） */
+function sharePos(a, b) {
+  const A = posSet(a);
+  const B = posSet(b);
+  if (!A.size || !B.size) return false;
+  for (const p of A) if (B.has(p)) return true;
+  return false;
+}
+
+/**
  * 给候选词打「和正确答案有多像」的分。
  *
  * 分越高越可能是孩子真会混淆的选项：
@@ -71,7 +101,7 @@ const sensesOf = (zh) =>
  */
 function similarityScore(target, cand) {
   let score = 0;
-  if (target.pos && cand.pos === target.pos) score += 3;
+  if (sharePos(target.pos, cand.pos)) score += 3;
 
   const ta = new Set(target.topics || []);
   if (ta.size && (cand.topics || []).some((t) => ta.has(t))) score += 2;
@@ -174,26 +204,44 @@ function buildDistractorPool(words) {
 }
 
 // ─────────────────────────────────────────────────────────────
-// 选词：60 / 20 / 20 配比
+// 选词：复习封顶 30%，其余全部上新词
 // ─────────────────────────────────────────────────────────────
+
+/**
+ * 复习位占比上限：错题 + 到期复习 + 低盒词**合计**不超过 30%。
+ *
+ * 记忆曲线只决定「哪些词该复习」，不该决定「一局里复习占多少」。
+ * 早期按 80% 复习 / 20% 新词排，实测一天一局只推 4–6 个新词，
+ * 907 词的 PET 核心词库要练 200 天以上才能见完；一旦错题本积到 26 个，
+ * 每局就是「26 个老错题 + 4 个新词」，孩子看到的一直是同一批词。
+ *
+ * 现在的规则：
+ *   1. 有该复习的就先复习，但最多占 30%
+ *   2. 剩下 70% 全部上新词
+ *   3. 没有需要巩固的词 → 整局都是新词
+ *   4. 新词用完了（整本词库都练过）→ 才让复习词超出 30% 补满
+ *   5. 复习也耗尽 → 才拿已掌握的词兜底
+ */
+const REVIEW_MAX_RATIO = 0.3;
 
 /**
  * 按记忆曲线挑选本局要练的词，并按「学习优先级」排序。
  *
- * 配额（60% 到期复习 / 20% 错题巩固 / 20% 新知识）：
- *   旧版把已掌握的词也按 count 全量抽进来，一旦这些词被算作「溢出」，
- *   补满时就抢在复习与新词前面 —— 实测已掌握词占到 49.5%、新词只有 0.1%，
- *   孩子会长期看不到新词。这里把已掌握的词放到最后兜底。
- *
  * 顺序（不再整局打乱）：
- *   紧迫错题 → 到期复习（越久没练越前）→ 新词 → 已掌握兜底
- *   这正是「遗忘曲线驱动的复习顺序」：最该救的先救，新知识随后引入。
+ *   紧迫错题 → 到期复习 → 低盒词 → 新词 → 已掌握兜底
+ * 复习内部按遗忘紧迫度排，新词内部随机（避免总从词表开头取）。
  *
- * 同一局内不会重复同一个词。
+ * @param {Array}  words  候选词库
+ * @param {object} store  存档（读记忆曲线与错题本）
+ * @param {number} count  本局题数
+ * @param {number} buffer 额外备选词数：多挑几个新词，万一某个词凑不齐
+ *                        干扰项被跳过，也能补满本局题数。备选位只从新词里出，
+ *                        不占复习配额。
  */
-export function pickStudyWords(words, store, count = 10) {
+export function pickStudyWords(words, store, count = 10, buffer = 0) {
   if (!words || words.length === 0) return [];
   const now = Date.now();
+  const total = count + Math.max(0, buffer);
 
   const mistakes = [];
   const dueReview = [];
@@ -205,7 +253,7 @@ export function pickStudyWords(words, store, count = 10) {
     const sc = store.getSched ? store.getSched(w.id) : null;
 
     if (store.isMistake && store.isMistake(w.id)) {
-      mistakes.push({ w, overdue: sc ? now - sc.due : Number.MAX_SAFE_INTEGER });
+      mistakes.push({ w, overdue: sc ? now - sc.due : Number.MAX_SAFE_INTEGER, last: sc ? sc.last : 0 });
       continue;
     }
     if (!sc) {
@@ -213,78 +261,67 @@ export function pickStudyWords(words, store, count = 10) {
       continue;
     }
     if (sc.due <= now) {
-      dueReview.push({ w, overdue: now - sc.due });
+      dueReview.push({ w, overdue: now - sc.due, last: sc.last || 0 });
     } else if (sc.box <= 2) {
       // 注意：这里必须推词本身，不能推 { w } 包装对象 ——
       // 下游 reviewPool 直接当词用（读 .id/.word），包装对象会让
       // similarityScore 读 undefined.length 直接崩掉整局。
-      lowBox.push(w);
+      lowBox.push({ w, last: sc.last || 0 });
     } else {
       mastered.push(w);
     }
   }
 
-  // 越久没复习的越靠前（错题同样按逾期时间排）
-  mistakes.sort((a, b) => b.overdue - a.overdue);
-  dueReview.sort((a, b) => b.overdue - a.overdue);
+  // 越久没复习的越靠前；同逾期时取更久没碰过的，
+  // 避免每次都在同一批词上打转。
+  const byUrgency = (a, b) => b.overdue - a.overdue || a.last - b.last;
+  mistakes.sort(byUrgency);
+  dueReview.sort(byUrgency);
+  // 低盒词还没到期，没有「逾期」可比，纯按上次练习时间轮转：
+  // 不排序的话取用的永远是词表里字母序靠前的那几个（实测每局固定 4 个）。
+  lowBox.sort((a, b) => a.last - b.last);
 
-  // 复习材料 = 错题（最紧急）→ 到期复习 → 低盒词汇。
-  //
-  // 错题不单独占一个 20% 配额，而是排在复习材料最前面：
-  // 指导规范里的「60% 到期复习 + 20% 错题」合起来就是 80% 复习、20% 新词。
-  // 早期版本把错题单独切 20%，一旦错题堆积到 30 个，补位时错题会挤掉
-  // 复习位和新词位（实测 8 错 + 2 新、复习 0），孩子拿不到该复习的词。
+  // 复习材料 = 错题（最紧急）→ 到期复习 → 低盒词，合计受 30% 封顶。
   const reviewPool = [
     ...mistakes.map((x) => x.w),
     ...dueReview.map((x) => x.w),
-    ...lowBox,
+    ...lowBox.map((x) => x.w),
   ];
 
-  const nFresh = Math.round(count * 0.2);
-  const freshTake = Math.min(nFresh, fresh.length);
-  const reviewTake = Math.min(count - freshTake, reviewPool.length);
-
+  // 封顶按「本局真实题数」算，备选位不计入，否则 30 题会变成 10 个复习位。
+  const reviewCap = Math.round(count * REVIEW_MAX_RATIO);
+  const reviewTake = Math.min(reviewCap, reviewPool.length);
   const takenReview = reviewPool.slice(0, reviewTake);
+
   const freshShuffled = shuffle(fresh);
-  const takenFresh = freshShuffled.slice(0, freshTake);
+  const takenFresh = freshShuffled.slice(0, Math.min(total - takenReview.length, freshShuffled.length));
 
-  // 配额互补：某一类词不够（新手没有复习材料 / 老手没有新词）时，
-  // 缺额要从另一类补齐，否则本局会悄悄只剩两三题。
-  // （早期版本漏了这一步：新手只剩 2 个新词，整局只有 2 题。）
   const used = new Set([...takenReview, ...takenFresh].map((w) => w.id));
-  const spill = [];
-  if (takenReview.length < count - freshTake) {
-    // 复习不够 → 用剩余新词补
-    for (const w of freshShuffled) {
-      if (used.has(w.id)) continue;
-      used.add(w.id);
-      spill.push(w);
-      if (takenReview.length + takenFresh.length + spill.length >= count) break;
-    }
-  }
-  if (takenReview.length + takenFresh.length + spill.length < count) {
-    // 仍不够 → 用剩余复习材料补
+  const spillReview = [];
+
+  // 新词不够（整本词库都练过了）→ 才让复习词超出 30% 封顶补满
+  if (takenReview.length + takenFresh.length < total) {
     for (const w of reviewPool) {
+      if (takenReview.length + takenFresh.length + spillReview.length >= total) break;
       if (used.has(w.id)) continue;
       used.add(w.id);
-      spill.push(w);
-      if (takenReview.length + takenFresh.length + spill.length >= count) break;
+      spillReview.push(w);
     }
   }
 
-  // 出题顺序：复习（错题→到期→低盒）在前，新词在后，补位词垫最后
-  const ordered = [...takenReview, ...spill, ...takenFresh];
+  // 出题顺序：复习（错题→到期→低盒）在前，新词在后
+  const ordered = [...takenReview, ...takenFresh, ...spillReview];
 
-  // 仍不满（新词与复习都耗尽，只剩已掌握的词）才用已掌握兜底
-  if (ordered.length < count) {
+  // 仍不满（复习与新词都耗尽，只剩已掌握的词）才用已掌握兜底
+  if (ordered.length < total) {
     for (const w of shuffle(mastered)) {
-      if (ordered.length >= count) break;
+      if (ordered.length >= total) break;
       if (used.has(w.id)) continue;
       used.add(w.id);
       ordered.push(w);
     }
   }
-  return ordered.slice(0, Math.min(count, ordered.length));
+  return ordered.slice(0, Math.min(total, ordered.length));
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -330,8 +367,11 @@ export function buildQuestion(item, pool) {
 export function generateRoundQuestions(words, store, count = 10) {
   if (!words || words.length === 0) return [];
 
-  // 多选几个候选词：万一个别词凑不齐干扰项被跳过，也能补满本局题数
-  const chosen = pickStudyWords(words, store, count + 3);
+  // 多选几个候选词：万一个别词凑不齐干扰项被跳过，也能补满本局题数。
+  // 备选位走 buffer 参数而不是直接放大 count —— 放大 count 会把 30% 复习
+  // 封顶一起抬高（33 题的 30% = 10 个复习位），且返回顺序是「复习在前、
+  // 新词在后」，截到 30 题时多出来的备选位反而先把新词挤掉。
+  const chosen = pickStudyWords(words, store, count, 3);
   return generateRoundQuestionsFromWords(chosen, words, store, count);
 }
 

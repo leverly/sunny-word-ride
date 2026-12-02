@@ -94,6 +94,11 @@ const KET_FIXES = {
   inside: { zh: '在里面；在…之内' },
   into: { zh: '进入…之内' },
   than: { zh: '比；除…外' },
+  // over 的首义项原本也是「在…上方」，和 above 完全撞车 —— 同一档里两个词
+  // 的正确选项字面一模一样，等于同一个答案考两遍。词表自己给 over 的例句
+  // 是「over 60 people」「all over the world」，考的是「多于 / 遍及」，
+  // 把这两个提到首义项，和 above 的「在…上方」区分开。
+  over: { zh: '多于；遍及；结束', pos: 'prep, adv' },
   // 「接（某人）」的括号注释会泄漏句式提示，改成自然说法
   'pick up': { zh: '捡起；接人' },
   // 括号里的英文注释会原样上屏（`出生（be born）`），既占宽又剧透
@@ -335,6 +340,9 @@ const PET_FIXES = {
   till: { zh: '直到', pos: 'conj, prep' },
   underline: { zh: '在…下面划线', pos: 'v' },
   underneath: { zh: '在…下面', pos: 'prep' },
+  // over 和 above 在 PET 档里同样撞车（above 只有「在…上方」）。
+  // 词表给 over 的例句是「over 40 people (more than)」，考的是「多于」。
+  over: { zh: '多于；遍及；结束', pos: 'prep, adv' },
   upon: { zh: '在…上面', pos: 'prep' },
   worth: { zh: '值…的', pos: 'adj' },
 

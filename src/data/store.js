@@ -19,6 +19,9 @@ const STORAGE_KEY = 'sunny-word-ride:v1';
 // 个人排行榜最多保留的局数：再多也只是一串数字，还会把存档撑大
 const MAX_RUNS = 60;
 
+// 结算页展示的前 N 名
+const TOP_RUNS = 5;
+
 function defaultState() {
   return {
     stars: 30, // 新手赠送 30 颗星，方便孩子很快体验车库换装！
@@ -378,8 +381,9 @@ export class GameStore {
    * KET 与 PET 的榜分开——两套词难度不同，混在一起比没有意义。
    * 同耗时并列（再比答对数，都相同则共享同一名次）。
    *
-   * @returns {{rank:number, total:number, best:number|null, isBest:boolean}}
-   *   best 是最佳耗时（ms），榜上空着时为 null
+   * @returns {{rank:number, total:number, best:number|null, isBest:boolean, top:Array}}
+   *   best 是最佳耗时（ms），榜上空着时为 null；
+   *   top 是榜上最快的几局（含本局标记 isThis），结算页直接列出
    */
   recordRun({ timeMs, correct = 0, total = 0, stars = 0, worldId, bankId }) {
     const bank = bankId ? getBankById(bankId) : this.currentBank;
@@ -416,9 +420,14 @@ export class GameStore {
    * 计时本位的排名，比较方向与旧版按得分排名相反：耗时短的排在前面。
    * 完全同耗时（到毫秒）再比答对数——答对数多的算更「干净」的一局，
    * 但额外给的星星不影响名次。
+   *
+   * 返回值里带上榜上最快的 TOP_RUNS 局，结算页直接把它列出来：
+   * 孩子看到「这次排在谁后面、差多少」比只看一个名次更有实感。
    */
   getRunRank(run, examId = getExamIdOfBank(run.bankId)) {
     const runs = this._runsOf(examId);
+    const rt = Number(run.timeMs) || 0;
+    const rc = Number(run.correct) || 0;
     let ahead = 0;
     let tied = false;
     let best = null; // 最快耗时（ms）
@@ -426,13 +435,51 @@ export class GameStore {
       const t = Number(r.timeMs) || 0;
       if (t > 0 && (best === null || t < best)) best = t;
       if (r === run) continue;
-      const rt = Number(run.timeMs) || 0;
-      if (t < rt || (t === rt && r.correct > (Number(run.correct) || 0))) ahead++;
-      else if (t === rt && r.correct === (Number(run.correct) || 0)) tied = true;
+      const c = Number(r.correct) || 0;
+      if (t < rt || (t === rt && c > rc)) ahead++;
+      else if (t === rt && c === rc) tied = true;
     }
     // isBest 只认「严格快过以前的每一局」：同耗时同名次也算 #1，
     // 但不能把平纪录说成「新纪录」，烟花也不该为平局放。
-    return { rank: ahead + 1, total: runs.length, best, isBest: ahead === 0 && !tied };
+    return {
+      rank: ahead + 1,
+      total: runs.length,
+      best,
+      isBest: ahead === 0 && !tied,
+      top: this._topRuns(run, runs),
+    };
+  }
+
+  /**
+   * 榜上最快的前 TOP_RUNS 局，标记出本局那一条。
+   *
+   * 名次与 getRunRank 同一口径：严格比我快的局数 + 1，所以同耗时的局
+   * 共享名次（榜上会出现两个 #2），不会为了好看硬造一个假顺序。
+   * 本局大概率在榜上（刚跑完的局通常不慢），但也可能掉出前 5 —— 那时
+   * 列表里没有标记项，结算页顶部的 #N 仍然说得清它排在哪。
+   */
+  _topRuns(run, runs) {
+    const better = (a, b) => {
+      const ta = Number(a.timeMs) || 0;
+      const tb = Number(b.timeMs) || 0;
+      if (ta !== tb) return ta < tb;
+      return (Number(a.correct) || 0) > (Number(b.correct) || 0);
+    };
+    // 先按同一口径排序：耗时短的在前，同耗时答对多的在前。
+    // 再按「严格更好的局数」算名次，保证和 getRunRank 的 ahead+1 一致。
+    const sorted = [...runs].sort((a, b) => (better(a, b) ? -1 : better(b, a) ? 1 : 0));
+    return sorted.slice(0, TOP_RUNS).map((r) => {
+      let ahead = 0;
+      for (const o of runs) if (o !== r && better(o, r)) ahead++;
+      return {
+        rank: ahead + 1,
+        timeMs: Number(r.timeMs) || 0,
+        correct: Number(r.correct) || 0,
+        total: Number(r.total) || 0,
+        at: Number(r.at) || 0,
+        isThis: r === run && run != null,
+      };
+    });
   }
 
   isUnlocked(category, id) {
