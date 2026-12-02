@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { toonMat, glossMat, damp } from './toon.js';
 import { getRiderCfg, getBikeCfg, getPetCfg } from '../data/customization.js';
 import { buildHeroHead, buildHeroGear } from './heroes.js';
+import { buildPet as buildPalPet } from './pets.js';
 
 function makeWheel(rimColor) {
   const wheel = new THREE.Group();
@@ -796,75 +797,7 @@ function buildCat(petCfg) {
 
 export function buildPet(petCfg) {
   if (petCfg.kind === 'cat' && petCfg.cat) return buildCat(petCfg);
-
-  const root = new THREE.Group();
-  const wings = [];
-
-  if (petCfg.id === 'star') {
-    // Glowing chunky 3D star buddy
-    const shape = new THREE.Shape();
-    const pts = 5;
-    for (let i = 0; i < pts * 2; i++) {
-      const r = i % 2 === 0 ? 0.28 : 0.13;
-      const a = (i * Math.PI) / pts - Math.PI / 2;
-      if (i === 0) shape.moveTo(Math.cos(a) * r, Math.sin(a) * r);
-      else shape.lineTo(Math.cos(a) * r, Math.sin(a) * r);
-    }
-    shape.closePath();
-    const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.1, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.03, bevelSegments: 3 });
-    geo.center();
-    const starMesh = new THREE.Mesh(
-      geo,
-      toonMat(petCfg.color, { emissive: 0xffaa00, emissiveIntensity: 0.45 }),
-    );
-    root.add(starMesh);
-    // Cute eyes on star
-    const eyeMat = glossMat(0x222233);
-    [-0.06, 0.06].forEach((x) => {
-      const e = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 8), eyeMat);
-      e.position.set(x, 0.02, -0.09);
-      root.add(e);
-    });
-  } else if (petCfg.id === 'bee') {
-    const body = new THREE.Mesh(new THREE.SphereGeometry(0.19, 14, 12), toonMat(petCfg.color));
-    body.scale.set(0.95, 0.9, 1.3);
-    root.add(body);
-    const stripe = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.032, 8, 18), toonMat(petCfg.accent));
-    stripe.position.z = 0.02;
-    root.add(stripe);
-    [-1, 1].forEach((side) => {
-      const wing = new THREE.Mesh(
-        new THREE.SphereGeometry(0.13, 10, 8),
-        toonMat(0xe8f9ff, { transparent: true, opacity: 0.82 }),
-      );
-      wing.scale.set(1.2, 0.25, 0.8);
-      wing.position.set(side * 0.18, 0.12, 0);
-      root.add(wing);
-      wings.push({ mesh: wing, side });
-    });
-  } else {
-    // Mini cute flying dragon
-    const body = new THREE.Mesh(
-      new THREE.SphereGeometry(0.18, 14, 12),
-      toonMat(petCfg.color, { emissive: petCfg.color, emissiveIntensity: 0.25 }),
-    );
-    body.scale.set(0.95, 0.9, 1.35);
-    root.add(body);
-    const hornL = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.12, 8), toonMat(petCfg.accent));
-    hornL.position.set(-0.08, 0.18, -0.08);
-    const hornR = hornL.clone();
-    hornR.position.x = 0.08;
-    root.add(hornL, hornR);
-    [-1, 1].forEach((side) => {
-      const wing = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.34, 4), toonMat(petCfg.accent));
-      wing.rotation.z = side * Math.PI * 0.45;
-      wing.position.set(side * 0.22, 0.08, 0.02);
-      root.add(wing);
-      wings.push({ mesh: wing, side });
-    });
-  }
-
-  return { root, wings };
+  return buildPalPet(petCfg);
 }
 
 export class RiderRig {
@@ -955,6 +888,59 @@ export class RiderRig {
     lampLens.position.set(0, 0.66, -0.02);
     this.frontSteer.add(lampLens);
 
+    // 童话车头小风车（随骑行速度越转越快！）
+    const pinStem = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.014, 0.20, 6), chromeMat);
+    pinStem.position.set(0.24, 0.88, 0.18);
+    this.frontSteer.add(pinStem);
+    this.pinwheel = new THREE.Group();
+    this.pinwheel.position.set(0.24, 0.99, 0.16);
+    const pinCols = [0xff595e, 0xffd166, 0x2ec46a, 0x38b6ff];
+    pinCols.forEach((col, i) => {
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.14, 0.016), toonMat(col, { emissive: col, emissiveIntensity: 0.15 }));
+      const a = (i * Math.PI) / 2;
+      blade.position.set(Math.cos(a) * 0.065, Math.sin(a) * 0.065, 0);
+      blade.rotation.z = a + 0.35;
+      this.pinwheel.add(blade);
+    });
+    const pinHub = new THREE.Mesh(new THREE.SphereGeometry(0.028, 8, 8), toonMat(0xffffff));
+    this.pinwheel.add(pinHub);
+    this.frontSteer.add(this.pinwheel);
+
+    // 车把两侧随风飘动的彩带流苏
+    this.streamers = [];
+    const ribbonCols = [0xff595e, 0xffd166, 0x38b6ff];
+    [-1, 1].forEach((side) => {
+      const pivot = new THREE.Group();
+      pivot.position.set(side * 0.41, 0.80, 0.22);
+      ribbonCols.forEach((col, i) => {
+        const rib = new THREE.Mesh(
+          new THREE.BoxGeometry(0.024, 0.024, 0.24 + i * 0.04),
+          toonMat(col),
+        );
+        rib.position.set(0, (i - 1) * 0.026, 0.12 + i * 0.02);
+        pivot.add(rib);
+      });
+      this.frontSteer.add(pivot);
+      this.streamers.push({ mesh: pivot, side });
+    });
+
+    // 后轮挡泥板 + 发光小尾灯（骑行背影视角超精致！）
+    const fender = new THREE.Mesh(
+      new THREE.TorusGeometry(0.47, 0.045, 8, 18, Math.PI * 0.65),
+      accentMat,
+    );
+    fender.rotation.y = Math.PI / 2;
+    fender.rotation.z = Math.PI * 0.22;
+    fender.position.set(0, 0.48, 0.72);
+    this.bikeBody.add(fender);
+
+    const tailLight = new THREE.Mesh(
+      new THREE.SphereGeometry(0.055, 10, 8),
+      new THREE.MeshBasicMaterial({ color: 0xff4d6d }),
+    );
+    tailLight.position.set(0, 0.78, 1.13);
+    this.bikeBody.add(tailLight);
+
     // Bike main frame tubes
     this.bikeBody.add(makeTube([0, 0.52, 0.06], [0, 1.00, -0.62], 0.044, frameMat)); // down tube
     this.bikeBody.add(makeTube([0, 0.96, 0.24], [0, 1.08, -0.62], 0.038, frameMat)); // top tube
@@ -1006,11 +992,44 @@ export class RiderRig {
     // 一眼就把刚做出来的「经典形象」打回成一个穿 costume 的小孩。
     // 他们的背部交给披风（scarfSegs 的加宽版）和各自的配件。
     if (!isHero) {
-      const pack = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.34, 0.18), toonMat(riderColors.scarf));
-      pack.position.set(0, 0.32, 0.17);
-      pack.rotation.x = -0.30;
-      pack.castShadow = true;
-      this.riderGroup.add(pack);
+      // 圆润立体童话双肩包 + 物种专属小挂件（骑行背面视角主角！）
+      const packGroup = new THREE.Group();
+      packGroup.position.set(0, 0.31, 0.18);
+      packGroup.rotation.x = -0.30;
+
+      const packMat = toonMat(riderColors.scarf);
+      const trimMat = toonMat(0xfff5d6);
+      const packMain = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.32, 0.16), packMat);
+      packMain.castShadow = true;
+      const packTop = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.32, 10), packMat);
+      packTop.rotation.z = Math.PI / 2;
+      packTop.position.set(0, 0.16, 0);
+      const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.14, 0.05), trimMat);
+      pocket.position.set(0, -0.06, 0.09);
+      const buckle = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 8), glossMat(0xffd166));
+      buckle.position.set(0, 0.02, 0.11);
+      packGroup.add(packMain, packTop, pocket, buckle);
+
+      // 物种专属可爱小挂件（胡萝卜 / 竹叶 / 小鱼干）
+      if (riderCfg.kind === 'bunny' || riderCfg.id === 'bunny') {
+        const carrot = new THREE.Mesh(new THREE.ConeGeometry(0.038, 0.13, 8), toonMat(0xff7b29));
+        carrot.rotation.z = Math.PI + 0.25;
+        carrot.position.set(0.11, -0.08, 0.11);
+        const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.03, 6, 6), toonMat(0x2ec46a));
+        leaf.position.set(0.13, -0.01, 0.11);
+        packGroup.add(carrot, leaf);
+      } else if (riderCfg.kind === 'cat') {
+        const fish = new THREE.Mesh(new THREE.SphereGeometry(0.042, 8, 8), glossMat(0xffd166));
+        fish.scale.set(1.4, 0.7, 0.5);
+        fish.position.set(0.10, -0.07, 0.11);
+        packGroup.add(fish);
+      } else if (riderCfg.id === 'panda') {
+        const bamboo = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.14, 6), toonMat(0x4cd964));
+        bamboo.rotation.z = 0.35;
+        bamboo.position.set(0.11, -0.06, 0.11);
+        packGroup.add(bamboo);
+      }
+      this.riderGroup.add(packGroup);
     }
 
     // Dino tail if dino
@@ -1075,6 +1094,21 @@ export class RiderRig {
     this.headGroup = head;
     this.ears = ears;
     this.riderGroup.add(head);
+
+    // 3D 卡通晕眩旋转小星星光环（撞栏/碰雪糕筒时在头顶出现！）
+    this.dizzyRing = new THREE.Group();
+    this.dizzyRing.position.set(0, 1.24, -0.14);
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2;
+      const dStar = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.075, 0),
+        new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? 0xffd93d : 0xffffff }),
+      );
+      dStar.position.set(Math.cos(a) * 0.34, 0, Math.sin(a) * 0.34);
+      this.dizzyRing.add(dStar);
+    }
+    this.dizzyRing.visible = false;
+    this.riderGroup.add(this.dizzyRing);
 
     // Flowing animated scarf (4 segments trailing behind neck!)
     //
@@ -1324,6 +1358,15 @@ export class RiderRig {
     this.rearWheel.rotation.x = -this.wheelAngle;
     this.frontWheel.rotation.x = -this.wheelAngle;
     this.crankGroup.rotation.x = -this.wheelAngle * 0.65;
+    if (this.pinwheel) {
+      this.pinwheel.rotation.z -= (showcase ? 4 : speed * 0.85) * dt;
+    }
+    if (this.streamers) {
+      this.streamers.forEach((st) => {
+        st.mesh.rotation.y = Math.sin(time * (fever ? 22 : 14) + st.side) * (fever ? 0.35 : 0.22);
+        st.mesh.rotation.x = 0.08 + Math.cos(time * 12 + st.side) * 0.12;
+      });
+    }
 
     // Pedaling legs synced to crank
     //
@@ -1366,17 +1409,32 @@ export class RiderRig {
     this.shadowDisc.scale.setScalar(shadowScale);
     this.shadowDisc.material.opacity = 0.28 * shadowScale;
 
-    // Cheer animation (raise arms + happy head bob!)
+    // Subtle pedaling torso rhythm + aero crouch when dashing
+    this.riderGroup.rotation.z = damp(this.riderGroup.rotation.z, Math.sin(pAngle) * (showcase ? 0.02 : 0.05), 10, dt);
+    this.riderGroup.rotation.x = damp(this.riderGroup.rotation.x, dashing ? -0.14 : 0, 10, dt);
+
+    // 3D dizzy stars halo on bump/wobble
+    if (this.dizzyRing) {
+      this.dizzyRing.visible = this.wobbleTimer > 0.05;
+      if (this.dizzyRing.visible) {
+        this.dizzyRing.rotation.y = time * 8;
+        this.dizzyRing.position.y = 1.24 + Math.sin(time * 16) * 0.04;
+      }
+    }
+
+    // Cheer animation (raise arms + happy head look-back & bob!)
     if (this.cheerTimer > 0) {
       this.cheerTimer = Math.max(0, this.cheerTimer - dt);
       const cWave = Math.sin(this.cheerTimer * 14) * 0.22;
-      this.armL.rotation.x = damp(this.armL.rotation.x, -1.6 + cWave, 14, dt);
-      this.armR.rotation.x = damp(this.armR.rotation.x, -1.6 - cWave, 14, dt);
-      this.headGroup.rotation.y = Math.sin(this.cheerTimer * 12) * 0.22;
+      this.armL.rotation.x = damp(this.armL.rotation.x, -1.65 + cWave, 14, dt);
+      this.armR.rotation.x = damp(this.armR.rotation.x, -1.65 - cWave, 14, dt);
+      this.headGroup.rotation.y = Math.sin(this.cheerTimer * 10) * 0.42;
+      this.headGroup.rotation.z = Math.sin(this.cheerTimer * 10) * 0.14;
     } else {
       this.armL.rotation.x = damp(this.armL.rotation.x, 0, 10, dt);
       this.armR.rotation.x = damp(this.armR.rotation.x, 0, 10, dt);
-      this.headGroup.rotation.y = damp(this.headGroup.rotation.y, -this.lean * 0.5, 8, dt);
+      this.headGroup.rotation.y = damp(this.headGroup.rotation.y, -this.lean * 0.55, 8, dt);
+      this.headGroup.rotation.z = damp(this.headGroup.rotation.z, 0, 8, dt);
     }
 
     // Subtle rider breathing & ear bounce
@@ -1431,36 +1489,73 @@ export class RiderRig {
       this.catTail.rotation.x = -0.28 - Math.min(0.35, speed * 0.012) + Math.cos(time * 2.6) * 0.07;
     }
 
-    // Companion pet floating & celebratory orbit
-    let petX = 1.08 + Math.sin(time * 2.2) * 0.16;
-    let petY = 1.88 + this.jumpY * 0.65 + Math.sin(time * 4.5) * 0.18;
-    let petZ = 0.10 + Math.cos(time * 2.2) * 0.15;
+    // Companion pet lively flight AI & emotional reactions!
+    let petX = 1.06 + Math.sin(time * 2.1) * 0.18;
+    let petY = 1.90 + this.jumpY * 0.68 + Math.sin(time * 4.2) * 0.16;
+    let petZ = 0.08 + Math.cos(time * 2.1) * 0.16;
+    let petFlipX = 0;
+
     if (this.petSpinTimer > 0) {
+      // 答对欢呼：开心绕骑手飞行一圈 + 空翻！
       this.petSpinTimer = Math.max(0, this.petSpinTimer - dt);
-      const a = (1 - this.petSpinTimer / 1.1) * Math.PI * 2;
-      petX = Math.cos(a) * 1.15;
-      petZ = Math.sin(a) * 1.15;
-      petY += 0.35;
+      const prog = 1 - this.petSpinTimer / 1.1;
+      const a = prog * Math.PI * 2;
+      petX = Math.cos(a) * 1.18;
+      petZ = Math.sin(a) * 1.18;
+      petY += 0.36 + Math.sin(prog * Math.PI) * 0.25;
+      petFlipX = prog * Math.PI * 2;
+    } else if (this.wobbleTimer > 0) {
+      // 撞栏安慰：飞近骑手肩膀贴贴安慰
+      petX = damp(this.petAnchor.position.x, 0.72, 8, dt);
+      petY = 1.82 + Math.sin(time * 10) * 0.08;
     }
     this.petAnchor.position.set(petX, petY, petZ);
+
+    // 全部伴飞宠物面朝前方伴飞 + 偶发好奇歪头看骑手（不再像贴纸一样机械自转！）
+    const glance = Math.sin(time * 0.9) > 0.72 ? 0.42 : 0;
+    this.pet.root.rotation.y = damp(this.pet.root.rotation.y, Math.sin(time * (fever ? 3.2 : 1.7)) * 0.24 + glance, 6, dt);
+    this.pet.root.rotation.z = damp(this.pet.root.rotation.z, this.lean * 0.7 + Math.sin(time * 2.4) * 0.08, 8, dt);
+    this.pet.root.rotation.x = petFlipX || (dashing ? -0.22 : Math.sin(time * 3.1) * 0.06);
+
     if (this.pet.tail) {
-      // 猫不原地转圈：转圈看起来像贴纸在转，而猫是在飞着跟车。
-      // 朝向跟着轻微左右摆（像在找路），尾巴高频甩，耳朵偶尔抖一下。
-      this.pet.root.rotation.y = Math.sin(time * (fever ? 3.4 : 1.9)) * 0.34;
-      this.pet.root.rotation.z = this.lean * 0.6;
-      this.pet.tail.rotation.z = Math.sin(time * (fever ? 9 : 5.5)) * 0.42;
-      this.pet.tail.rotation.x = 0.12 + Math.cos(time * 3.2) * 0.13;
+      this.pet.tail.rotation.y = Math.sin(time * (fever ? 11 : 6.2)) * 0.38;
+      this.pet.tail.rotation.x = Math.cos(time * 3.2) * 0.12;
+    }
+    if (this.pet.ears) {
       this.pet.ears.forEach((ear, i) => {
-        // 每 2.4 秒抖一下，两只耳朵错半拍
         const twitch = Math.max(0, Math.sin(time * 2.6 + i * 1.7) - 0.92) * 6;
         ear.rotation.z = -ear.userData.side * 0.26 - twitch * 0.18;
       });
-    } else {
-      this.pet.root.rotation.y = time * (fever ? 4.5 : 1.8);
     }
-    this.pet.wings.forEach((w) => {
-      w.mesh.rotation.z = w.side * (0.45 + Math.sin(time * 26) * 0.55);
-    });
+    if (this.pet.wings) {
+      this.pet.wings.forEach((w) => {
+        const wSpd = (w.speed || 24) * (fever ? 1.35 : 1);
+        const wAmp = w.amp || 0.55;
+        w.mesh.rotation.z = w.side * (0.35 + Math.sin(time * wSpd) * wAmp);
+      });
+    }
+    if (this.pet.orbiters) {
+      this.pet.orbiters.forEach((orb) => {
+        orb.rotation.y = time * (fever ? 4.5 : 2.2);
+      });
+    }
+    if (this.pet.antenna) {
+      this.pet.antenna.rotation.y = time * 4.5;
+    }
+    if (this.pet.aura) {
+      this.pet.aura.visible = fever || dashing;
+      if (this.pet.aura.visible) {
+        const sc = 0.92 + Math.sin(time * 12) * 0.14;
+        this.pet.aura.scale.setScalar(sc);
+      }
+    }
+    if (this.pet.flame) {
+      this.pet.flame.visible = fever || dashing;
+      if (this.pet.flame.visible) {
+        const fl = 0.8 + Math.sin(time * 36) * 0.35;
+        this.pet.flame.scale.set(0.85, fl, 0.85);
+      }
+    }
 
     if (this.rocketFlames) {
       this.rocketFlames.visible = dashing;
