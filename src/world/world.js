@@ -161,26 +161,15 @@ export class World3D {
     this.curveY = damp(this.curveY, targetCurveY, 1.5, dt);
 
     // Rider lateral position (snappy & responsive!)
-    // 首页角色站在正中（x=0）。曾经试着往右挪 0.75 避开标题，
-    // 但角色本来就贴着画面右沿，一挪就整个出画 —— 标题那点遮挡
-    // 远不如「角色看不见」严重。位置保持原样，用转身来露出脸。
-    const targetX = isRide ? LANE_X[targetLane] : 0;
+    // 首页骑手顺着右侧中车道（LANE_X[2]）正向骑行，不压中线、不与道路交叉
+    const targetX = isRide ? LANE_X[targetLane] : isGarage ? 0 : LANE_X[2];
     this.prevRiderX = this.riderX;
     this.riderX = damp(this.riderX, targetX, 15, dt);
     const lateralVel = (this.riderX - this.prevRiderX) / Math.max(dt, 0.001);
 
     this.rider.group.position.set(this.riderX, 0, 0);
-    // 首页也要转身面朝镜头。
-    //
-    // 首页镜头在车后方 (+Z)，而骑手面朝 -Z —— 不转的话孩子只能看到
-    // 后脑勺，刚在商店选的那只猫/兔子根本认不出来。转到 3/4 侧脸：
-    // 既露出脸，又还看得出「骑在车上」这个姿态。
-    // 骑行时必须转回 0（正对前方），否则会横着骑。
-    //
-    // 这里不用 damp：dt 在首页/卡顿帧上可能异常（实测出现过 1e60 的累积），
-    // 而角度是周期量，做指数逼近本来也不该跨过 ±π。改成按 dt 限幅的线性趋近，
-    // dt 再离谱也只是「这一帧多转一点」，不会指数发散。
-    const wantYaw = isGarage ? this.garageYaw : isRide ? 0 : Math.PI * 0.82;
+    // 首页与骑行都朝向 -Z（顺着赛道正向骑行），仅 3D 车库允许旋转展示
+    const wantYaw = isGarage ? this.garageYaw : 0;
     this._riderYaw = this._riderYaw ?? wantYaw;
     // 最短路径插值：走 -π..π 里更近的那一侧，避免整车掉头旋转一圈
     let dYaw = wantYaw - this._riderYaw;
@@ -195,7 +184,7 @@ export class World3D {
       speed: visualSpeed,
       lateralVel: isRide ? lateralVel : 0,
       fever: fever || dashing,
-      showcase: !isRide,
+      showcase: isGarage,
       dashing,
     });
 
@@ -241,19 +230,13 @@ export class World3D {
       this.camera.position.lerp(new THREE.Vector3(1.15, 1.85, 4.1), Math.min(1, dt * 6));
       this.camera.lookAt(0.75, 1.15, 0);
     } else if (this.mode === 'home') {
-      // 首页取景：角色站在画面右侧，左侧留给标题和场景卡。
-      //
-      // 骑手现在会转身面朝镜头（见上面 rotation.y 的说明），脸正对观众，
-      // 所以镜头略微抬高、后撤一点，让整张脸落在标题右侧的空白里。
-      // 注意 lookAt 的 x 不能往左挪：那会把角色推出画面右沿
-      // （实测 lookAt 从 -1.15 改到 -1.55，角色直接出画）。
-      this.camera.fov = damp(this.camera.fov, 48, 6, dt);
+      // 首页取景：跟随骑手顺着赛道正向巡航，镜头位于正后方略抬高并稍抬头看远景，
+      // 让骑手与伴飞宠物落在下方按钮区之下、完整露出身影，同时道路笔直延伸向童话天际线。
+      this.camera.fov = damp(this.camera.fov, 52, 6, dt);
       this.camera.updateProjectionMatrix();
-      // 镜头与 lookAt 维持基线（角色在 x=0），只把高度抬一点点 ——
-      // 角色转身之后脸朝镜头，视线要稍微高过车身，脸才不被车轮和把手挡。
-      const sway = Math.sin(time * 0.65) * 0.35;
-      this.camera.position.lerp(new THREE.Vector3(-2.6 + sway, 2.45, 5.05), Math.min(1, dt * 4));
-      this.camera.lookAt(-1.15, 1.15, -1.8);
+      const sway = Math.sin(time * 0.65) * 0.22;
+      this.camera.position.lerp(new THREE.Vector3(sway, 3.1, 6.35), Math.min(1, dt * 4));
+      this.camera.lookAt(0, 2.35, -14);
     } else {
       // Exhilarating third-person riding camera with banking roll & dash FOV!
       //
