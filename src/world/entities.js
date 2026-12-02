@@ -439,6 +439,9 @@ export class WordGate {
       m.needsUpdate = true;
       this.fadeMats.push({ mat: m, base: m.opacity ?? 1 });
     });
+
+    // 立即放到目标 z，防止生成当帧渲染在世界原点 (0,0,0) 造成镜头前白板一闪而过
+    this.group.position.set(0, 0, z);
   }
 
   eliminateOneWrong() {
@@ -669,6 +672,7 @@ export class TrackExtras {
       mesh.castShadow = true;
       const z = startZ - i * 4.2;
       const y = arcHigh ? 1.1 + Math.sin((i / Math.max(1, count - 1)) * Math.PI) * 2.2 : 1.05;
+      mesh.position.set(LANE_X[laneIdx], y, z);
       this.scene.add(mesh);
       this.stars.push({ mesh, laneIdx, x: LANE_X[laneIdx], baseX: LANE_X[laneIdx], y, baseY: y, z, collected: false });
     }
@@ -701,6 +705,7 @@ export class TrackExtras {
       group.add(bar);
     }
 
+    group.position.set(LANE_X[laneIdx], 0, z);
     this.scene.add(group);
     this.ramps.push({ mesh: group, laneIdx, baseX: LANE_X[laneIdx], z, triggered: false });
   }
@@ -722,6 +727,7 @@ export class TrackExtras {
       chev.position.set(0, 0.09, 1.5 - i * 1.5);
       group.add(chev);
     }
+    group.position.set(LANE_X[laneIdx], 0, z);
     this.scene.add(group);
     this.boostPads.push({ mesh: group, laneIdx, baseX: LANE_X[laneIdx], z, triggered: false });
   }
@@ -736,6 +742,7 @@ export class TrackExtras {
     const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.30, 0.22, 12), toonMat(0xffffff));
     stripe.position.y = 0.58;
     group.add(base, cone, stripe);
+    group.position.set(LANE_X[laneIdx], 0, z);
     this.scene.add(group);
     this.cones.push({ mesh: group, laneIdx, baseX: LANE_X[laneIdx], z, resolved: false });
   }
@@ -774,12 +781,14 @@ export class TrackExtras {
       group.add(leg);
     }
 
+    group.position.set(LANE_X[laneIdx], 0, z);
     this.scene.add(group);
     this.barriers.push({ mesh: group, laneIdx, baseX: LANE_X[laneIdx], z, resolved: false });
   }
 
   update(dt, time, speed, curveX, curveY, riderX, riderY, opts) {
     const {
+      targetLane = 1,
       onStar = () => {},
       onRamp = () => {},
       onBoostPad = () => {},
@@ -807,7 +816,7 @@ export class TrackExtras {
         continue;
       }
 
-      if (s.z > 8) {
+      if (s.z > 3.5) {
         this.scene.remove(s.mesh);
         this.stars.splice(i, 1);
       }
@@ -824,7 +833,7 @@ export class TrackExtras {
         r.triggered = true;
         onRamp();
       }
-      if (r.z > 10) {
+      if (r.z > 4.2) {
         this.scene.remove(r.mesh);
         this.ramps.splice(i, 1);
       }
@@ -841,47 +850,50 @@ export class TrackExtras {
         b.triggered = true;
         onBoostPad();
       }
-      if (b.z > 10) {
+      if (b.z > 4.2) {
         this.scene.remove(b.mesh);
         this.boostPads.splice(i, 1);
       }
     }
 
-    // 5. Jumpable Cute Cones
+    // 5. Jumpable Cute Cones：跳过给奖励；撞上则挡路不能通行，必须换道绕开
     for (let i = this.cones.length - 1; i >= 0; i--) {
       const c = this.cones[i];
       c.z += dz;
+
+      if (!c.resolved && c.z >= -1.6 && c.z <= 0.8 && c.laneIdx === targetLane && Math.abs(c.baseX - riderX) < 1.45) {
+        if (riderY > 0.62) {
+          c.resolved = true;
+          onConeJump(c.baseX);
+        } else {
+          c.z = Math.min(c.z, -1.25);
+          onConeBump(c.baseX, c.laneIdx);
+        }
+      }
+
       const off = getCurveOffset(c.z, curveX, curveY);
       c.mesh.position.set(c.baseX + off.x, off.y, c.z);
 
-      if (!c.resolved && Math.abs(c.z) < 1.0 && Math.abs(c.baseX - riderX) < 1.15) {
-        c.resolved = true;
-        if (riderY > 0.62) {
-          onConeJump(c.baseX);
-        } else {
-          onConeBump(c.baseX);
-        }
-      }
-      if (c.z > 8) {
+      if (c.z > 3.5) {
         this.scene.remove(c.mesh);
         this.cones.splice(i, 1);
       }
     }
 
-    // 6. Roadblocks: 跳不过去，只能换道躲开
+    // 6. Roadblocks: 跳不过去，撞上后挡路无法通行，必须换道绕开
     for (let i = this.barriers.length - 1; i >= 0; i--) {
       const b = this.barriers[i];
       b.z += dz;
+
+      if (!b.resolved && b.z >= -1.8 && b.z <= 0.8 && b.laneIdx === targetLane && Math.abs(b.baseX - riderX) < 1.55) {
+        b.z = Math.min(b.z, -1.45);
+        onBarrierHit(b.baseX, b.laneIdx);
+      }
+
       const off = getCurveOffset(b.z, curveX, curveY);
       b.mesh.position.set(b.baseX + off.x, off.y, b.z);
 
-      // 判定只看水平是否撞上：不读 riderY —— 这就是「跳不过去」的实现，
-      // 不靠把模型做高来假装（跳得够高就会穿过去，反而更怪）。
-      if (!b.resolved && Math.abs(b.z) < 1.3 && Math.abs(b.baseX - riderX) < 1.5) {
-        b.resolved = true;
-        onBarrierHit(b.baseX);
-      }
-      if (b.z > 9) {
+      if (b.z > 3.5) {
         this.scene.remove(b.mesh);
         this.barriers.splice(i, 1);
       }
@@ -949,6 +961,12 @@ export class VfxSystem {
       p.mesh.position.x += p.vx * dt;
       p.mesh.position.y += p.vy * dt;
       p.mesh.position.z += (p.vz + speed * 0.35) * dt;
+      if (p.mesh.position.z > 3.5) {
+        this.scene.remove(p.mesh);
+        p.mesh.material.dispose();
+        this.particles.splice(i, 1);
+        continue;
+      }
       p.mesh.rotation.x += 8 * dt;
       p.mesh.rotation.y += 6 * dt;
       const s = Math.max(0.01, p.life / p.maxLife);
@@ -970,7 +988,7 @@ export class VfxSystem {
       seg.age += dt;
       seg.mesh.position.z += speed * dt;
       const t = 1 - seg.age / 0.55;
-      if (t <= 0) {
+      if (t <= 0 || seg.mesh.position.z > 3.8) {
         seg.mesh.visible = false;
       } else {
         seg.mesh.scale.set(t * 1.1, 1, 1);

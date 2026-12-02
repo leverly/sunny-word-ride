@@ -150,6 +150,8 @@ export class RideEngine {
 
     // 撞上障碍后的减速剩余秒数（见 HIT_SLOW_*）
     this.obstacleSlow = 0;
+    // 当前被障碍物挡住的车道信息（null = 通畅；非 null 时停止前进，必须换道才能通行）
+    this.blockedObstacle = null;
     // 预跳排队：行驶中提前按了跳，到起跳线自动起跳（见 jump()）
     this.pendingJump = false;
 
@@ -229,6 +231,7 @@ export class RideEngine {
     this.xpEarned = 0;
     this.stageBefore = this.store.getStageProgress(this.bank?.id);
     this.obstacleSlow = 0;
+    this.blockedObstacle = null;
     this.pendingJump = false;
     this.history = [];
     this.nextGateDelay = 0;
@@ -293,10 +296,10 @@ export class RideEngine {
 
   get currentSpeed() {
     if (this.state !== 'riding') return 0;
-    // 停在栏前：世界冻结（车轮停转 = 「停在路口」，符合直觉）。
+    // 停在栏前或撞上障碍物挡路：世界冻结（必须换道绕开障碍，或选对车道才能通行）。
     // 判定后也不立刻起步：camHold 期间保持静止，让正解栏板留在画面里看清，
     // 否则骑手会边冲边把变绿的那一块压住。
-    if (this.phase === 'await' || this.camHold > 0) return 0;
+    if (this.phase === 'await' || this.camHold > 0 || this.blockedObstacle) return 0;
 
     let spd = this.baseSpeed * this.ddaSpeedMul;
     if (this.isFever) spd *= 1.18;
@@ -320,6 +323,9 @@ export class RideEngine {
     const next = Math.max(0, Math.min(LANE_COUNT - 1, this.lane + dir));
     if (next !== this.lane) {
       this.lane = next;
+      if (this.blockedObstacle && next !== this.blockedObstacle.lane) {
+        this.blockedObstacle = null;
+      }
       this.sound.playLane();
       this.cb.onLaneChange?.(this.lane);
     }
@@ -331,6 +337,9 @@ export class RideEngine {
     const next = Math.max(0, Math.min(LANE_COUNT - 1, idx));
     if (next !== this.lane) {
       this.lane = next;
+      if (this.blockedObstacle && next !== this.blockedObstacle.lane) {
+        this.blockedObstacle = null;
+      }
       this.sound.playLane();
       this.cb.onLaneChange?.(this.lane);
     } else if (submitIfSame) {
@@ -349,7 +358,14 @@ export class RideEngine {
   submitAnswer(fromTimeout = false) {
     if (this.state !== 'riding') return false;
     if (this.phase !== 'await') return false;
-    this._resolveGate(this.activeGate, { timedOut: fromTimeout });
+    const gate = this.activeGate;
+    if (!gate) return false;
+    if (this.lane === gate.question.answerIndex) {
+      this._resolveGate(gate, { timedOut: fromTimeout });
+    } else {
+      // 错误车道绝不能推着题目往前走：原地记错并提示换道，直到选对车道
+      this._crashGate(gate, { timedOut: fromTimeout });
+    }
     return true;
   }
 
@@ -394,7 +410,7 @@ export class RideEngine {
    * 计分上撞栏不扣分也不给分 —— 它只是「这次没跳过去」，
    * 真正的对错由最后那次成功的跳跃结算。
    */
-  _crashGate(gate) {
+  _crashGate(gate, opts = {}) {
     const laneIdx = this.lane;
     gate.markCrashed(laneIdx);
 
@@ -409,27 +425,29 @@ export class RideEngine {
       this.feverCharge = 0;
     }
 
-    // 题不解算：栏平滑退回停靠线，世界重新冻结，玩家换道再跳。
-    //
-    // 判定现在发生在栏板刚到身前（z ≈ -2.2），栏还在镜头正前方、看得见。
-    // 从那里滑回停靠线（-9.5）只有约 7 米，约 0.35s 到位，不会瞬移，
-    // 也不会出现「栏已经在身后、画面空了才说撞上」。
-    gate.returnToStop = stopLine();
-    gate.resetForRetry(laneIdx);
-    // resetForRetry 会清掉撞栏标记，重新画上这一条，让它留着「撞过」的痕迹
-    gate.markCrashed(laneIdx);
+    // 题不解算，也不往前推：保持停靠线位置，世界冻结，直到玩家换到正确车道
+    const stopZ = stopLine();
+    if (gate.z > stopZ + 0.05) {
+      gate.returnToStop = stopZ;
+    } else {
+      gate.z = stopZ;
+      gate.returnToStop = null;
+    }
 
     this.phase = 'await';
+    this.qTimer = 0;
     this.clearTimer = 0;
-    // 撞栏后不能还留着预跳排队：那会让孩子什么都没按就又被带着跳一次
     this.pendingJump = false;
-    // 落地：撞完后还要再跳，人在空中时 triggerJump 会被拒绝，
-    // 表现就是「撞完再按跳没反应」，题目会卡死在这里。
     this.world3d.rider.landNow();
     this.world3d.rider.triggerWobble();
     this.world3d.shake(0.2);
     this.sound.playWrong();
-    this.cb.onFloatingText('撞上了！换条道再跳', '#e11d48');
+    if (opts.timedOut) {
+      this._speakCurrentWord();
+      this.cb.onFloatingText('时间到啦！换条道找到正确答案', '#e11d48');
+    } else {
+      this.cb.onFloatingText('答错啦！停在原地，换条道再试', '#e11d48');
+    }
     this.cb.onAnswerPhase?.('await');
   }
 
@@ -461,6 +479,13 @@ export class RideEngine {
   jump() {
     if (this.state !== 'riding' || !this.activeGate) return false;
 
+    if (this.blockedObstacle) {
+      this.world3d.rider.triggerWobble();
+      this.sound.playWrong();
+      this.cb.onFloatingText('前方有障碍，请先换道！', '#ff7b00');
+      return false;
+    }
+
     // 停稳了：立刻跳
     if (this.phase === 'await') return this._launchJump();
 
@@ -482,17 +507,19 @@ export class RideEngine {
     if (!gate) return false;
 
     const willClear = this.lane === gate.question.answerIndex;
-    const power = willClear ? GATE_CLEAR_POWER : GATE_BUMP_POWER;
+    if (!willClear) {
+      // 选错车道：绝不进入 clearing 往前推题目，直接停在停靠线原地提示换道
+      if (gate.z > stopLine()) gate.z = stopLine();
+      this._crashGate(gate);
+      return true;
+    }
 
-    if (!this.world3d.rider.triggerJump(power)) return false;
+    if (!this.world3d.rider.triggerJump(GATE_CLEAR_POWER)) return false;
 
     this.sound.playJump();
     this.phase = 'clearing';
     this.clearTimer = 0;
     this.pendingJump = false;
-    // 撞栏预演：错道上从起跳就把栏板染成「撞过」的样子，
-    // 而不是等判定后突然变色。
-    if (!willClear) gate.markCrashed(this.lane);
     this.cb.onAnswerPhase?.('clearing');
     return true;
   }
@@ -967,25 +994,27 @@ export class RideEngine {
           this.world3d.vfx.burst(cx, 1.2, 0, 14, [0xffd166, 0x5ef2ff]);
           this.cb.onFloatingText('跳过障碍！+1 ⭐', '#5ef2ff');
         },
-        onConeBump: (cx) => {
-          // 撞上障碍：减速。耗时是本局唯一的成绩，减速就是直接的时间惩罚，
-          // 同时也是唯一看得见的惩罚 —— 不用扣分（分已经不存在了）。
-          this.obstacleSlow = HIT_SLOW_SECONDS;
-          this.world3d.rider.triggerWobble();
-          this.world3d.shake(0.16);
-          this.sound.playWrong();
-          if (cx != null) this.world3d.vfx.burst(cx, 0.9, 0, 10, [0xff7b00, 0xffd166]);
-          this.cb.onFloatingText('撞到障碍，减速了！', '#ff7b00');
+        onConeBump: (cx, laneIdx) => {
+          const lane = laneIdx ?? this.lane;
+          if (!this.blockedObstacle || this.blockedObstacle.lane !== lane) {
+            this.blockedObstacle = { type: 'cone', lane };
+            this.world3d.rider.triggerWobble();
+            this.world3d.shake(0.16);
+            this.sound.playWrong();
+            if (cx != null) this.world3d.vfx.burst(cx, 0.9, 0, 10, [0xff7b00, 0xffd166]);
+            this.cb.onFloatingText('撞到障碍！请换道绕开', '#ff7b00');
+          }
         },
-        onBarrierHit: (cx) => {
-          // 路障跳不过去：与锥桶同一个减速惩罚，只是提示不同
-          //（孩子需要知道「这个得换道躲」，而不是继续按跳）。
-          this.obstacleSlow = HIT_SLOW_SECONDS;
-          this.world3d.rider.triggerWobble();
-          this.world3d.shake(0.2);
-          this.sound.playWrong();
-          if (cx != null) this.world3d.vfx.burst(cx, 1.1, 0, 14, [0xffc02a, 0x2b2d42]);
-          this.cb.onFloatingText('路障！要换道躲开', '#ffc02a');
+        onBarrierHit: (cx, laneIdx) => {
+          const lane = laneIdx ?? this.lane;
+          if (!this.blockedObstacle || this.blockedObstacle.lane !== lane) {
+            this.blockedObstacle = { type: 'barrier', lane };
+            this.world3d.rider.triggerWobble();
+            this.world3d.shake(0.2);
+            this.sound.playWrong();
+            if (cx != null) this.world3d.vfx.burst(cx, 1.1, 0, 14, [0xffc02a, 0x2b2d42]);
+            this.cb.onFloatingText('路障挡路！请换道绕开', '#ffc02a');
+          }
         },
       });
 
@@ -1009,7 +1038,7 @@ export class RideEngine {
             this.qTimer = 0;
             this.cb.onAnswerPhase?.('await');
           }
-        } else if (this.activeGate.z > 5.5) {
+        } else if (this.activeGate.z > 3.2) {
           this.world3d.removeGate(this.activeGate);
           this.activeGate = null;
         }
