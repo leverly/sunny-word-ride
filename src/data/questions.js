@@ -452,11 +452,18 @@ function buildSpellGapQuestion(item) {
   };
 }
 
+function normalizePh(ph) {
+  return String(ph || '')
+    .replace(/^\/|\/$/g, '')
+    .replace(/[ˈˌ.\s]/g, '')
+    .toLowerCase();
+}
+
 /**
  * 依据记忆曲线盒子决定题型：
  *   box 0..1 → 看词识义（word_zh）
- *   box 2..3 → 听音辨义（listen_zh）
- *   box 4..5 → 拼写冲刺（spell_gap，短语或过短词退回 listen_zh）
+ *   box 2..3 → 听音辨义（listen_zh；关闭单词朗读时退回 word_zh）
+ *   box 4..5 → 拼写冲刺（spell_gap，短语或过短词退回 listen_zh / word_zh）
  */
 function pickQuestionMode(item, store, opts = {}) {
   if (opts.forceMode) return opts.forceMode;
@@ -467,7 +474,8 @@ function pickQuestionMode(item, store, opts = {}) {
   if (box >= 4 && !item.phrase && /^[a-zA-Z]{4,14}$/.test(item.word)) {
     return 'spell_gap';
   }
-  return item.audio ? 'listen_zh' : 'word_zh';
+  const voiceOn = store?.volumes ? Number(store.volumes.voice) > 0 : true;
+  return item.audio && voiceOn ? 'listen_zh' : 'word_zh';
 }
 
 /**
@@ -486,7 +494,17 @@ export function buildQuestion(item, pool, store = null, opts = {}) {
     if (q) return q;
   }
 
-  const distractors = pickDistractors(item, pool, 3);
+  // 听音题隐藏拼写，排除相同音标的同音词以免选到合理同音义却被判错
+  let distractPool = pool;
+  if (mode === 'listen_zh') {
+    const targetPh = normalizePh(item.ph);
+    if (targetPh) {
+      const filtered = pool.filter((w) => w.id === item.id || normalizePh(w.ph) !== targetPh);
+      if (filtered.length >= 4) distractPool = filtered;
+    }
+  }
+
+  const distractors = pickDistractors(item, distractPool, 3);
   const correct = displayZh(item.zh);
   const options = shuffle([
     { label: correct, isCorrect: true, style: 'zh' },
