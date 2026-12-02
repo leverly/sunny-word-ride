@@ -50,7 +50,7 @@ export class UIController {
 
     // 商店缩略图渲染器：懒初始化（打开商店才建 WebGL 上下文）
     this.thumbs = new PetThumbRenderer();
-    this.shopTab = 'bunny';
+    this.shopTab = 'hero';
 
     this._bindEvents();
     this._applyAccessibility();
@@ -317,9 +317,7 @@ export class UIController {
     // 不叫「猫咪家族」是因为元气小兔本身就是兔子、熊猫和恐龙也不是猫 ——
     // 标签必须和里面的东西对得上，否则孩子会以为进错了分类。
     const tabs = [
-      { id: 'bunny', label: '兔子家族', icon: 'ic-bunny', list: RIDERS.filter((r) => r.kind === 'bunny'), cat: 'riders' },
-      { id: 'rider', label: '动物骑手', icon: 'ic-cat', list: RIDERS.filter((r) => r.kind === 'animal' || r.kind === 'cat'), cat: 'riders' },
-      { id: 'hero', label: '明星骑手', icon: 'ic-star', list: RIDERS.filter((r) => r.kind === 'hero'), cat: 'riders' },
+      { id: 'hero', label: '明星骑手', icon: 'ic-star', list: RIDERS, cat: 'riders' },
       { id: 'pal', label: '飞行伙伴', icon: 'ic-sparkle', list: PETS, cat: 'pets' },
     ];
     wrap.innerHTML = '';
@@ -351,12 +349,7 @@ export class UIController {
     if (this.shopTab === 'pal') {
       return { list: PETS, category: 'pets', slot: 'pet', thumbKind: 'pet' };
     }
-    const list = this.shopTab === 'hero'
-      ? RIDERS.filter((r) => r.kind === 'hero')
-      : this.shopTab === 'bunny'
-        ? RIDERS.filter((r) => r.kind === 'bunny')
-        : RIDERS.filter((r) => r.kind === 'animal' || r.kind === 'cat');
-    return { list, category: 'riders', slot: 'rider', thumbKind: 'rider' };
+    return { list: RIDERS, category: 'riders', slot: 'rider', thumbKind: 'rider' };
   }
 
   renderShopGrid() {

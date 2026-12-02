@@ -35,12 +35,12 @@ function defaultState() {
     lastBreakPromptAt: 0,
     speed: 'normal', // easy | normal | fast
     equipped: {
-      rider: 'bunny',
+      rider: 'pikachu',
       bike: 'sunny',
       pet: 'star',
     },
     unlocked: {
-      riders: ['bunny'],
+      riders: ['pikachu'],
       bikes: ['sunny'],
       pets: ['star'],
     },
@@ -120,10 +120,17 @@ function migrateCatSlots(parsed) {
     equipped.pet = 'star';
   }
 
+  const VALID_HERO_IDS = new Set([
+    'pikachu', 'nick', 'minion', 'qiqiang',
+    'snowwhite', 'spiderman', 'ultraman', 'elsa',
+  ]);
+  const filteredRiders = newRiders.filter((id) => VALID_HERO_IDS.has(id));
+  if (!filteredRiders.includes('pikachu')) filteredRiders.unshift('pikachu');
+  if (!VALID_HERO_IDS.has(equipped.rider)) equipped.rider = 'pikachu';
+
   return {
-    // 去重：同一只猫可能同时出现在两个列表里（新存档的中间态）
     unlocked: {
-      riders: [...new Set(newRiders)],
+      riders: [...new Set(filteredRiders)],
       bikes: parsed.unlocked?.bikes || base.unlocked.bikes,
       pets: [...new Set(newPets)],
     },
