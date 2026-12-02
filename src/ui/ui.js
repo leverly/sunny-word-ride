@@ -1,6 +1,8 @@
 import { WORLDS } from '../data/worlds.js';
 import { EXAMS, getExamBanks, getExamById } from '../data/wordbanks.js';
+import { getPetsOfKind, getPetCfg, PETS } from '../data/customization.js';
 import { FireworksShow } from './fireworks.js';
+import { PetThumbRenderer, petFallbackSVG } from './petThumbs.js';
 
 // 车道形状语言（色觉障碍友好：不能只靠颜色区分）
 // 圆 = 友善，三角 = 方向，方 = 稳固，星 = 奖励
@@ -45,6 +47,10 @@ export class UIController {
     // 破纪录烟花：canvas 在结算页里，离屏（非结算页）时量不到尺寸，
     // 由 showResult 在切屏之后调用 play()
     this.fireworks = new FireworksShow(document.getElementById('fireworks-canvas'));
+
+    // 商店缩略图渲染器：懒初始化（打开商店才建 WebGL 上下文）
+    this.thumbs = new PetThumbRenderer();
+    this.shopTab = 'cat';
 
     this._bindEvents();
     this._applyAccessibility();
@@ -143,6 +149,21 @@ export class UIController {
     document.getElementById('btn-settings').addEventListener('click', () => {
       this.sound.playClick();
       this.openSettings();
+    });
+
+    // 星星商店
+    document.getElementById('btn-shop').addEventListener('click', () => {
+      this.sound.unlock();
+      this.sound.playClick();
+      this.openShop();
+    });
+    document.getElementById('btn-shop-close').addEventListener('click', () => {
+      this.sound.playClick();
+      this.closeShop();
+    });
+    // 点遮罩空白处关闭：手机上右下角的 Done 不一定够得着
+    document.getElementById('shop-overlay').addEventListener('click', (e) => {
+      if (e.target.id === 'shop-overlay') this.closeShop();
     });
     document.getElementById('btn-settings-close').addEventListener('click', () => {
       this.sound.playClick();
@@ -252,6 +273,208 @@ export class UIController {
     document.getElementById('settings-overlay').classList.remove('hidden');
   }
 
+  // ── 星星商店 ────────────────────────────────────────────────
+  //
+  // 商店只做一件事：把路上的星星换成「车上跟着飞的小伙伴」。
+  // 三态卡片 —— 未解锁（显示价格）/ 已拥有（点一下换上）/ 使用中（不可点）。
+  // 解锁和换装都落在同一个 store.unlockAndEquip 上：扣星、记已解锁、
+  // 立即穿戴，一步完成，不需要「买完再点一次使用」。
+
+  openShop() {
+    // 只有真正打开商店时才播卡片入场；买完重画网格不该整架重弹一次
+    this._shopFresh = true;
+    this.renderShop();
+    const ov = document.getElementById('shop-overlay');
+    ov.classList.remove('hidden');
+    // 卡片入场：每次打开重播，让孩子看出来「这是新开的一页」
+    ov.querySelector('.shop-card')?.classList.remove('shop-in');
+    void ov.querySelector('.shop-card')?.offsetWidth;
+    ov.querySelector('.shop-card')?.classList.add('shop-in');
+  }
+
+  closeShop() {
+    document.getElementById('shop-overlay').classList.add('hidden');
+  }
+
+  /** 商店主角区：分类标签 + 卡片网格 + 钱包 */
+  renderShop() {
+    this.renderShopTabs();
+    this.renderShopGrid();
+    this.renderShopWallet();
+  }
+
+  renderShopWallet() {
+    const el = document.getElementById('shop-stars');
+    if (el) el.textContent = String(this.store.stars);
+  }
+
+  renderShopTabs() {
+    const wrap = document.getElementById('shop-tabs');
+    if (!wrap) return;
+    const tabs = [
+      { id: 'cat', label: '猫咪家族', icon: 'ic-cat' },
+      { id: 'pal', label: '飞行伙伴', icon: 'ic-sparkle' },
+    ];
+    wrap.innerHTML = '';
+    tabs.forEach((t) => {
+      const list = getPetsOfKind(t.id);
+      // 已解锁数 / 总数：让孩子知道这一栏还剩多少可收集
+      const owned = list.filter((p) => this.store.isUnlocked('pets', p.id)).length;
+      const btn = document.createElement('button');
+      btn.className = `shop-tab${this.shopTab === t.id ? ' active' : ''}`;
+      btn.setAttribute('role', 'tab');
+      btn.setAttribute('aria-selected', String(this.shopTab === t.id));
+      btn.innerHTML = `
+        <svg class="ic"><use href="#${t.icon}"/></svg>
+        <span>${t.label}</span>
+        <small>${owned}/${list.length}</small>
+      `;
+      btn.addEventListener('click', () => {
+        if (this.shopTab === t.id) return;
+        this.sound.playClick();
+        this.shopTab = t.id;
+        this.renderShopTabs();
+        this.renderShopGrid();
+      });
+      wrap.appendChild(btn);
+    });
+  }
+
+  renderShopGrid() {
+    const grid = document.getElementById('shop-grid');
+    if (!grid) return;
+    grid.innerHTML = '';
+    // 卡片入场只在打开商店时播一次。买完东西重画网格时若再弹一遍，
+    // 孩子会以为整架都被刷新了（而不是「我买的那只变了」）。
+    grid.classList.toggle('no-anim', !this._shopFresh);
+
+    const list = getPetsOfKind(this.shopTab);
+    const equippedId = this.store.equipped.pet;
+    const stars = this.store.stars;
+
+    list.forEach((pet, i) => {
+      const owned = this.store.isUnlocked('pets', pet.id);
+      const equipped = owned && pet.id === equippedId;
+      const affordable = owned || stars >= pet.cost;
+
+      const card = document.createElement('button');
+      card.className = [
+        'shop-card-item',
+        owned ? 'is-owned' : 'is-locked',
+        equipped ? 'is-equipped' : '',
+        affordable ? '' : 'is-poor',
+      ].filter(Boolean).join(' ');
+      card.style.setProperty('--i', String(i));
+      // 每只宠物自带一块底色：白猫（雪球、花花）落在浅色卡面上会整个糊掉，
+      // 底色要按毛色挑，而不是所有卡共用一块白。
+      if (pet.bg != null) card.style.setProperty('--pet-bg', `#${pet.bg.toString(16).padStart(6, '0')}`);
+      card.dataset.pet = pet.id;
+      card.disabled = equipped;
+      card.setAttribute('aria-label', this._shopAriaLabel(pet, owned, equipped, affordable));
+      card.title = pet.desc || pet.name;
+
+      // 缩略图：优先用真 3D 渲染（见 petThumbs.js），拿不到 WebGL 就退剪影
+      const thumb = this.thumbs.render(pet) || null;
+
+      card.innerHTML = `
+        <span class="shop-thumb">
+          ${thumb
+            ? `<img class="shop-thumb-img" src="${thumb}" alt="" draggable="false" />`
+            : petFallbackSVG(pet)}
+          ${equipped ? '<span class="shop-flag">使用中</span>' : ''}
+          ${!owned ? '<span class="shop-lock"><svg class="ic"><use href="#ic-lock"/></svg></span>' : ''}
+        </span>
+        <span class="shop-name">${pet.name}</span>
+        <span class="shop-breed">${pet.breed || ''}</span>
+        <span class="shop-cost ${owned ? 'is-owned' : ''}">
+          ${owned
+            ? `<span class="shop-owned-text">${equipped ? '已换上' : '点我换上'}</span>`
+            : `<svg class="ic"><use href="#ic-star"/></svg><b>${pet.cost}</b>`}
+        </span>
+      `;
+
+      card.addEventListener('click', () => this._pickPet(pet));
+      grid.appendChild(card);
+    });
+
+    // 这一轮画完就算「不再新鲜」，后续重画不再播入场
+    this._shopFresh = false;
+  }
+
+  _shopAriaLabel(pet, owned, equipped, affordable) {
+    if (equipped) return `${pet.name} — in use`;
+    if (owned) return `${pet.name} — owned, activate`;
+    if (!affordable) return `${pet.name} — costs ${pet.cost} stars, not enough stars yet`;
+    return `${pet.name} — unlock for ${pet.cost} stars`;
+  }
+
+  /**
+   * 点一张卡片：没解锁就去买（扣星 + 解锁 + 立即换上），解锁了就换上。
+   * 星星不够时给一次明确的拒绝 —— 不静默失败，孩子要知道「还差几颗」。
+   */
+  _pickPet(pet) {
+    const before = { owned: this.store.isUnlocked('pets', pet.id), stars: this.store.stars };
+    const res = this.store.unlockAndEquip('pets', 'pet', pet.id, pet.cost);
+    if (!res.ok) {
+      this.sound.playWrong();
+      const short = Math.max(0, pet.cost - before.stars);
+      this._shopToast(`还差 ${short} 颗星星`, pet);
+      // 余额不足的卡片抖一下，指明是这一张过不去
+      const card = document.querySelector(`.shop-card-item[data-pet="${pet.id}"]`);
+      card?.classList.remove('nope');
+      void card?.offsetWidth;
+      card?.classList.add('nope');
+      return;
+    }
+
+    this.sound.playClick();
+    if (res.newlyUnlocked) {
+      // 买到新伙伴：复用赛道上的正确音效 + 卡片弹一下，比单纯换图更有分量
+      this.sound.playCorrect(3);
+      this._shopToast(`${pet.name} 加入啦！`, pet, 'win');
+    } else {
+      this._shopToast(`换上 ${pet.name}`, pet);
+    }
+
+    // 立即生效：3D 骑手旁的伴飞模型同步换掉，首页就是活预览
+    this.world3d.setEquipped(this.store.equipped);
+
+    // 商店内部只重画卡片与钱包，不整页刷新首页（那会重播所有数字动画）
+    this.renderShopGrid();
+    this.renderShopWallet();
+    this.renderShopTabs();
+    this.animateStat('home-stars', this.store.stars, 'star-bank');
+    this.refreshShopDot();
+  }
+
+  /** 商店里的一次性小提示：买成功 / 星星不够。占网格下方那一行，不遮任何控件 */
+  _shopToast(text, pet, tone = '') {
+    const toast = document.getElementById('shop-toast');
+    if (!toast) return;
+    const thumb = pet ? this.thumbs.render(pet) : null;
+    toast.innerHTML = `${thumb ? `<img src="${thumb}" alt="" />` : ''}<span>${text}</span>`;
+    // 用 animation 而不是 class 切换过渡：先收掉旧动画、重排、再挂上新类，
+    // 连续点两次才会重播一次完整的淡入。
+    toast.className = `shop-toast ${tone}`;
+    void toast.offsetWidth;
+    toast.classList.add('show');
+    clearTimeout(this._shopToastTimer);
+    this._shopToastTimer = setTimeout(() => toast.classList.remove('show'), 1600);
+  }
+
+  /**
+   * 首页商店入口的小红点：有「买得起但还没买」的伙伴时亮着。
+   * 这就是孩子在首页主动点开商店的理由 —— 没有它，商店是个死角。
+   */
+  refreshShopDot() {
+    const dot = document.getElementById('shop-entry-dot');
+    if (!dot) return;
+    const canBuy = PETS.some(
+      (p) => !this.store.isUnlocked('pets', p.id) && this.store.stars >= p.cost,
+    );
+    dot.classList.toggle('hidden', !canBuy);
+  }
+
   /** 打开暂停弹窗，并把本局实时数据填进去 */
   showPause() {
     const ov = this.el.pauseOverlay;
@@ -272,6 +495,7 @@ export class UIController {
     this.world3d.setWorldTheme(w);
     // 三项正向指标：数字滚动 + 变化脉冲
     this.animateStat('home-stars', this.store.stars, 'star-bank');
+    this.refreshShopDot();
     this.animateStat('home-mastered', this.store.getMasteredCount(), 'word-bank');
     this.refreshMistakePill();
     this.renderBankPills(); // 内含考试切换器 + 档位药丸

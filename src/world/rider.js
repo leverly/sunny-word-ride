@@ -166,7 +166,217 @@ function buildAnimalHead(riderCfg) {
   return { head, ears };
 }
 
-function buildPet(petCfg) {
+/**
+ * 伴飞小猫咪。
+ *
+ * 六只猫共用这一套建模，品种差异全部走 petCfg.cat 里的参数：
+ *   fur / furDark   主毛色 / 花纹深色
+ *   belly           肚皮与口鼻的浅色
+ *   inner           耳朵内侧
+ *   eye / eyeGlow   眼睛颜色（黑猫带一点自发光，夜里更神气）
+ *   pattern         'tabby' 虎斑 | 'cow' 奶牛 | 'calico' 三花 | 'siamese' 暹罗 | 'solid' 纯色
+ *   mask            暹罗猫的脸罩、耳朵、爪子、尾巴的深色
+ *   fluffy          0..1，蓬松度（波斯猫是 1，会长出一圈围脖和毛球尾巴）
+ *
+ * 形状刻意做得比真实猫更圆：方脸、圆身子、短腿，在 0.3 个单位大的
+ * 伴飞模型上，细节会被吃掉，只有大色块和大轮廓还认得出是猫。
+ * 返回的 tail / ears 留给 update() 做摆尾与抖耳，猫才有活气。
+ */
+function buildCat(petCfg) {
+  const c = petCfg.cat;
+  const root = new THREE.Group();
+
+  const furMat = toonMat(c.fur);
+  const darkMat = toonMat(c.furDark);
+  const bellyMat = toonMat(c.belly);
+  const fluffy = c.fluffy || 0;
+  const maskMat = c.mask != null ? toonMat(c.mask) : null;
+
+  // 身子：横躺的椭球，-Z 是脸的方向
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 14), furMat);
+  body.scale.set(0.95 + fluffy * 0.16, 0.9 + fluffy * 0.14, 1.3);
+  root.add(body);
+
+  // 肚皮浅色补丁：让底面不是死板一块
+  const belly = new THREE.Mesh(new THREE.SphereGeometry(0.125, 14, 12), bellyMat);
+  belly.position.set(0, -0.055, -0.015);
+  belly.scale.set(0.9, 0.6, 1.12);
+  root.add(belly);
+
+  // 四只小圆爪收在肚子下面；暹罗猫的爪子要和脸罩同色
+  const pawMat = maskMat || furMat;
+  [[-0.095, 0.1], [0.095, 0.1], [-0.095, -0.13], [0.095, -0.13]].forEach(([x, z]) => {
+    const paw = new THREE.Mesh(new THREE.SphereGeometry(0.052, 10, 8), pawMat);
+    paw.position.set(x, -0.105, z);
+    paw.scale.set(1, 0.85, 1.3);
+    root.add(paw);
+  });
+
+  // ── 头 ──
+  const head = new THREE.Group();
+  head.position.set(0, 0.125, -0.185);
+  root.add(head);
+
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.135, 16, 14), furMat);
+  skull.scale.set(1.06, 0.98, 1.0);
+  head.add(skull);
+
+  // 口鼻：浅色小鼓包，猫脸的分界线
+  const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 10), maskMat || bellyMat);
+  muzzle.position.set(0, -0.045, -0.115);
+  muzzle.scale.set(1.4, 0.9, 0.95);
+  head.add(muzzle);
+
+  // 鼻子
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.017, 8, 8), toonMat(0xff8fa8));
+  nose.position.set(0, -0.018, -0.172);
+  nose.scale.set(1.25, 0.85, 0.8);
+  head.add(nose);
+
+  // ── 眼睛 ── 猫眼有竖瞳，这一条是「它是猫」最强的识别点
+  const eyeMat = glossMat(c.eye, { roughness: 0.15, emissive: c.eyeGlow ?? 0x000000, emissiveIntensity: c.eyeGlow ? 0.55 : 0 });
+  const pupilMat = glossMat(0x14161f, { roughness: 0.1 });
+  const glintMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  [-1, 1].forEach((side) => {
+    const iris = new THREE.Mesh(new THREE.SphereGeometry(0.039, 12, 10), eyeMat);
+    iris.position.set(side * 0.057, 0.012, -0.107);
+    iris.scale.set(0.92, 1.0, 0.7);
+    head.add(iris);
+
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.02, 8, 8), pupilMat);
+    pupil.position.set(side * 0.057, 0.012, -0.135);
+    pupil.scale.set(0.5, 1.35, 0.45);
+    head.add(pupil);
+
+    const glint = new THREE.Mesh(new THREE.SphereGeometry(0.009, 6, 6), glintMat);
+    glint.position.set(side * 0.064, 0.026, -0.145);
+    head.add(glint);
+  });
+
+  // ── 耳朵 ── 三角耳，四棱锥转 45° 正好是「正面看一个三角形」
+  const ears = [];
+  [-1, 1].forEach((side) => {
+    const ear = new THREE.Group();
+    // 奶牛猫：左边一只耳朵是黑的；暹罗猫：两只耳朵都是脸罩色
+    const outerMat = (c.pattern === 'cow' && side < 0) || (c.pattern === 'siamese' && maskMat)
+      ? (maskMat || darkMat)
+      : furMat;
+    const outer = new THREE.Mesh(new THREE.ConeGeometry(0.053, 0.115, 4), outerMat);
+    outer.rotation.y = Math.PI / 4;
+    outer.position.y = 0.05;
+    ear.add(outer);
+
+    const inner = new THREE.Mesh(new THREE.ConeGeometry(0.031, 0.072, 4), toonMat(c.inner));
+    inner.rotation.y = Math.PI / 4;
+    inner.position.set(0, 0.047, -0.014);
+    ear.add(inner);
+
+    ear.position.set(side * 0.084, 0.105, 0.0);
+    ear.rotation.z = -side * 0.26;
+    ear.userData.side = side;
+    head.add(ear);
+    ears.push(ear);
+  });
+
+  // ── 胡须 ── 极细的圆柱，缩略图里读得出来，游戏里几乎看不见但不碍事。
+  // 必须从口鼻两侧（-Z 更深处、y 更低）往外撇：放在眼睛那一层会横着
+  // 穿过眼睛，看起来像脸被划了一道。
+  const whiskerMat = toonMat(c.whisker, { transparent: true, opacity: 0.85 });
+  [-1, 1].forEach((side) => {
+    [0.012, -0.022].forEach((y, i) => {
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.0024, 0.0024, 0.1), whiskerMat);
+      w.rotation.z = Math.PI / 2;
+      w.rotation.y = side * (0.42 - i * 0.1);
+      w.position.set(side * 0.09, y - 0.045, -0.128);
+      head.add(w);
+    });
+  });
+
+  // ── 花纹 ── 都是贴在毛面上的浅球，靠颜色而不是几何讲故事
+  if (c.pattern === 'tabby') {
+    // 虎斑：背上三道横纹
+    [0.06, -0.07, -0.19].forEach((z, i) => {
+      const stripe = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), darkMat);
+      stripe.position.set(0, 0.115 - i * 0.006, z);
+      stripe.scale.set(1.35, 0.35, 0.42);
+      root.add(stripe);
+    });
+    // 额头的「王」字：z 必须浅于颅骨半径再往回收，
+    // 不然这三道会浮在眼睛前面，看起来像横在脸上的一根棍子。
+    // 颅骨中心在对面 0.135，这里取 -0.10 让球体埋进毛里、只露一层皮。
+    [-1, 0, 1].forEach((k) => {
+      const mark = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 8), darkMat);
+      mark.position.set(k * 0.036, 0.068, -0.101);
+      mark.scale.set(0.75, 1.15, 0.5);
+      head.add(mark);
+    });
+  } else if (c.pattern === 'cow') {
+    const back = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), darkMat);
+    back.position.set(0.03, 0.06, 0.03);
+    back.scale.set(1.15, 0.85, 1.3);
+    root.add(back);
+    // 头上的黑花必须贴在颅骨表面（半径 0.135）上，而不是飘在外面前方：
+    // 中心离原点超过半径太多，缩略图里就是一颗悬空的黑色圆球。
+    const patch = new THREE.Mesh(new THREE.SphereGeometry(0.058, 10, 8), darkMat);
+    patch.position.set(0.062, 0.058, -0.086);
+    patch.scale.set(0.95, 0.8, 0.6);
+    head.add(patch);
+  } else if (c.pattern === 'calico') {
+    const dark = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), darkMat);
+    dark.position.set(-0.045, 0.07, 0.02);
+    dark.scale.set(1.0, 0.85, 1.15);
+    root.add(dark);
+    const orange = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), toonMat(c.patch2));
+    orange.position.set(0.07, 0.05, 0.11);
+    orange.scale.set(0.9, 0.8, 0.95);
+    root.add(orange);
+    // 同理：贴在颅骨左侧表面的一小块橘色
+    const earPatch = new THREE.Mesh(new THREE.SphereGeometry(0.048, 8, 8), toonMat(c.patch2));
+    earPatch.position.set(-0.055, 0.075, -0.075);
+    earPatch.scale.set(0.85, 0.75, 0.55);
+    head.add(earPatch);
+  } else if (c.pattern === 'siamese' && maskMat) {
+    // 脸罩：一团压在口鼻上的深色
+    const maskPatch = new THREE.Mesh(new THREE.SphereGeometry(0.075, 12, 10), maskMat);
+    maskPatch.position.set(0, -0.03, -0.125);
+    maskPatch.scale.set(1.3, 0.85, 0.75);
+    head.add(maskPatch);
+  }
+
+  // 蓬松围脖：波斯猫的识别点
+  if (fluffy > 0.5) {
+    const ruff = new THREE.Mesh(new THREE.SphereGeometry(0.145, 14, 12), toonMat(c.fur));
+    ruff.position.set(0, 0.035, -0.1);
+    ruff.scale.set(1.18, 0.72, 0.95);
+    root.add(ruff);
+  }
+
+  // ── 尾巴 ── 从屁股往上翘的一串球，整组交给 update() 摆。
+  // 球必须互相重叠成一串连续的水管：间距大于球直径就会散成几颗悬空的
+  // 圆点（缩略图放大后尤其明显），所以这里小步长 + 大半径，只让末端收细。
+  const tail = new THREE.Group();
+  tail.position.set(0, 0.01, 0.17);
+  root.add(tail);
+  const tailMat = maskMat || furMat;
+  const baseRad = 0.05 * (1 + fluffy * 0.4);
+  const SEGS = 7;
+  for (let i = 0; i < SEGS; i++) {
+    const t = i / (SEGS - 1);
+    const seg = new THREE.Mesh(
+      new THREE.SphereGeometry(baseRad * (1 - t * 0.42), 10, 8),
+      tailMat,
+    );
+    // 一条向上又微微向后的弧线
+    seg.position.set(0, 0.015 + t * 0.19, 0.03 + Math.sin(t * 1.5) * 0.055);
+    tail.add(seg);
+  }
+
+  return { root, wings: [], tail, ears };
+}
+
+export function buildPet(petCfg) {
+  if (petCfg.kind === 'cat' && petCfg.cat) return buildCat(petCfg);
+
   const root = new THREE.Group();
   const wings = [];
 
@@ -632,7 +842,21 @@ export class RiderRig {
       petY += 0.35;
     }
     this.petAnchor.position.set(petX, petY, petZ);
-    this.pet.root.rotation.y = time * (fever ? 4.5 : 1.8);
+    if (this.pet.tail) {
+      // 猫不原地转圈：转圈看起来像贴纸在转，而猫是在飞着跟车。
+      // 朝向跟着轻微左右摆（像在找路），尾巴高频甩，耳朵偶尔抖一下。
+      this.pet.root.rotation.y = Math.sin(time * (fever ? 3.4 : 1.9)) * 0.34;
+      this.pet.root.rotation.z = this.lean * 0.6;
+      this.pet.tail.rotation.z = Math.sin(time * (fever ? 9 : 5.5)) * 0.42;
+      this.pet.tail.rotation.x = 0.12 + Math.cos(time * 3.2) * 0.13;
+      this.pet.ears.forEach((ear, i) => {
+        // 每 2.4 秒抖一下，两只耳朵错半拍
+        const twitch = Math.max(0, Math.sin(time * 2.6 + i * 1.7) - 0.92) * 6;
+        ear.rotation.z = -ear.userData.side * 0.26 - twitch * 0.18;
+      });
+    } else {
+      this.pet.root.rotation.y = time * (fever ? 4.5 : 1.8);
+    }
     this.pet.wings.forEach((w) => {
       w.mesh.rotation.z = w.side * (0.45 + Math.sin(time * 26) * 0.55);
     });

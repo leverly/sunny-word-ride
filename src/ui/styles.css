@@ -216,6 +216,10 @@ html, body {
   background: linear-gradient(160deg, #ff8a90 0%, #f0454b 100%);
 }
 
+.ic-badge.purple {
+  background: linear-gradient(160deg, #c084fc 0%, #8338ec 100%);
+}
+
 /* ── Common Pills & Buttons ── */
 .pill-badge {
   display: inline-flex;
@@ -332,6 +336,42 @@ html, body {
   justify-content: flex-end;
   align-items: center;
   gap: 12px;
+}
+
+/* 商店入口：长得像其他徽章，但它是按钮，所以要有自己的 hover/按压反馈。
+   位置紧挨星星数，红点用绝对定位挂在右上角，不占布局宽度。 */
+.shop-entry {
+  position: relative;
+  border: 3px solid #ffffff;
+  cursor: pointer;
+  font-family: inherit;
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+.shop-entry:hover { transform: translateY(-2px) scale(1.03); }
+.shop-entry:active { transform: scale(0.95); }
+
+.shop-entry-name {
+  /* 与徽章数字同一字重；紫色文字把它和「只读统计」区分开 */
+  color: #7c3aed;
+}
+
+.shop-entry-dot {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: linear-gradient(160deg, #ff8a90, #f0454b);
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(240, 69, 75, 0.5);
+  animation: shopDotPulse 1.8s ease-in-out infinite;
+}
+
+@keyframes shopDotPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.22); }
 }
 
 .home-main {
@@ -2272,6 +2312,406 @@ html, body {
   height: 1.15em;
   flex-shrink: 0;
 }
+
+/* ── 星星商店：花星星换伴飞宠物 ── */
+/* 层级与设置面板同级（40）：两者都从首页打开，不会同时出现 */
+#shop-overlay { z-index: 40; }
+
+.shop-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(760px, calc(var(--vp-w, 100vw) * 0.94));
+  max-height: calc(var(--vp-h, 100vh) * 0.94);
+  padding: 26px 22px 18px;
+  border-radius: 30px;
+  background: radial-gradient(circle at 50% 0%, #ffffff 0%, #fdf6ff 48%, #f3e9ff 100%);
+  border: 5px solid #ffffff;
+  box-shadow: 0 0 0 4px rgba(168, 85, 247, 0.4), 0 26px 50px rgba(12, 20, 52, 0.42);
+  animation: pauseIn 0.3s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.shop-card.shop-in { animation: pauseIn 0.3s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
+
+.shop-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.shop-head .pause-title { margin: 0; }
+
+/* 钱包：和标题同排，字号更大——花星星的时候余额是最该被看见的数字 */
+.shop-wallet {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 14px 5px 10px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #fff6d0, #ffe08a);
+  border: 3px solid #ffffff;
+  box-shadow: 0 4px 12px rgba(255, 159, 28, 0.35);
+  font-size: 17px;
+  font-weight: 900;
+  color: #7a4a00;
+  font-variant-numeric: tabular-nums;
+}
+
+.shop-wallet .ic {
+  width: 1.1em;
+  height: 1.1em;
+  color: #ff9f1c;
+}
+
+/* 分类标签：一眼看出「猫咪 3/6」还剩多少可收集 */
+.shop-tabs {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin: 14px 0 12px;
+}
+
+.shop-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 15px;
+  border-radius: 999px;
+  border: 3px solid rgba(255, 255, 255, 0.9);
+  background: rgba(255, 255, 255, 0.72);
+  color: #6b7280;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 900;
+  cursor: pointer;
+  transition: transform 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.shop-tab .ic { width: 1.05em; height: 1.05em; }
+
+.shop-tab small {
+  font-size: 10.5px;
+  font-weight: 900;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(107, 114, 128, 0.14);
+  color: inherit;
+}
+
+.shop-tab:hover { transform: translateY(-1px); }
+
+.shop-tab.active {
+  background: linear-gradient(160deg, #c084fc, #8338ec);
+  color: #ffffff;
+  border-color: #ffffff;
+  box-shadow: 0 4px 12px rgba(131, 56, 236, 0.35);
+}
+
+.shop-tab.active small { background: rgba(255, 255, 255, 0.26); }
+
+/* 网格区：矮屏时只滚这一块，标题、钱包、Done 都留在原位 */
+.shop-body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 2px 4px 6px;
+}
+
+.shop-grid {
+  display: grid;
+  /* 三列固定上限并居中：六只猫正好 3+3 两排。
+     卡片宽度受两个上限共同夹住 —— 横向 184px，纵向由缩略图比例反推 ——
+     因为第二排必须和第一排一起落在可视区里：如果靠滚动才能看到最贵的
+     两只猫，大部分孩子根本不会往下滚，会以为商店只卖前四只。 */
+  grid-template-columns: repeat(3, minmax(0, 184px));
+  justify-content: center;
+  /* 行高按内容走，绝不让网格把行撑开：
+     在可滚动的 flex 子元素里，auto 行会被拉长到超过容器（实测行高 255px
+     而卡片只有 207px），多出来的部分把第二排推到裁切线外 ——
+     看起来就像商店只卖四只猫。 */
+  grid-auto-rows: max-content;
+  align-content: start;
+  align-items: start;
+  gap: 11px;
+}
+
+/* 卡片三态共用一套骨骼：缩略图 / 名字 / 品种 / 价格条。
+   高度写死：卡片内部是「宽 100% 的缩略图 + 三行文字」，
+   网格算 max-content 时会把行高算得比卡片实际高度还大（实测 221px vs 180px），
+   第二排因此被推出去。直接给定高度，布局完全确定，换字体也不会漂。 */
+.shop-card-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  height: 210px;
+  padding: 10px 8px 8px;
+  border-radius: 20px;
+  border: 3px solid #ffffff;
+  background: linear-gradient(180deg, #ffffff, #f7f3ff);
+  box-shadow: 0 5px 14px rgba(24, 32, 68, 0.13);
+  font-family: inherit;
+  cursor: pointer;
+  transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+  /* 入场：逐张错开弹出，不是一整块啪地出现 */
+  animation: shopCardIn 0.34s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  animation-delay: calc(var(--i, 0) * 42ms);
+}
+
+@keyframes shopCardIn {
+  from { opacity: 0; transform: translateY(14px) scale(0.9); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* 买完东西重画网格：不重播入场动画 */
+.shop-grid.no-anim .shop-card-item { animation: none; }
+
+.shop-card-item:hover:not(:disabled) {
+  transform: translateY(-3px);
+  box-shadow: 0 10px 22px rgba(24, 32, 68, 0.2);
+}
+
+.shop-card-item:active:not(:disabled) { transform: scale(0.97); }
+
+/* 使用中：金框 + 不能点。disable 会让浏览器变灰，这里显式拉回来 */
+.shop-card-item.is-equipped {
+  border-color: #ffc93c;
+  box-shadow: 0 0 0 3px rgba(255, 201, 60, 0.45), 0 8px 18px rgba(255, 159, 28, 0.28);
+  background: linear-gradient(180deg, #fffdf2, #fff2c8);
+  cursor: default;
+  opacity: 1;
+}
+
+.shop-card-item.is-locked .shop-thumb { filter: saturate(0.92); }
+/* 买不起：只把价格条变灰、缩略图轻压一点。
+   刻意不做整张灰掉 —— 这些是孩子正在攒星星的目标，
+   把目标压成灰块只会让它看起来「没指望」，而价格本身已经说清了差距。 */
+.shop-card-item.is-poor .shop-thumb { opacity: 0.9; filter: saturate(0.7); }
+.shop-card-item.is-poor .shop-cost { background: #eef1f6; color: #98a2b3; }
+.shop-card-item.is-poor .shop-cost .ic { color: #b6bfcc; }
+
+/* 余额不足时摇头拒绝 */
+.shop-card-item.nope { animation: shopNope 0.34s ease; }
+@keyframes shopNope {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-6px); }
+  65% { transform: translateX(5px); }
+}
+
+/* 缩略图方框：固定高度，六张卡的头身比例才不会一张大一张小。
+   不能用 aspect-ratio：宽度是 100%（依赖卡片宽）、卡片高又依赖方框高，
+   形成循环依赖，网格会在测定阶段按「最大内容宽」算出一个更高的行高
+   （实测 255.8px 而卡片只有 207px），第二排就被推出滚动区。
+   给死高度，尺寸链单向，行高必然等于卡片高度。
+   底色来自宠物自己的 --pet-bg（见 customization.js 的 bg）：
+   白猫必须落在有色底上才看得出轮廓，全部统一白底等于把最贵两只弄丢。 */
+.shop-thumb {
+  position: relative;
+  width: 100%;
+  height: 128px;
+  flex: 0 0 auto;
+  border-radius: 15px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background:
+    radial-gradient(circle at 50% 34%, #ffffff 0%, var(--pet-bg, #eff4ff) 68%, var(--pet-bg, #e2ebff) 100%);
+  overflow: hidden;
+}
+
+.shop-thumb-img,
+.pet-fallback-svg {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+/* 3D 渲染图边缘有抗锯齿的半透明像素，放大一点点避免缩略图里显小 */
+.shop-thumb-img { transform: scale(1.04); }
+
+/* 未解锁：右上角小锁 */
+.shop-lock {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(31, 37, 68, 0.72);
+  color: #ffffff;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+}
+
+.shop-lock .ic { width: 0.78em; height: 0.78em; }
+
+/* 使用中：左上角金色小旗 */
+.shop-flag {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  color: #7a4a00;
+  background: linear-gradient(180deg, #ffe27a, #ffc93c);
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(255, 159, 28, 0.45);
+}
+
+.shop-name {
+  margin-top: 5px;
+  font-size: 15px;
+  font-weight: 900;
+  color: var(--navy);
+  line-height: 1.15;
+}
+
+.shop-breed {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #94a3b8;
+  line-height: 1.1;
+  /* 品种是次要信息，保持单行不换行，卡片高度才整齐 */
+  white-space: nowrap;
+}
+
+/* 价格条：锁着显示「⭐ 45」，解锁后变成一条动作提示 */
+.shop-cost {
+  margin-top: 4px;
+  width: 100%;
+  min-height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border-radius: 999px;
+  background: #fff3d0;
+  color: #a86200;
+  font-size: 13px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.shop-cost .ic { width: 1.02em; height: 1.02em; color: #ff9f1c; }
+.shop-cost b { font-weight: 900; }
+
+.shop-cost.is-owned {
+  background: linear-gradient(180deg, #e7fbf0, #d4f6e2);
+  color: #15803d;
+}
+
+.shop-owned-text { font-size: 12px; }
+
+/* Done 按钮：卡片是 flex 纵向布局，默认会被拉成整条，保持居中胶囊宽度 */
+.shop-card > .pause-btn {
+  align-self: center;
+  flex-shrink: 0;
+  min-width: 168px;
+}
+
+/* 底部一行：说明文字与提示条叠在同一格里。
+   两者共用一格、高度固定，提示出现时不会把网格压矮 ——
+   网格一矮，第二排的价格条就会被裁掉半截。 */
+.shop-foot {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 32px;
+  margin: 4px 0 2px;
+}
+
+.shop-foot > * {
+  grid-area: 1 / 1;
+}
+
+.shop-hint {
+  margin: 0;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #94a3b8;
+  text-align: center;
+  transition: opacity 0.16s ease;
+}
+
+/* 提示条出现时把说明文字淡出，同一格内做交叉淡入淡出 */
+.shop-foot:has(.shop-toast.show) .shop-hint { opacity: 0; }
+
+/* 提示条：只在这格里淡入上移，不参与布局，也不遮网格和按钮。
+   用 animation 而不是 transition：.show 是在一帧里加上的，
+   浏览器有时不合成 transition（首帧就是新值，直接跳到终态），
+   动画则一定会播，也就不必依赖强制重排那一下。 */
+.shop-toast {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 3px solid #ffd166;
+  box-shadow: 0 6px 16px rgba(24, 32, 68, 0.18);
+  font-size: 13px;
+  font-weight: 900;
+  color: var(--navy);
+  opacity: 0;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.shop-toast.show {
+  animation: shopToastIn 0.26s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+@keyframes shopToastIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+.shop-toast img {
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+  border-radius: 50%;
+  background: #eff4ff;
+  flex-shrink: 0;
+}
+
+.shop-toast.win { border-color: #2ec46a; box-shadow: 0 6px 16px rgba(46, 196, 106, 0.28); }
+
+/* 矮横屏：必须一排放下六只猫。
+   四列会折成两排，第二排正好落到 Done 按钮后面 —— 看起来像商店只卖四只。
+   六列时卡片变窄，所以同步缩小缩略图里的留白与文字。 */
+.compact-ui .shop-card {
+  width: min(720px, calc(var(--vp-w, 844px) * 0.96));
+  padding: 14px 14px 10px;
+  border-radius: 24px;
+}
+.compact-ui .shop-head .pause-title { font-size: 19px; }
+.compact-ui .shop-tabs { margin: 7px 0 7px; gap: 6px; }
+.compact-ui .shop-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 7px; }
+.compact-ui .shop-card-item { height: 132px; padding: 6px 5px 6px; border-radius: 15px; border-width: 2px; }
+.compact-ui .shop-thumb { height: 66px; border-radius: 11px; }
+.compact-ui .shop-name { font-size: 12.5px; margin-top: 4px; }
+.compact-ui .shop-breed { display: none; }
+.compact-ui .shop-cost { min-height: 22px; font-size: 11px; margin-top: 3px; }
+.compact-ui .shop-owned-text { font-size: 10px; }
+.compact-ui .shop-flag { font-size: 8px; padding: 1px 6px; top: 4px; left: 4px; }
+.compact-ui .shop-lock { width: 19px; height: 19px; top: 4px; right: 4px; }
+.compact-ui .shop-hint { display: none; }
+.compact-ui .shop-card > .pause-btn { min-width: 130px; padding: 7px 20px; font-size: 13.5px; margin-top: 2px; }
+
+/* 窄屏：入口只留图标，避免顶栏放不下 */
+.narrow-ui .shop-entry { padding: 5px 10px; }
+.narrow-ui .shop-entry-name { display: none; }
 
 /* ── 设置面板：词库 + 三路音量 + 动效偏好 ── */
 /* 层级高于暂停层（同为 overlay，z-index 30），从暂停进设置时不被盖住 */
