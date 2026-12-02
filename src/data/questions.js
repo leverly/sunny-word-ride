@@ -325,52 +325,227 @@ export function pickStudyWords(words, store, count = 10, buffer = 0) {
 }
 
 // ─────────────────────────────────────────────────────────────
-// 组题：唯一题型「听英文 → 选中文意思」
+// 组题：按 Leitner 盒子三阶分层出题（P2 渐进提取）
+//   · 盒 0–1（初学）：word_zh   看英文 + 听发音 → 选中文释义
+//   · 盒 2–3（巩固）：listen_zh 纯听发音（隐藏拼写）→ 选中文释义
+//   · 盒 4–5（精通）：spell_gap 看中文 + 听发音 + 挖空拼写 → 选缺失字母
 // ─────────────────────────────────────────────────────────────
+
+const LETTER_CONFUSIONS = {
+  a: ['e', 'o', 'u', 'i'],
+  e: ['a', 'i', 'o', 'u'],
+  i: ['e', 'y', 'a', 'u'],
+  o: ['u', 'a', 'e', 'i'],
+  u: ['o', 'a', 'e', 'i'],
+  y: ['i', 'e', 'u', 'a'],
+  b: ['p', 'd', 'v', 't'],
+  p: ['b', 't', 'd', 'f'],
+  d: ['t', 'b', 'g', 'p'],
+  t: ['d', 'p', 'k', 'c'],
+  c: ['k', 's', 'g', 't'],
+  k: ['c', 'g', 't', 'q'],
+  g: ['k', 'j', 'd', 'c'],
+  f: ['v', 'p', 'h', 't'],
+  v: ['f', 'w', 'b', 'u'],
+  m: ['n', 'w', 'l', 'r'],
+  n: ['m', 'r', 'l', 'u'],
+  l: ['r', 'n', 't', 'i'],
+  r: ['l', 'n', 'w', 't'],
+  s: ['c', 'z', 'x', 't'],
+  z: ['s', 'c', 'x', 'r'],
+  w: ['v', 'u', 'm', 'r'],
+  h: ['n', 'f', 'w', 'k'],
+  j: ['g', 'y', 'z', 'c'],
+  q: ['k', 'g', 'c', 'p'],
+  x: ['s', 'z', 'k', 'c'],
+};
+
+const DIGRAPH_CONFUSIONS = {
+  ea: ['ee', 'ie', 'ei', 'ai'],
+  ee: ['ea', 'ie', 'ei', 'oo'],
+  ie: ['ei', 'ea', 'ee', 'ai'],
+  ei: ['ie', 'ea', 'ai', 'ee'],
+  ai: ['ay', 'ea', 'ei', 'oa'],
+  ou: ['ow', 'oo', 'au', 'oa'],
+  oo: ['ou', 'ue', 'ee', 'oa'],
+  ar: ['er', 'or', 'ir', 'ur'],
+  er: ['ar', 'or', 'ir', 'ur'],
+  or: ['ar', 'er', 'ur', 'oo'],
+  ir: ['er', 'ur', 'ar', 'or'],
+  ur: ['er', 'ir', 'or', 'ar'],
+  ch: ['sh', 'th', 'ck', 'gh'],
+  sh: ['ch', 'th', 'ph', 'wh'],
+  th: ['sh', 'ch', 'ph', 'wh'],
+  ck: ['ch', 'ct', 'ke', 'sk'],
+  ng: ['nk', 'nd', 'nt', 'mp'],
+};
+
+function makeLetterDistractors(answerChunk) {
+  const lower = answerChunk.toLowerCase();
+  const cands = new Set();
+
+  if (lower.length === 2 && DIGRAPH_CONFUSIONS[lower]) {
+    for (const d of DIGRAPH_CONFUSIONS[lower]) {
+      if (d !== lower) cands.add(d);
+    }
+  }
+
+  if (lower.length === 1) {
+    for (const d of (LETTER_CONFUSIONS[lower] || ['a', 'e', 'i', 'o'])) {
+      if (d !== lower) cands.add(d);
+    }
+  } else {
+    // 2-letter chunk: swap first or second letter with plausible confusion
+    const [a, b] = [lower[0], lower[1]];
+    const altA = LETTER_CONFUSIONS[a] || ['e', 'a', 'r', 'n'];
+    const altB = LETTER_CONFUSIONS[b] || ['e', 'a', 't', 's'];
+    for (const x of altA) {
+      const s = x + b;
+      if (s !== lower) cands.add(s);
+    }
+    for (const y of altB) {
+      const s = a + y;
+      if (s !== lower) cands.add(s);
+    }
+    if (b + a !== lower) cands.add(b + a);
+  }
+
+  // Fallback alphabet pool
+  const fallback = lower.length === 1
+    ? ['a', 'e', 'i', 'o', 'u', 'n', 'r', 't', 's']
+    : ['ea', 'er', 'in', 'on', 'an', 'ou', 'st', 'ch', 'ar'];
+  for (const f of fallback) {
+    if (cands.size >= 6) break;
+    if (f !== lower) cands.add(f);
+  }
+
+  return shuffle([...cands]).slice(0, 3);
+}
+
+function buildSpellGapQuestion(item) {
+  const word = item.word;
+  const gapLen = word.length >= 6 ? 2 : 1;
+  // 尽量避开首尾字母，保留首字母作为拼读锚点
+  const maxStart = Math.max(1, word.length - gapLen - 1);
+  const start = 1 + Math.floor(Math.random() * maxStart);
+  const answerChunk = word.slice(start, start + gapLen);
+  const distractors = makeLetterDistractors(answerChunk);
+  if (distractors.length < 3) return null;
+
+  const blanks = '_'.repeat(gapLen);
+  const masked = `${word.slice(0, start)} ${blanks} ${word.slice(start + gapLen)}`.trim();
+  const opts = shuffle([
+    { label: answerChunk.toLowerCase(), isCorrect: true, style: 'en' },
+    ...distractors.map((d) => ({ label: d, isCorrect: false, style: 'en' })),
+  ]);
+
+  return {
+    mode: 'spell_gap',
+    modeTag: '拼写冲刺',
+    wordItem: item,
+    promptMain: masked,
+    promptSub: displayZh(item.zh),
+    options: opts,
+    answerIndex: opts.findIndex((o) => o.isCorrect),
+    speakText: item.word,
+    load: 1.15,
+  };
+}
+
+function normalizePh(ph) {
+  return String(ph || '')
+    .replace(/^\/|\/$/g, '')
+    .replace(/[ˈˌ.\s]/g, '')
+    .toLowerCase();
+}
+
+/**
+ * 依据记忆曲线盒子决定题型：
+ *   box 0..1 → 看词识义（word_zh）
+ *   box 2..3 → 听音辨义（listen_zh；关闭单词朗读时退回 word_zh）
+ *   box 4..5 → 拼写冲刺（spell_gap，短语或过短词退回 listen_zh / word_zh）
+ */
+function pickQuestionMode(item, store, opts = {}) {
+  if (opts.forceMode) return opts.forceMode;
+  const sc = store?.getSched ? store.getSched(item.id) : null;
+  const box = sc ? Number(sc.box) || 0 : 0;
+  const isMistake = store?.isMistake ? store.isMistake(item.id) : false;
+  if (isMistake || box <= 1) return 'word_zh';
+  if (box >= 4 && !item.phrase && /^[a-zA-Z]{4,14}$/.test(item.word)) {
+    return 'spell_gap';
+  }
+  const voiceOn = store?.volumes ? Number(store.volumes.voice) > 0 : true;
+  return item.audio && voiceOn ? 'listen_zh' : 'word_zh';
+}
 
 /**
  * 单题构造器（也用于局内「当场救赎」重现答错的词）。
  *
- * 题型：题干是英文单词本身，选项是中文意思，同时朗读该单词。
- *
  * @param {object} item  目标单词
  * @param {Array}  pool  干扰项池
+ * @param {object} [store] 存档（读取 Leitner 盒子分层出题）
+ * @param {object} [opts]  可选项（如 { forceMode: 'word_zh' }）
  */
-export function buildQuestion(item, pool) {
-  const distractors = pickDistractors(item, pool, 3);
+export function buildQuestion(item, pool, store = null, opts = {}) {
+  const mode = pickQuestionMode(item, store, opts);
+
+  if (mode === 'spell_gap') {
+    const q = buildSpellGapQuestion(item);
+    if (q) return q;
+  }
+
+  // 听音题隐藏拼写，排除相同音标的同音词以免选到合理同音义却被判错
+  let distractPool = pool;
+  if (mode === 'listen_zh') {
+    const targetPh = normalizePh(item.ph);
+    if (targetPh) {
+      const filtered = pool.filter((w) => w.id === item.id || normalizePh(w.ph) !== targetPh);
+      if (filtered.length >= 4) distractPool = filtered;
+    }
+  }
+
+  const distractors = pickDistractors(item, distractPool, 3);
   const correct = displayZh(item.zh);
-  const opts = shuffle([
+  const options = shuffle([
     { label: correct, isCorrect: true, style: 'zh' },
     ...distractors.map((d) => ({ label: displayZh(d.zh), isCorrect: false, style: 'zh' })),
   ]);
 
+  if (mode === 'listen_zh') {
+    return {
+      mode: 'listen_zh',
+      modeTag: '听音辨义',
+      wordItem: item,
+      promptMain: '听发音，选中文',
+      promptSub: '点击喇叭或按 R 可重听',
+      hideWord: true,
+      options,
+      answerIndex: options.findIndex((o) => o.isCorrect),
+      speakText: item.word,
+      load: 1.1,
+    };
+  }
+
   return {
     mode: 'word_zh',
-    modeTag: 'WORD',
+    modeTag: '看词识义',
     wordItem: item,
-    // 题干只有英文单词本身；读音由引擎朗读补充。
-    // 音标与「怎么答」的提示都不再上屏，题卡只保留一个视觉焦点。
     promptMain: item.word,
-    options: opts,
-    answerIndex: opts.findIndex((o) => o.isCorrect),
-    // 引擎在题目出现时朗读这个词（并可重复听）
+    promptSub: '',
+    options,
+    answerIndex: options.findIndex((o) => o.isCorrect),
     speakText: item.word,
-    // 读词 + 四个中文选项都要过一遍眼，比纯听辨稍缓
     load: 1.05,
   };
 }
 
 /**
  * 为一局比赛生成题目。
- * 所有题目都是「听英文 → 选中文意思」，难度差异只来自词库与记忆曲线选词。
+ * 根据每个词的 Leitner 熟练盒子自动匹配三阶题型。
  */
-export function generateRoundQuestions(words, store, count = 10) {
+export function generateRoundQuestions(words, store, count = 15) {
   if (!words || words.length === 0) return [];
 
-  // 多选几个候选词：万一个别词凑不齐干扰项被跳过，也能补满本局题数。
-  // 备选位走 buffer 参数而不是直接放大 count —— 放大 count 会把 30% 复习
-  // 封顶一起抬高（33 题的 30% = 10 个复习位），且返回顺序是「复习在前、
-  // 新词在后」，截到 30 题时多出来的备选位反而先把新词挤掉。
   const chosen = pickStudyWords(words, store, count, 3);
   return generateRoundQuestionsFromWords(chosen, words, store, count);
 }
@@ -380,17 +555,14 @@ export function generateRoundQuestions(words, store, count = 10) {
  * @param {Array} chosen 已经确定的出题词序列
  * @param {Array} pool   干扰项来源词库
  */
-export function generateRoundQuestionsFromWords(chosen, pool, store, count = 10) {
+export function generateRoundQuestionsFromWords(chosen, pool, store, count = 15) {
   if (!chosen || chosen.length === 0) return [];
   const distractPool = buildDistractorPool(pool && pool.length ? pool : chosen);
 
-  // 先全部组题、滤掉凑不齐选项的坏题，再截到 count 题：
-  // 反过来的话一旦中间有坏题，本局题数就会悄悄变少、进度条也对不上。
   const built = [];
   for (const item of chosen) {
     if (built.length >= count) break;
-    const q = buildQuestion(item, distractPool);
-    // 干扰项被去重到只剩 1 个选项就没法作答，跳过该词
+    const q = buildQuestion(item, distractPool, store);
     if (q.options.length >= 2) built.push(q);
   }
   return built;

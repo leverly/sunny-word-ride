@@ -110,21 +110,31 @@ function drawOptionCard(option, laneIdx, state = 'idle', standing = false) {
     ctx.fillStyle = state === 'eliminated' ? '#8b98a9' : '#8794a8';
     ctx.fillText(String(laneIdx + 1), bx + 38, by + 1);
 
-    // 释义：艺术字 + 自动缩放到最多 3 行
+    // 释义 / 拼写字母块：英文拼写选项用粗圆体居中大字，中文用艺术字折行
     const text = String(option?.label ?? '');
+    const isEn = option?.style === 'en';
     const availW = w - 108;
     const availH = h - 150;
-    const maxRows = 3;
+    const maxRows = isEn ? 1 : 3;
 
-    let fs = 74;
+    let fs = isEn ? 108 : 74;
     let lines = [];
-    for (; fs >= ANSWER_MIN_FS; fs -= 2) {
+    if (isEn) {
+      for (; fs >= 42; fs -= 4) {
+        ctx.font = `800 ${fs}px "Baloo 2", system-ui, -apple-system, sans-serif`;
+        if (ctx.measureText(text).width <= availW) break;
+      }
+      ctx.font = `800 ${fs}px "Baloo 2", system-ui, -apple-system, sans-serif`;
+      lines = [text];
+    } else {
+      for (; fs >= ANSWER_MIN_FS; fs -= 2) {
+        ctx.font = `400 ${fs}px ${ANSWER_FONT}`;
+        lines = wrapCJK(ctx, text, availW);
+        if (lines.length <= maxRows && lines.length * fs * 1.18 <= availH + fs * 0.3) break;
+      }
       ctx.font = `400 ${fs}px ${ANSWER_FONT}`;
       lines = wrapCJK(ctx, text, availW);
-      if (lines.length <= maxRows && lines.length * fs * 1.18 <= availH + fs * 0.3) break;
     }
-    ctx.font = `400 ${fs}px ${ANSWER_FONT}`;
-    lines = wrapCJK(ctx, text, availW);
 
     ctx.fillStyle = state === 'eliminated' ? '#5b6779' : '#1f2544';
     ctx.textAlign = 'center';
@@ -134,7 +144,7 @@ function drawOptionCard(option, laneIdx, state = 'idle', standing = false) {
     lines.forEach((ln, i) => {
       const cy = blockTop + lineH * (i + 0.5);
       // 描边先画：同色 0.9px，抵消艺术字偏细的笔画
-      ctx.lineWidth = 0.9;
+      ctx.lineWidth = isEn ? 1.2 : 0.9;
       ctx.strokeStyle = ctx.fillStyle;
       ctx.strokeText(ln, w / 2, cy);
       ctx.fillText(ln, w / 2, cy);

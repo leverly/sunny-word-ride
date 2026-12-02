@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="color-scheme" content="light" />
     <meta name="description" content="Sunny Word Ride — 骑车穿越单词之门，在骑行中巩固英语词汇。" />
-    <title>Sunny Word Ride · 背单词这么有趣</title>
+    <title>阳光单词骑行 · 小学生 3D 单词冒险</title>
   <link rel="stylesheet" href="./src/ui/styles.css" />
 </head>
 <body>
@@ -196,47 +196,69 @@
     <!-- 1. Home / Title Screen -->
     <section id="screen-home" class="screen active">
       <div class="home-top-bar">
-        <div class="pill-badge star-bank">
+        <div class="pill-badge star-bank" title="我的星星余额">
           <span class="pill-icon ic-badge gold"><svg class="ic"><use href="#ic-star"/></svg></span>
           <span id="home-stars">0</span>
         </div>
-        <div class="pill-badge word-bank">
+        <div class="pill-badge word-bank" title="当前词库已掌握单词数">
           <span class="pill-icon ic-badge mint"><svg class="ic"><use href="#ic-book-open"/></svg></span>
           <span id="home-mastered">0</span>/<span id="home-total">0</span>
         </div>
-        <div class="pill-badge mistake-bank" id="home-mistake-pill" title="Words you got wrong — they come back first">
+        <div class="pill-badge mistake-bank" id="home-mistake-pill" title="错题本：答错的词会优先回来帮你巩固">
           <span class="pill-icon ic-badge coral"><svg class="ic"><use href="#ic-book-mark"/></svg></span>
           <span id="home-mistakes">0</span>
         </div>
-        <!-- 星星商店：星星在这里变现成宠物。入口排在进度与错题之后，
-             先把「学了多少、错了几道」讲完，再给孩子看「星星能换什么」 -->
-        <button id="btn-shop" class="pill-badge shop-entry" title="Star Shop — spend stars on pets" aria-label="Open the star shop">
+        <button id="btn-shop" class="pill-badge shop-entry" title="星星商店：兑换明星骑手、单车与飞行伙伴" aria-label="打开星星商店">
           <span class="pill-icon ic-badge purple"><svg class="ic"><use href="#ic-shop"/></svg></span>
-          <span class="shop-entry-name">Shop</span>
+          <span class="shop-entry-name">商店</span>
           <span id="shop-entry-dot" class="shop-entry-dot hidden" aria-hidden="true"></span>
         </button>
-        <!-- 词库切换：KET / PET 两套考试词库，进度各自独立记录 -->
-        <div id="home-exam-switch" class="exam-switch" role="group" aria-label="Choose KET or PET word pack"></div>
-        <button id="btn-settings" class="icon-btn" title="Settings" aria-label="Settings">
+        <div id="home-exam-switch" class="exam-switch" role="group" aria-label="切换 KET 或 PET 词库"></div>
+        <button id="btn-settings" class="icon-btn" title="设置与词库难度" aria-label="设置">
           <svg class="ic"><use href="#ic-sound"/></svg>
         </button>
       </div>
 
       <div class="home-main">
         <h1 class="game-title">
-          <span class="title-cn" aria-label="Words Game">
-            <span class="ch ch-1" style="--i:0">W</span><span class="ch ch-2" style="--i:1">o</span><span class="ch ch-3" style="--i:2">r</span><span class="ch ch-4" style="--i:3">d</span><span class="ch ch-5" style="--i:4">s</span><span class="ch ch-space" style="--i:5">&nbsp;</span><span class="ch ch-6" style="--i:6">G</span><span class="ch ch-7" style="--i:7">a</span><span class="ch ch-1" style="--i:8">m</span><span class="ch ch-2" style="--i:9">e</span>
+          <span class="title-cn" aria-label="阳光单词骑行">
+            <span class="ch ch-1" style="--i:0">阳</span><span class="ch ch-2" style="--i:1">光</span><span class="ch ch-3" style="--i:2">单</span><span class="ch ch-4" style="--i:3">词</span><span class="ch ch-5" style="--i:4">骑</span><span class="ch ch-6" style="--i:5">行</span>
           </span>
         </h1>
 
-        <!-- 场景（只换 3D 皮肤，与题目无关）—— 首页只留这一组选择 -->
+        <!-- P1 冒险站点微目标 + P3 伙伴成长气泡 -->
+        <div class="home-meta-row">
+          <div id="home-stage-card" class="home-stage-card">
+            <div class="stage-top">
+              <span id="home-stage-label" class="stage-label">核心基础 · 第 1 站</span>
+              <span id="home-stage-count" class="stage-count">0 / 15 词</span>
+            </div>
+            <div class="stage-bar">
+              <div id="home-stage-fill" class="stage-fill" style="width: 0%"></div>
+            </div>
+            <div id="home-stage-sub" class="stage-sub">认识中 0 · 已掌握 0</div>
+          </div>
+
+          <div id="home-companion-card" class="home-companion-card">
+            <div class="comp-top">
+              <span id="home-comp-name" class="comp-name">皮卡丘</span>
+              <span id="home-comp-lv" class="comp-lv">Lv.1 初次同行</span>
+            </div>
+            <div class="comp-xp-bar">
+              <div id="home-comp-fill" class="comp-xp-fill" style="width: 0%"></div>
+            </div>
+            <p id="home-comp-quote" class="comp-quote">皮卡！今天也一起跨栏收单词吧！</p>
+          </div>
+        </div>
+
+        <!-- 场景（只换 3D 皮肤，与题目无关） -->
         <div class="home-section">
-          <div class="home-section-title"><svg class="ic"><use href="#ic-palette"/></svg>Choose Scene</div>
-          <div id="home-world-pills" class="world-pills" role="group" aria-label="Choose a scene"></div>
+          <div class="home-section-title"><svg class="ic"><use href="#ic-palette"/></svg>选择骑行场景</div>
+          <div id="home-world-pills" class="world-pills" role="group" aria-label="选择骑行场景"></div>
         </div>
 
         <button id="btn-play" class="btn-primary btn-xl pulse-btn">
-          <span>Let's Go!</span>
+          <span>出发骑行！</span>
         </button>
       </div>
     </section>
@@ -246,14 +268,13 @@
       <div id="speed-lines" class="speed-lines"></div>
       <div class="hud-top">
         <div class="hud-left">
-          <button id="btn-pause" class="icon-btn sm" title="Pause" aria-label="Pause">
+          <button id="btn-pause" class="icon-btn sm" title="暂停" aria-label="暂停">
             <svg class="ic"><use href="#ic-pause"/></svg>
           </button>
           <div class="hud-chip progress-chip">
             <svg class="ic chip-ic flag-ic"><use href="#ic-flag"/></svg>
-            <span id="hud-progress">1 / 30</span>
+            <span id="hud-progress">1 / 15</span>
           </div>
-          <!-- 本局计时：这就是成绩本身（越短越强），所以放在最显眼的位置 -->
           <div class="hud-chip clock-chip" id="clock-chip">
             <svg class="ic chip-ic clock-ic"><use href="#ic-stopwatch"/></svg>
             <span id="hud-clock">0:00.0</span>
@@ -267,19 +288,18 @@
         <div class="hud-center">
           <div id="prompt-card" class="prompt-card">
             <div class="prompt-top-row">
-              <span id="prompt-mode-tag" class="prompt-mode-tag">WORD</span>
+              <span id="prompt-mode-tag" class="prompt-mode-tag">看词识义</span>
               <!-- 答题倒计时：车停在路牌前才开始走，提交/超时后清空 -->
               <div class="gate-dist-track" id="timer-track">
                 <div id="gate-dist-fill" class="gate-dist-fill"></div>
               </div>
               <span id="prompt-timer" class="prompt-timer" aria-live="off">--</span>
-              <button id="btn-replay-audio" class="speaker-btn" title="Replay audio (R)" aria-label="Replay audio">
+              <button id="btn-replay-audio" class="speaker-btn" title="重听发音 (R)" aria-label="重听发音">
                 <svg class="ic"><use href="#ic-sound"/></svg>
               </button>
             </div>
             <div class="prompt-body">
               <div id="prompt-main" class="prompt-main">cat</div>
-              <!-- 副标题只有 Boss 门会显示奖励说明，普通题由 JS 加 .sub-off 隐藏 -->
               <div id="prompt-sub" class="prompt-sub sub-off"></div>
             </div>
           </div>
@@ -291,7 +311,7 @@
             <span id="hud-combo">0</span>
           </div>
           <div class="fever-box" id="fever-box">
-            <div class="fever-label"><svg class="ic"><use href="#ic-rainbow"/></svg>FEVER</div>
+            <div class="fever-label"><svg class="ic"><use href="#ic-rainbow"/></svg>彩虹狂热</div>
             <div class="fever-bar">
               <div id="fever-fill" class="fever-fill"></div>
             </div>
@@ -304,16 +324,18 @@
         <span id="feedback-emoji" class="feedback-emoji" aria-hidden="true">🎉</span>
         <span id="feedback-mark" class="feedback-mark ok" aria-hidden="true"><svg class="ic"><use href="#ic-check"/></svg></span>
         <div class="feedback-content">
-          <div id="feedback-title" class="feedback-title">Nice!</div>
+          <div id="feedback-title" class="feedback-title">太棒啦！</div>
           <div id="feedback-detail" class="feedback-detail">cat</div>
         </div>
       </div>
 
-      <div id="ride-tip" class="ride-tip hidden">← → 换道 · 空格/上滑跳过对的那道栏 · 不用等停稳，骑到跟前按也来得及 · R 重听</div>
+      <!-- P3 局内伙伴连击加油气泡 -->
+      <div id="companion-cheer" class="companion-cheer hidden" role="status" aria-live="polite">
+        <span id="companion-cheer-name" class="cc-name">皮卡丘</span>
+        <span id="companion-cheer-text" class="cc-text">皮卡皮卡！连击太帅啦！</span>
+      </div>
 
-      <!-- 底部没有按钮了：答案在路面立牌上，换好道、向上跳过去就是作答。
-           跳跃本身就是提交，所以既不需要 SUBMIT，也不需要独立的 JUMP。
-           停稳再跳和提前预跳都行，后者更省时间（耗时就是成绩）。 -->
+      <div id="ride-tip" class="ride-tip hidden">← → 换道 · 空格/上滑跳过正确栏板 · 一次答对赚星星 · R 重听</div>
     </section>
 
     <!-- 4. Countdown Overlay -->
@@ -324,49 +346,49 @@
     <!-- 5. Pause Overlay -->
     <div id="pause-overlay" class="overlay hidden">
       <div class="pause-card">
-        <div class="pause-badge">PAUSED</div>
+        <div class="pause-badge">已暂停</div>
 
         <div class="pause-mascot"><svg class="ic"><use href="#ic-cup"/></svg></div>
-        <h2 class="pause-title">Paused</h2>
-        <p class="pause-sub">Take a breath</p>
+        <h2 class="pause-title">休息一下</h2>
+        <p class="pause-sub">喝口水，马上继续冲刺</p>
 
         <div class="pause-stats">
           <div class="pause-stat">
-            <span class="ps-val" id="pause-progress">1 / 30</span>
-            <span class="ps-lbl">Progress</span>
+            <span class="ps-val" id="pause-progress">1 / 15</span>
+            <span class="ps-lbl">进度</span>
           </div>
           <div class="pause-stat">
             <span class="ps-val" id="pause-clock">0:00.0</span>
-            <span class="ps-lbl">Time</span>
+            <span class="ps-lbl">耗时</span>
           </div>
           <div class="pause-stat">
             <span class="ps-val" id="pause-stars">0</span>
-            <span class="ps-lbl">Stars</span>
+            <span class="ps-lbl">星星</span>
           </div>
         </div>
 
         <div class="pause-actions">
           <button id="btn-resume" class="pause-btn pause-btn-primary">
             <svg class="ic pb-icon"><use href="#ic-play"/></svg>
-            <span class="pb-text">Resume</span>
+            <span class="pb-text">继续骑行</span>
           </button>
           <div class="pause-actions-row">
             <button id="btn-restart" class="pause-btn pause-btn-ghost">
               <svg class="ic pb-icon"><use href="#ic-restart"/></svg>
-              <span class="pb-text">Restart</span>
+              <span class="pb-text">重新开始</span>
             </button>
             <button id="btn-quit-map" class="pause-btn pause-btn-ghost">
               <svg class="ic pb-icon"><use href="#ic-home"/></svg>
-              <span class="pb-text">Home</span>
+              <span class="pb-text">回首页</span>
             </button>
           </div>
           <button id="btn-pause-settings" class="pause-btn pause-btn-ghost">
             <svg class="ic pb-icon"><use href="#ic-sound"/></svg>
-            <span class="pb-text">Sound &amp; Feel</span>
+            <span class="pb-text">词库与声音</span>
           </button>
         </div>
 
-        <p class="pause-hint"><kbd>Esc</kbd> or <kbd>P</kbd> to resume</p>
+        <p class="pause-hint">按 <kbd>Esc</kbd> 或 <kbd>P</kbd> 继续</p>
       </div>
     </div>
 
@@ -375,45 +397,65 @@
       <div class="result-card">
         <div id="result-stars-row" class="result-stars-row"></div>
 
-        <h2 id="result-title" class="result-title">Ride Complete!</h2>
+        <h2 id="result-title" class="result-title">骑行完成！</h2>
 
-        <!-- 本局耗时就是成绩：单独一行、最大字号 -->
-        <p class="result-time">
-          <svg class="ic time-ic"><use href="#ic-stopwatch"/></svg>
-          <span id="res-time">0:00.0</span>
-        </p>
-
-        <p class="result-line">
-          <span id="res-correct">0 / 30</span>
+        <!-- P1 主指标：一次答对 + 获得星星 -->
+        <p class="result-hero-line">
+          <span class="rh-correct">一次答对 <b id="res-correct">0 / 15</b></span>
           <span class="result-dot">·</span>
-          <span id="res-points"><span id="res-points-num">0</span> <svg class="ic star-inline"><use href="#ic-star"/></svg></span>
+          <span id="res-points" class="rh-stars"><span id="res-points-num">+0</span> <svg class="ic star-inline"><use href="#ic-star"/></svg></span>
         </p>
 
-        <!-- 排名条：本局耗时在个人榜（历史所有局）里的位置，越短越强 -->
+        <p class="result-sub-line">
+          <span id="res-star-breakdown">答题 +0 ⭐ · 赛道 +0 ⭐</span>
+          <span class="result-dot">·</span>
+          <span class="result-time-inline"><svg class="ic time-ic"><use href="#ic-stopwatch"/></svg><span id="res-time">0:00.0</span></span>
+        </p>
+
+        <!-- P1 冒险站点推进条 -->
+        <div id="result-stage" class="result-stage hidden">
+          <div class="rs-top">
+            <span id="res-stage-label" class="rs-label">第 1 站进度</span>
+            <span id="res-stage-count" class="rs-count">0 / 15 词</span>
+          </div>
+          <div class="stage-bar">
+            <div id="res-stage-fill" class="stage-fill" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <!-- P3 伙伴成长与鼓励语 -->
+        <div id="result-companion" class="result-companion hidden">
+          <div class="rc-head">
+            <span id="res-comp-name" class="rc-name">皮卡丘 Lv.1</span>
+            <span id="res-comp-gain" class="rc-gain">+10 亲密度</span>
+          </div>
+          <p id="res-comp-quote" class="rc-quote">皮卡！干得漂亮！</p>
+        </div>
+
+        <!-- 速度荣誉：个人最快榜（降为辅助荣誉，不给生词期制造焦虑） -->
         <div id="result-rank" class="result-rank hidden" role="status" aria-live="polite">
           <span class="rank-ic" aria-hidden="true"><svg class="ic"><use href="#ic-medal"/></svg></span>
           <span class="rank-text">
-            <span id="rank-label" class="rank-label">Rank</span>
+            <span id="rank-label" class="rank-label">速度排名</span>
             <b id="rank-pos" class="rank-pos">#1</b>
-            <span id="rank-of" class="rank-of">of 1 ride</span>
+            <span id="rank-of" class="rank-of">共 1 局</span>
           </span>
-          <span id="rank-best" class="rank-best">Best 0:00.0</span>
+          <span id="rank-best" class="rank-best">最快 0:00.0</span>
         </div>
 
-        <!-- 榜上前 5：越短越强，本局那条高亮并标出它的位置 -->
         <div id="result-top" class="result-top hidden">
           <div class="top-head">
             <svg class="ic"><use href="#ic-stopwatch"/></svg>
-            <span>Fastest rides</span>
+            <span>个人最快纪录</span>
           </div>
           <ol id="top-list" class="top-list"></ol>
         </div>
 
-        <!-- 本局错题卡：可听读、可当场看解析（错题闭环） -->
+        <!-- 本局错题卡：可听读、可当场专练 -->
         <div id="result-mistakes" class="result-mistakes hidden">
           <div class="rm-head">
             <svg class="ic"><use href="#ic-book-mark"/></svg>
-            <span>Words to remember</span>
+            <span>本局错题</span>
             <span id="rm-count" class="rm-count">0</span>
           </div>
           <ul id="rm-list" class="rm-list"></ul>
@@ -421,60 +463,53 @@
 
         <button id="btn-drill-mistakes" class="result-btn result-btn-drill hidden">
           <svg class="ic"><use href="#ic-restart"/></svg>
-          <span>Practise these words</span>
+          <span>专练这些错题</span>
         </button>
 
         <div class="result-actions">
-          <button id="btn-next-world" class="result-btn result-btn-primary">Next</button>
-          <button id="btn-replay-world" class="result-btn result-btn-ghost">Retry</button>
-          <button id="btn-result-home" class="result-btn result-btn-home" title="Back to home" aria-label="Back to home">
+          <button id="btn-next-world" class="result-btn result-btn-primary">换个场景</button>
+          <button id="btn-replay-world" class="result-btn result-btn-ghost">再骑一局</button>
+          <button id="btn-result-home" class="result-btn result-btn-home" title="返回首页" aria-label="返回首页">
             <svg class="ic"><use href="#ic-home"/></svg>
           </button>
         </div>
 
         <p id="result-break-tip" class="result-break-tip hidden">
           <svg class="ic"><use href="#ic-leaf"/></svg>
-          <span>You've been riding a while — look far away for 20 seconds.</span>
+          <span>已经骑行一会儿啦，抬头看远处放松眼睛 20 秒吧！</span>
         </p>
       </div>
 
-      <!-- 破纪录烟花：画在结算卡之上（additive 发光在深色遮罩上才亮，
-           光点很小不会挡住文字），pointer-events:none 保证按钮可点 -->
       <canvas id="fireworks-canvas" class="fireworks-canvas" aria-hidden="true"></canvas>
     </section>
 
-    <!-- 7. Star Shop（星星商店：花星星解锁伴飞宠物，随时换装） -->
+    <!-- 7. Star Shop（星星商店：明星骑手 / 酷炫单车 / 飞行伙伴） -->
     <div id="shop-overlay" class="overlay hidden">
       <div class="shop-card">
-        <div class="pause-badge">STAR SHOP</div>
+        <div class="pause-badge">星星商店</div>
 
         <div class="shop-head">
-          <h2 class="pause-title">换上小伙伴</h2>
-          <!-- 钱包就在标题边上：每一笔花销都要能当场看见余额变化 -->
-          <div class="shop-wallet" title="Your stars">
+          <h2 class="pause-title">换上新装备</h2>
+          <div class="shop-wallet" title="我的星星">
             <svg class="ic"><use href="#ic-star"/></svg>
             <span id="shop-stars">0</span>
           </div>
         </div>
 
-        <!-- 分类：猫咪家族 / 其他伙伴 -->
-        <div id="shop-tabs" class="shop-tabs" role="tablist" aria-label="Pet category"></div>
+        <div id="shop-tabs" class="shop-tabs" role="tablist" aria-label="商店分类"></div>
 
         <div class="shop-body">
           <div id="shop-grid" class="shop-grid"></div>
         </div>
 
-        <!-- 底部一行：常态是说明文字，买成功 / 星星不够时原位换成提示条。
-             两者叠在同一格里、高度固定，所以提示出现时网格不会被压矮 ——
-             否则第二排的价格条会被裁掉。 -->
         <div class="shop-foot">
-          <p id="shop-hint" class="shop-hint">Collect stars on the road, then bring a friend along.</p>
+          <p id="shop-hint" class="shop-hint">一次答对单词和赛道拾取都能赚星星，快换上喜欢的伙伴与单车！</p>
           <div id="shop-toast" class="shop-toast" role="status" aria-live="polite"></div>
         </div>
 
         <button id="btn-shop-close" class="pause-btn pause-btn-primary">
           <svg class="ic pb-icon"><use href="#ic-check"/></svg>
-          <span class="pb-text">Done</span>
+          <span class="pb-text">完成</span>
         </button>
       </div>
     </div>
@@ -482,34 +517,32 @@
     <!-- 8. Settings Overlay（词库 + 三路音量 + 动效偏好） -->
     <div id="settings-overlay" class="overlay hidden">
       <div class="settings-card">
-        <div class="pause-badge">SETTINGS</div>
-        <h2 class="pause-title">Sound &amp; Feel</h2>
+        <div class="pause-badge">设置</div>
+        <h2 class="pause-title">词库与声音</h2>
 
-        <!-- 矮屏时只让这一块滚动，卡片本身不裁切，顶部徽章始终完整 -->
         <div class="settings-body">
-        <!-- 词库档位（题目难度维度）：考试（KET/PET）在首页切换，这里只选当前考试的档位 -->
         <div class="settings-section">
-          <div class="settings-section-title"><svg class="ic"><use href="#ic-book-open"/></svg><span id="settings-bank-title">Word Pack</span></div>
-          <div id="settings-bank-pills" class="bank-pills settings-bank-pills" role="group" aria-label="Choose a word pack"></div>
-          <p class="settings-hint">Applies next ride · KET and PET keep separate progress.</p>
+          <div class="settings-section-title"><svg class="ic"><use href="#ic-book-open"/></svg><span id="settings-bank-title">词库难度</span></div>
+          <div id="settings-bank-pills" class="bank-pills settings-bank-pills" role="group" aria-label="选择词库难度"></div>
+          <p class="settings-hint">切换后下一局生效 · KET 与 PET 进度各自独立保存</p>
         </div>
 
         <div class="vol-rows">
           <label class="vol-row">
             <span class="vol-icon" aria-hidden="true"><svg class="ic"><use href="#ic-mic"/></svg></span>
-            <span class="vol-name">Voice</span>
+            <span class="vol-name">单词朗读</span>
             <input id="vol-voice" class="vol-slider" type="range" min="0" max="100" value="100" />
             <output id="vol-voice-out" class="vol-out">100</output>
           </label>
           <label class="vol-row">
             <span class="vol-icon" aria-hidden="true"><svg class="ic"><use href="#ic-bell"/></svg></span>
-            <span class="vol-name">Effects</span>
+            <span class="vol-name">交互音效</span>
             <input id="vol-sfx" class="vol-slider" type="range" min="0" max="100" value="100" />
             <output id="vol-sfx-out" class="vol-out">100</output>
           </label>
           <label class="vol-row">
             <span class="vol-icon" aria-hidden="true"><svg class="ic"><use href="#ic-music"/></svg></span>
-            <span class="vol-name">Music</span>
+            <span class="vol-name">背景音乐</span>
             <input id="vol-bgm" class="vol-slider" type="range" min="0" max="100" value="100" />
             <output id="vol-bgm-out" class="vol-out">100</output>
           </label>
@@ -517,7 +550,7 @@
 
         <label class="toggle-row">
           <span class="vol-icon" aria-hidden="true"><svg class="ic"><use href="#ic-leaf"/></svg></span>
-          <span class="vol-name">Reduce motion</span>
+          <span class="vol-name">减弱动画效果</span>
           <input id="toggle-motion" type="checkbox" class="toggle-input" />
           <span class="toggle-track" aria-hidden="true"><span class="toggle-knob"></span></span>
         </label>
@@ -525,7 +558,7 @@
 
         <button id="btn-settings-close" class="pause-btn pause-btn-primary">
           <svg class="ic pb-icon"><use href="#ic-check"/></svg>
-          <span class="pb-text">Done</span>
+          <span class="pb-text">完成</span>
         </button>
       </div>
     </div>

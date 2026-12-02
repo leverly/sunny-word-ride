@@ -197,7 +197,10 @@ export const RIDERS = [
 export const BIKES = [
   {
     id: 'sunny',
+    bg: 0xfff3d6,
     name: '阳光橙',
+    breed: '经典座驾',
+    desc: '活力阳光橙车架配金色星芒拖尾',
     colorHex: '#ff9f1c',
     cost: 0,
     frame: 0xff9f1c,
@@ -207,9 +210,12 @@ export const BIKES = [
   },
   {
     id: 'mint',
+    bg: 0xdffaf5,
     name: '薄荷旋风',
+    breed: '疾风单车',
+    desc: '清凉薄荷绿车架配霓虹粉轮毂',
     colorHex: '#2ec4b6',
-    cost: 20,
+    cost: 45,
     frame: 0x2ec4b6,
     accent: 0xb8f2e6,
     rim: 0xff6b9d,
@@ -217,9 +223,12 @@ export const BIKES = [
   },
   {
     id: 'berry',
+    bg: 0xffe4ee,
     name: '草莓泡泡',
+    breed: '甜心单车',
+    desc: '草莓泡泡粉车架配闪耀金轮毂',
     colorHex: '#ff5d8f',
-    cost: 35,
+    cost: 80,
     frame: 0xff5d8f,
     accent: 0xffd6e0,
     rim: 0xffe66d,
@@ -227,9 +236,12 @@ export const BIKES = [
   },
   {
     id: 'cosmic',
+    bg: 0xeae6ff,
     name: '星际极光',
+    breed: '星际战车',
+    desc: '极光紫炫彩车架配冰蓝星河拖尾',
     colorHex: '#6c5ce7',
-    cost: 60,
+    cost: 130,
     frame: 0x6c5ce7,
     accent: 0x5ef2ff,
     rim: 0xf72585,
@@ -314,4 +326,92 @@ export function getBikeCfg(id) {
 }
 export function getPetCfg(id) {
   return PETS.find((p) => p.id === id) || PETS[0];
+}
+
+// ── 伙伴成长等级（P3：情感陪伴与长期归属感）──────────────────────
+export const COMPANION_LEVELS = [
+  { lv: 1, minXp: 0, title: '初次同行' },
+  { lv: 2, minXp: 20, title: '默契搭档' },
+  { lv: 3, minXp: 60, title: '单词战友' },
+  { lv: 4, minXp: 130, title: '闪耀拍档' },
+  { lv: 5, minXp: 240, title: '传奇伙伴' },
+];
+
+export function getCompanionLevelInfo(xp = 0) {
+  const safeXp = Math.max(0, Math.floor(Number(xp) || 0));
+  let cur = COMPANION_LEVELS[0];
+  let next = null;
+  for (let i = 0; i < COMPANION_LEVELS.length; i++) {
+    if (safeXp >= COMPANION_LEVELS[i].minXp) {
+      cur = COMPANION_LEVELS[i];
+      next = COMPANION_LEVELS[i + 1] || null;
+    }
+  }
+  const span = next ? next.minXp - cur.minXp : 1;
+  const into = next ? safeXp - cur.minXp : span;
+  return {
+    lv: cur.lv,
+    title: cur.title,
+    xp: safeXp,
+    nextXp: next ? next.minXp : null,
+    progress: next ? Math.min(1, into / span) : 1,
+    isMax: !next,
+  };
+}
+
+const HERO_LINES = {
+  pikachu: {
+    home: '皮卡！今天也一起跨栏收单词吧！',
+    combo: '皮卡皮卡！十万伏特连击太帅啦！',
+    win: (n) => `皮卡！我们一起一次拿下 ${n} 个单词，电力满格！`,
+    encourage: (n) => `皮卡！拿下了 ${n} 个词，错题再练一遍就能全收服！`,
+  },
+  nick: {
+    home: '嘿搭档，15 道词门而已，轻松拿捏！',
+    combo: '漂亮！这波反应比狐狸警官还机敏！',
+    win: (n) => `干得漂亮！一次攻克 ${n} 个单词，给你点个赞！`,
+    encourage: (n) => `已经拿下 ${n} 个词啦，剩下的错题我们马上搞定！`,
+  },
+  minion: {
+    home: 'Bello！出发骑车拿星星买香蕉去！',
+    combo: '哇塞！连续答对，香蕉能量爆棚！',
+    win: (n) => `Bello！一次跨过 ${n} 道词门，欢呼起来！`,
+    encourage: (n) => `答对了 ${n} 个词哦，多练一次就会超厉害！`,
+  },
+  qiqiang: {
+    home: '走喽！骑上单车去森林里认新词！',
+    combo: '哎呀真厉害！这连击我都佩服！',
+    win: (n) => `好家伙！一次拿下 ${n} 个单词，森林第一名！`,
+    encourage: (n) => `这次拿下了 ${n} 个词，稳稳再来一局准能全对！`,
+  },
+  snowwhite: {
+    home: '小鸟都在唱歌呢，我们一起认识新单词吧！',
+    combo: '太棒啦！每跨过一栏都闪闪发光！',
+    win: (n) => `真了不起！一次记住了 ${n} 个单词！`,
+    encourage: (n) => `已经记住 ${n} 个词啦，错题轻轻复习一下就会了！`,
+  },
+  spiderman: {
+    home: '蜘蛛感应启动！准备跨过所有单词栏！',
+    combo: '超级连击！你的词汇蜘蛛网越织越牢啦！',
+    win: (n) => `完美出击！一次搞定 ${n} 个单词，超级英雄！`,
+    encourage: (n) => `拿下了 ${n} 个词！错题交给专练，马上反败为胜！`,
+  },
+  ultraman: {
+    home: '光之能量充能完毕，准备出发闯关！',
+    combo: '光芒万丈！连击能量全开！',
+    win: (n) => `太强了！光之战士一次征服 ${n} 个单词！`,
+    encourage: (n) => `成功拿下 ${n} 个词，继续蓄能很快就能满星！`,
+  },
+  elsa: {
+    home: '冰雪赛道已铺好，让我们优雅闯关吧！',
+    combo: '闪耀连击！每一步都像冰晶一样精准！',
+    win: (n) => `精彩极了！一次点亮 ${n} 个单词星辰！`,
+    encourage: (n) => `已经点亮 ${n} 个词，再练一次就会更加闪耀！`,
+  },
+};
+
+export function getCompanionDialogue(riderId, type, count = 0) {
+  const pack = HERO_LINES[riderId] || HERO_LINES.pikachu;
+  const entry = pack[type];
+  return typeof entry === 'function' ? entry(count) : entry || pack.home;
 }

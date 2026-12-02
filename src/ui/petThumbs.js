@@ -95,14 +95,22 @@ export class PetThumbRenderer {
           bike: equipped?.bike || 'sunny',
           pet: equipped?.pet || 'star',
         });
-        // 车头略微侧转：正面 3/4 既看得到脸，又不至于只剩一张证件照。
-        // 千万不要转 180° —— 模型的脸朝 -Z，相机也在 -Z 侧，
-        // 转过去拍到的是后脑勺和车尾。
         rig.group.rotation.y = 0.32;
         model = rig.group;
         scene.add(model);
-        // 伴飞宠物在卡片上只会缩小一大截并抢视线，渲染骑手时藏起来
         rig.petAnchor.visible = false;
+      } else if (kind === 'bike') {
+        const rig = new RiderRig({
+          rider: equipped?.rider || 'pikachu',
+          bike: item.id,
+          pet: 'star',
+        });
+        // 单车商店卡片只展示单车本体，侧面 3/4 视角看清车架、轮毂和配色
+        if (rig.riderGroup) rig.riderGroup.visible = false;
+        rig.petAnchor.visible = false;
+        rig.group.rotation.y = 1.05;
+        model = rig.group;
+        scene.add(model);
       } else {
         const pet = buildPet(item);
         model = pet.root;
@@ -157,7 +165,9 @@ export class PetThumbRenderer {
       //     也要让两只耳朵、两侧鬃毛和整张脸都露出来。
       const dir = kind === 'rider'
         ? new THREE.Vector3(0.26, 0.16, -1).normalize()
-        : new THREE.Vector3(0.52, 0.17, -1).normalize();
+        : kind === 'bike'
+          ? new THREE.Vector3(0.18, 0.22, -1).normalize()
+          : new THREE.Vector3(0.52, 0.17, -1).normalize();
       camera.position.copy(center).addScaledVector(dir, dist);
       camera.lookAt(center);
 
@@ -225,6 +235,21 @@ function disposeTree(root) {
  */
 export function petFallbackSVG(petCfg) {
   const hex = (n, fallback) => (typeof n === 'number' ? `#${n.toString(16).padStart(6, '0')}` : fallback);
+
+  // 单车涂装兜底剪影
+  if (petCfg.frame != null && petCfg.rim != null) {
+    const frame = hex(petCfg.frame, '#ff9f1c');
+    const rim = hex(petCfg.rim, '#38b6ff');
+    return `
+    <svg viewBox="0 0 100 100" aria-hidden="true" class="pet-fallback-svg">
+      <circle cx="27" cy="68" r="17" fill="none" stroke="#2b2f3a" stroke-width="6"/>
+      <circle cx="27" cy="68" r="11" fill="none" stroke="${rim}" stroke-width="3"/>
+      <circle cx="73" cy="68" r="17" fill="none" stroke="#2b2f3a" stroke-width="6"/>
+      <circle cx="73" cy="68" r="11" fill="none" stroke="${rim}" stroke-width="3"/>
+      <path d="M27 68 L47 42 L68 42 L73 68 M47 42 L53 68 L27 68 M63 32 L72 32 L68 42" fill="none" stroke="${frame}" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <line x1="40" y1="36" x2="52" y2="36" stroke="#2b2f3a" stroke-width="5" stroke-linecap="round"/>
+    </svg>`;
+  }
 
   // 明星骑手：画一颗头 + 该角色最标志性的那一件东西（皇冠 / 头镖 / 大眼 / 辫子）。
   // 在 128px 的卡片上，只有「发型 + 一件道具」还读得出来是谁。

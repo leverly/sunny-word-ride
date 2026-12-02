@@ -13,8 +13,12 @@ import {
   getExamById,
   getExamIdOfBank,
 } from './wordbanks.js';
+import { getCompanionLevelInfo } from './customization.js';
 
 const STORAGE_KEY = 'sunny-word-ride:v1';
+
+// 每 15 个推进词为一个冒险站点，让小学生每 1–2 局都能点亮一个新站
+export const STAGE_SIZE = 15;
 
 // 个人排行榜最多保留的局数：再多也只是一串数字，还会把存档撑大
 const MAX_RUNS = 60;
@@ -72,6 +76,8 @@ function defaultState() {
       pet: getDefaultBankId('pet'),
     },
     worldId: 'forest', // 当前选择的 3D 场景（世界维度）
+    // 伙伴亲密度经验：按骑手与宠物 id 分别累计，随学习成长升级
+    companionXp: { riders: {}, pets: {} },
   };
 }
 
@@ -247,6 +253,10 @@ export class GameStore {
         examId,
         bankByExam,
         worldId: parsed.worldId || base.worldId,
+        companionXp: {
+          riders: { ...(parsed.companionXp?.riders || {}) },
+          pets: { ...(parsed.companionXp?.pets || {}) },
+        },
       };
       // 旧字段不再使用，避免和新的两套结构并存造成歧义
       delete data.runs;
@@ -446,6 +456,90 @@ export class GameStore {
     }).length;
   }
 
+  /** 已学 / 认识中 = 至少首次答对过（box >= 1）且不在错题本里 */
+  getProgressedCount(bankId) {
+    const words = bankId ? getBankById(bankId).words : this.examWords;
+    return words.filter((w) => {
+      const sc = this.data.wordSched[w.id];
+      return sc && sc.box >= 1 && !this.data.mistakes[w.id];
+    }).length;
+  }
+
+  /**
+   * 当前档位的冒险站点微目标进度：每 STAGE_SIZE (15) 个推进词为 1 站。
+   * 把庞大的词库分母拆成触手可及的小站，孩子每局都能看到进度条明显推进。
+   */
+  getStageProgress(bankId = this.wordBankId) {
+    const bank = getBankById(bankId);
+    const totalWords = bank.words.length;
+    const progressed = this.getProgressedCount(bank.id);
+    const totalStages = Math.max(1, Math.ceil(totalWords / STAGE_SIZE));
+    const clearedStages = Math.min(totalStages, Math.floor(progressed / STAGE_SIZE));
+    const allCleared = progressed >= totalWords && totalWords > 0;
+    const stageIndex = allCleared ? totalStages : clearedStages + 1;
+    const stageCap = allCleared
+      ? STAGE_SIZE
+      : Math.min(STAGE_SIZE, totalWords - clearedStages * STAGE_SIZE);
+    const inStage = allCleared ? stageCap : progressed - clearedStages * STAGE_SIZE;
+    return {
+      bankName: bank.name,
+      progressed,
+      totalWords,
+      stageIndex,
+      totalStages,
+      inStage,
+      stageCap,
+      clearedStages,
+      allCleared,
+    };
+  }
+
+  /** 伙伴亲密度经验（slot: 'riders' | 'pets'） */
+  getCompanionXp(slot, id) {
+    return Number(this.data.companionXp?.[slot]?.[id]) || 0;
+  }
+
+  /** 当前出战骑手与伴飞宠物的等级信息 */
+  getActiveCompanionLevels() {
+    const riderId = this.data.equipped.rider;
+    const petId = this.data.equipped.pet;
+    return {
+      rider: getCompanionLevelInfo(this.getCompanionXp('riders', riderId)),
+      pet: getCompanionLevelInfo(this.getCompanionXp('pets', petId)),
+    };
+  }
+
+  /** 结算时给当前出战骑手与伴飞宠物增加亲密度经验 */
+  addCompanionXp(amount) {
+    const gain = Math.max(0, Math.round(Number(amount) || 0));
+    const riderId = this.data.equipped.rider;
+    const petId = this.data.equipped.pet;
+    if (!this.data.companionXp) this.data.companionXp = { riders: {}, pets: {} };
+    if (!this.data.companionXp.riders) this.data.companionXp.riders = {};
+    if (!this.data.companionXp.pets) this.data.companionXp.pets = {};
+
+    const riderBefore = getCompanionLevelInfo(this.getCompanionXp('riders', riderId));
+    const petBefore = getCompanionLevelInfo(this.getCompanionXp('pets', petId));
+
+    this.data.companionXp.riders[riderId] = riderBefore.xp + gain;
+    this.data.companionXp.pets[petId] = petBefore.xp + gain;
+    this.save();
+
+    const riderAfter = getCompanionLevelInfo(this.data.companionXp.riders[riderId]);
+    const petAfter = getCompanionLevelInfo(this.data.companionXp.pets[petId]);
+    return {
+      gain,
+      riderId,
+      petId,
+      riderBefore,
+      riderAfter,
+      riderLeveledUp: riderAfter.lv > riderBefore.lv,
+      petBefore,
+      petAfter,
+      petLeveledUp: petAfter.lv > petBefore.lv,
+    };
+  }
+
   getWorldBestStars(worldId) {
     return this.data.worldBestStars[worldId] || 0;
   }
@@ -512,7 +606,9 @@ export class GameStore {
    * 孩子看到「这次排在谁后面、差多少」比只看一个名次更有实感。
    */
   getRunRank(run, examId = getExamIdOfBank(run.bankId)) {
-    const runs = this._runsOf(examId);
+    // 只和同题量的历史局比耗时（15 题新局不和旧版 30 题混排，避免少做一半题误报破纪录）
+    const runTotal = Number(run.total) || 15;
+    const runs = this._runsOf(examId).filter((r) => (Number(r.total) || 30) === runTotal);
     const rt = Number(run.timeMs) || 0;
     const rc = Number(run.correct) || 0;
     let ahead = 0;

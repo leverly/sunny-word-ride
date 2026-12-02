@@ -30,6 +30,7 @@ function main() {
       onFeedback: (fb) => ui?.showFeedback(fb),
       onAnswerPhase: (phase) => ui?.setAnswerPhase(phase),
       onFloatingText: (text, color) => ui?.showFloatingText(text, color),
+      onCompanionCheer: (info) => ui?.showCompanionCheer(info),
       onResult: (res) => {
         ui?.showResult(res);
         // 护眼节律：局间才提示，绝不打断对局
@@ -95,7 +96,7 @@ function main() {
     } else if (k === 'escape' || k === 'p') {
       if (engine.state === 'riding') {
         engine.pause();
-        document.getElementById('pause-overlay').classList.remove('hidden');
+        ui.showPause();
       } else if (engine.state === 'paused') {
         document.getElementById('pause-overlay').classList.add('hidden');
         engine.resume();

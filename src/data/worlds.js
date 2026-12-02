@@ -3,11 +3,11 @@
 export const WORLDS = [
   {
     id: 'forest',
-    name: 'Sunny Forest',
+    name: '阳光森林',
     enName: 'Animal Forest',
-    grade: 'Pine woods',
+    grade: '松林蘑菇道',
     icon: 'ic-tree',
-    desc: 'Ride through pine woods and mushroom trails.',
+    desc: '穿过阳光松林与蘑菇小道',
     accent: '#2ec46a',
     cardBg: 'linear-gradient(135deg, #43d97c 0%, #1ea866 100%)',
     theme: {
@@ -29,11 +29,11 @@ export const WORLDS = [
   },
   {
     id: 'candy',
-    name: 'Candy Valley',
+    name: '糖果山谷',
     enName: 'Fruit & Food Valley',
-    grade: 'Sweet hills',
+    grade: '甜蜜果园',
     icon: 'ic-berry',
-    desc: 'Cruise the candy hills and orchard lanes.',
+    desc: '飞驰在甜蜜山丘与果园小路',
     accent: '#ff6b8b',
     cardBg: 'linear-gradient(135deg, #ff85a1 0%, #ff5c7c 100%)',
     theme: {
@@ -55,11 +55,11 @@ export const WORLDS = [
   },
   {
     id: 'town',
-    name: 'Dream Town',
+    name: '梦想小镇',
     enName: 'School & Daily Town',
-    grade: 'Block town',
+    grade: '积木街区',
     icon: 'ic-school',
-    desc: 'Roll through a bright brick town.',
+    desc: '穿梭在阳光明媚的童话积木小镇',
     accent: '#ff9f1c',
     cardBg: 'linear-gradient(135deg, #ffb703 0%, #fb8500 100%)',
     theme: {
@@ -81,11 +81,11 @@ export const WORLDS = [
   },
   {
     id: 'space',
-    name: 'Star Bay',
+    name: '星空雪湾',
     enName: 'Starry Snow & Space',
-    grade: 'Aurora snow',
+    grade: '极光星道',
     icon: 'ic-moon',
-    desc: 'Glide across aurora snow and star tracks.',
+    desc: '滑行在极光雪原与璀璨星道上',
     accent: '#7c5cff',
     cardBg: 'linear-gradient(135deg, #6c63ff 0%, #3a86ff 100%)',
     theme: {
