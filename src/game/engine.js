@@ -144,8 +144,6 @@ export class RideEngine {
     this.roundStars = 0;
     this.answerStars = 0;
     this.roadStars = 0;
-    this.xpEarned = 0;
-    this.stageBefore = null;
     this.history = [];
 
     // 撞上障碍后的减速剩余秒数（见 HIT_SLOW_*）
@@ -182,8 +180,7 @@ export class RideEngine {
     const count = opts.count || ROUND_SIZE;
     if (opts.drillMistakes) {
       // 错题专练：只练错题本里的词。
-      // 错题本是「这场考试」的，所以专练跨当前档位——KET 的错题不会因为
-      // 切到了另一档就练不到。错题不足时用当前档位词库补齐，
+      // 错题本是「这场考试」的；错题不足时用整本词库按记忆曲线补齐，
       // 保证「专练」永远可进入（按钮不会点了没反应）。
       const wrongIds = this.store.getMistakeIds();
       const examWords = this.store.examWords;
@@ -201,7 +198,7 @@ export class RideEngine {
           .filter((w) => !wrongIds.has(w.id));
         chosen = [...drillWords, ...filler].slice(0, target);
       }
-      // 干扰项也取自整场考试：错题分散在各档位时，单档词库可能凑不齐选项
+      // 干扰项也取自整场考试，避免专练词库凑不齐选项
       this.questions = generateRoundQuestionsFromWords(chosen, examWords, this.store, chosen.length);
       this.isDrill = true;
     } else {
@@ -226,8 +223,6 @@ export class RideEngine {
     this.roundStars = 0;
     this.answerStars = 0;
     this.roadStars = 0;
-    this.xpEarned = 0;
-    this.stageBefore = this.store.getStageProgress(this.bank?.id);
     this.obstacleSlow = 0;
     this.pendingJump = false;
     this.history = [];
@@ -704,9 +699,6 @@ export class RideEngine {
       this.answerStars += earnedStars;
       this.roundStars += earnedStars;
 
-      // P3 伙伴成长：按题型深度积累亲密度经验
-      this.xpEarned += q.mode === 'spell_gap' ? 3 : q.mode === 'listen_zh' ? 2 : 1;
-
       if (!this.isFever) {
         this.feverCharge++;
         if (this.feverCharge >= 3) {
@@ -716,10 +708,6 @@ export class RideEngine {
           this.sound.setBgmFever(true);
           this.cb.onFloatingText('🌈 彩虹狂热！', '#ff6bcb');
         }
-      }
-
-      if (this.combo === 3 || this.combo === 6 || this.combo === 10) {
-        this.cb.onCompanionCheer?.({ combo: this.combo, word: q.wordItem.word });
       }
 
       this.world3d.rider.triggerCheer();
@@ -796,10 +784,6 @@ export class RideEngine {
 
     this.store.recordWorldResult(this.worldCfg.id, ratingStars, collectedStars);
 
-    // P3：结算增加出战伙伴亲密度经验（保底 +2，鼓励坚持骑完）
-    const growth = this.store.addCompanionXp(Math.max(2, this.xpEarned));
-    const stageAfter = this.store.getStageProgress(this.bank?.id);
-
     // 记进个人排行榜，名次按「本局耗时」算，越短越强。
     // 错题专练是练习模式（题量随错题数变化），不参与正式局的排名。
     const timeMs = Math.round(this.roundElapsed * 1000);
@@ -831,9 +815,6 @@ export class RideEngine {
       rank,
       elapsedSec: this.roundElapsed,
       timeMs,
-      growth,
-      stageBefore: this.stageBefore,
-      stageAfter,
     });
   }
 

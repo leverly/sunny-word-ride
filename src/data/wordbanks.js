@@ -1,11 +1,17 @@
 /**
- * 词库：两套剑桥考试词表（KET / A2 Key 与 PET / B1 Preliminary），各按难度分三档。
+ * 词库：两套剑桥考试词表（KET / A2 Key 与 PET / B1 Preliminary），每套考试一个词库。
  * 数据来源 ket-source.js / pet-source.js（均由脚本自动生成，勿手改）。
  *
- * 两级结构：
- *   exam（考试）  ket | pet          —— 首页切换，决定用哪套词
- *   tier（档位）  b1 | b2 | b3       —— 设置面板里选，决定该套词里的难度
- *   词库 id      `${exam}-${tier}`   —— 例如 'ket-b1'、'pet-b2'
+ * 结构：
+ *   exam（考试）  ket | pet   —— 首页切换，决定用哪套词
+ *   词库 id       `ket` / `pet`
+ *
+ * 曾经按上游的 `tag` 再分 b1/b2/b3 三档给玩家手动选，现已合并：
+ *   · 那个 tag 是「核心高频 / 中频主力 / 拓展词」的频段标注，不是难度梯度
+ *     （进阶档里混着 apple / cat / pen，冲刺档 59% 是短语）；
+ *   · 难度本来就由每个词的记忆盒子决定（看词选义 → 听音选义 → 挖空拼写）；
+ *   · 档位还会把复习队列切碎：切走的档位里的词再也不会到期复习。
+ * 现在 band 只作为内部出词顺序：新词先出 b1 高频词，短语（b3）最后。
  *
  * 词 id 带考试命名空间（`ket:apple` / `pet:apple`）：
  *   两套词表有 1626 个词重叠，但它们是两场不同的考试，掌握进度必须分开记。
@@ -22,6 +28,7 @@
  *   topics   所属话题 id 列表（可能为空数组）
  *   audio    音频路径（相对 public，如 'audio/ability-424dbe.mp3'）
  *   phrase   是否为短语（短语不做拼词小游戏）
+ *   band     内部出词顺序（b1 高频 → b2 中频 → b3 拓展/短语），不对外展示
  */
 import { PET_RAW, PET_AUDIO } from './pet-source.js';
 import { KET_RAW, KET_AUDIO } from './ket-source.js';
@@ -31,81 +38,26 @@ export const EXAMS = [
   {
     id: 'ket',
     name: 'KET',
-    fullName: '小学基础 A2',
+    fullName: 'A2 Key',
     icon: 'ic-school',
     accent: '#38b6ff',
-    desc: '剑桥 KET 词表，适合小学生起步与冲刺',
+    desc: 'Easier words — the A2 Key exam list.',
   },
   {
     id: 'pet',
     name: 'PET',
-    fullName: '高阶挑战 B1',
+    fullName: 'B1 Preliminary',
     icon: 'ic-medal',
     accent: '#2ec46a',
-    desc: '剑桥 PET 词表，词汇量更大、更具挑战',
+    desc: 'Harder words — the B1 Preliminary exam list.',
   },
 ];
 
-const TIERS = {
-  ket: [
-    {
-      id: 'b1',
-      name: '核心基础',
-      enName: 'A2 Core',
-      grade: 'KET · 必背核心',
-      icon: 'ic-school',
-      accent: '#2ec46a',
-      desc: '最常用的 KET 核心词，推荐从这里开始',
-    },
-    {
-      id: 'b2',
-      name: '进阶拓展',
-      enName: 'A2 Plus',
-      grade: 'KET · 阅读听力',
-      icon: 'ic-school',
-      accent: '#38b6ff',
-      desc: '覆盖阅读与听力的高频拓展词',
-    },
-    {
-      id: 'b3',
-      name: '冲刺高阶',
-      enName: 'A2 Sprint',
-      grade: 'KET · 冲刺提分',
-      icon: 'ic-school',
-      accent: '#a855f7',
-      desc: '更有挑战的提分进阶词',
-    },
-  ],
-  pet: [
-    {
-      id: 'b1',
-      name: '核心基础',
-      enName: 'B1 Core',
-      grade: 'PET · 必背核心',
-      icon: 'ic-medal',
-      accent: '#2ec46a',
-      desc: '最常用的 PET 核心词，推荐从这里开始',
-    },
-    {
-      id: 'b2',
-      name: '进阶拓展',
-      enName: 'B2 Plus',
-      grade: 'PET · 阅读听力',
-      icon: 'ic-medal',
-      accent: '#38b6ff',
-      desc: '覆盖阅读与听力的高频拓展词',
-    },
-    {
-      id: 'b3',
-      name: '冲刺高阶',
-      enName: 'B3 Sprint',
-      grade: 'PET · 冲刺提分',
-      icon: 'ic-medal',
-      accent: '#a855f7',
-      desc: '更有挑战的提分进阶词',
-    },
-  ],
-};
+/**
+ * 上游 tag → 出词顺序。b1 高频词先出，b2 中频次之，b3（大量是短语搭配）最后。
+ * 顺序不是难度：难度由记忆盒子决定，这里只保证「先学常用词」。
+ */
+const BANDS = ['b1', 'b2', 'b3'];
 
 export const DEFAULT_EXAM_ID = 'ket';
 
@@ -165,62 +117,66 @@ function makeWord(raw, examId, audioMap) {
     // 可选链：Node 里跑数据校验脚本时没有 import.meta.env，不能因此崩掉。
     audio: audioPath ? (import.meta.env?.BASE_URL || '') + audioPath : '',
     phrase: raw.t === 'phrase',
+    // 上游 tag 只是频段：未知值按中频处理，避免生成脏数据时整本词库出问题
+    band: BANDS.includes(raw.tag) ? raw.tag : 'b2',
     examId,
   };
 }
 
-/** 把一份原始词表按 tag 分档，生成该考试的三个词库 */
-function buildExamBanks(examId, rawList, audioMap) {
-  const byTier = { b1: [], b2: [], b3: [] };
-  for (const raw of rawList) {
-    const tier = byTier[raw.tag] ? raw.tag : 'b2';
-    byTier[tier].push(makeWord(raw, examId, audioMap));
-  }
-  return TIERS[examId].map((tier) => ({
-    ...tier,
-    id: `${examId}-${tier.id}`,
-    tier: tier.id,
-    examId,
-    words: byTier[tier.id],
-  }));
+/** 一份原始词表 → 该考试的整本词库；词按 band 排好序（高频在前，短语在后） */
+function buildExamBank(exam, rawList, audioMap) {
+  const words = rawList.map((raw) => makeWord(raw, exam.id, audioMap));
+  // 稳定排序：同 band 内保留源表顺序，词库内容可复现
+  words.sort((a, b) => BANDS.indexOf(a.band) - BANDS.indexOf(b.band));
+  return {
+    id: exam.id,
+    examId: exam.id,
+    name: `${exam.name} 词库`,
+    icon: exam.icon,
+    accent: exam.accent,
+    words,
+  };
 }
 
 const BANKS_BY_EXAM = {
-  ket: buildExamBanks('ket', KET_RAW, KET_AUDIO),
-  pet: buildExamBanks('pet', PET_RAW, PET_AUDIO),
+  ket: buildExamBank(EXAMS.find((e) => e.id === 'ket'), KET_RAW, KET_AUDIO),
+  pet: buildExamBank(EXAMS.find((e) => e.id === 'pet'), PET_RAW, PET_AUDIO),
 };
 
-/** 全部词库（两套考试 × 三档），顺序与 EXAMS 一致 */
-export const WORD_BANKS = EXAMS.flatMap((e) => BANKS_BY_EXAM[e.id]);
+/** 全部词库（每套考试一个），顺序与 EXAMS 一致 */
+export const WORD_BANKS = EXAMS.map((e) => BANKS_BY_EXAM[e.id]);
 
-/** 某个考试的全部词（三档合并，用于首页统计与干扰项兜底） */
+/** 某个考试的全部词（用于首页统计、出题与干扰项） */
 export const EXAM_WORDS = Object.fromEntries(
-  EXAMS.map((e) => [e.id, BANKS_BY_EXAM[e.id].flatMap((b) => b.words)]),
+  EXAMS.map((e) => [e.id, BANKS_BY_EXAM[e.id].words]),
 );
 
 export function getExamById(id) {
   return EXAMS.find((e) => e.id === id) || EXAMS[0];
 }
 
-/** 某个考试的三个档位词库 */
-export function getExamBanks(examId) {
+/** 某个考试的词库 */
+export function getExamBank(examId) {
   return BANKS_BY_EXAM[getExamById(examId).id];
 }
 
-/** 某个考试的默认档位（新考试第一次进入时用最基础的一档） */
+/** 词库 id 就是考试 id */
 export function getDefaultBankId(examId) {
-  return getExamBanks(examId)[0].id;
+  return getExamBank(examId).id;
 }
 
 /**
- * 按 id 取词库。兼容旧存档里的纯档位 id（'b1' / 'b2' / 'b3'）：
- * 那些存档全部来自 PET，直接映射成 'pet-b1' 之类。
+ * 按 id 取词库。
+ *
+ * 兼容旧存档：'b1' / 'b2' / 'b3' 与 'ket-b1' / 'pet-b2' 这些旧档位 id 全部来自
+ * 拆分前的结构，一律映射到所属考试（'pet-b1' → 'pet'，纯 'b3' → 'pet'）——
+ * 合并后词库不再分档，练过的词和盒子都按词 id 存着，换到整本词库照样接得上。
  */
 export function getBankById(id) {
-  if (!id) return BANKS_BY_EXAM[DEFAULT_EXAM_ID][0];
-  if (/^b[123]$/.test(id)) return getExamBanks('pet').find((b) => b.tier === id);
+  const legacy = /^b[123]$/.test(id) ? 'pet' : String(id || '').match(/^(ket|pet)-b[123]$/)?.[1];
+  if (legacy) return BANKS_BY_EXAM[legacy];
   const found = WORD_BANKS.find((b) => b.id === id);
-  return found || BANKS_BY_EXAM[DEFAULT_EXAM_ID][0];
+  return found || BANKS_BY_EXAM[DEFAULT_EXAM_ID];
 }
 
 /** 词库属于哪套考试（旧 id 也能正确解析） */

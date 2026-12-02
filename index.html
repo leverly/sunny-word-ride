@@ -5,8 +5,8 @@
     <!-- 允许缩放：maximum-scale/uiScalable 锁定会违反 WCAG 1.4.4，低视力儿童无法放大 -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="color-scheme" content="light" />
-    <meta name="description" content="Sunny Word Ride — 骑车穿越单词之门，在骑行中巩固英语词汇。" />
-    <title>阳光单词骑行 · 小学生 3D 单词冒险</title>
+    <meta name="description" content="Words Game — 骑车穿越单词之门，在骑行中巩固英语词汇。" />
+    <title>背单词这么有趣 · Words Game</title>
   <link rel="stylesheet" href="./src/ui/styles.css" />
 </head>
 <body>
@@ -214,44 +214,19 @@
           <span id="shop-entry-dot" class="shop-entry-dot hidden" aria-hidden="true"></span>
         </button>
         <div id="home-exam-switch" class="exam-switch" role="group" aria-label="切换 KET 或 PET 词库"></div>
-        <button id="btn-settings" class="icon-btn" title="设置与词库难度" aria-label="设置">
+        <button id="btn-settings" class="icon-btn" title="设置" aria-label="设置">
           <svg class="ic"><use href="#ic-sound"/></svg>
         </button>
       </div>
 
       <div class="home-main">
         <h1 class="game-title">
-          <span class="title-cn" aria-label="阳光单词骑行">
-            <span class="ch ch-1" style="--i:0">阳</span><span class="ch ch-2" style="--i:1">光</span><span class="ch ch-3" style="--i:2">单</span><span class="ch ch-4" style="--i:3">词</span><span class="ch ch-5" style="--i:4">骑</span><span class="ch ch-6" style="--i:5">行</span>
+          <span class="title-cn" aria-label="Words Game">
+            <span class="ch ch-1" style="--i:0">W</span><span class="ch ch-2" style="--i:1">o</span><span class="ch ch-3" style="--i:2">r</span><span class="ch ch-4" style="--i:3">d</span><span class="ch ch-5" style="--i:4">s</span><span class="ch ch-space" style="--i:5">&nbsp;</span><span class="ch ch-6" style="--i:6">G</span><span class="ch ch-7" style="--i:7">a</span><span class="ch ch-1" style="--i:8">m</span><span class="ch ch-2" style="--i:9">e</span>
           </span>
         </h1>
 
-        <!-- P1 冒险站点微目标 + P3 伙伴成长气泡 -->
-        <div class="home-meta-row">
-          <div id="home-stage-card" class="home-stage-card">
-            <div class="stage-top">
-              <span id="home-stage-label" class="stage-label">核心基础 · 第 1 站</span>
-              <span id="home-stage-count" class="stage-count">0 / 15 词</span>
-            </div>
-            <div class="stage-bar">
-              <div id="home-stage-fill" class="stage-fill" style="width: 0%"></div>
-            </div>
-            <div id="home-stage-sub" class="stage-sub">认识中 0 · 已掌握 0</div>
-          </div>
-
-          <div id="home-companion-card" class="home-companion-card">
-            <div class="comp-top">
-              <span id="home-comp-name" class="comp-name">皮卡丘</span>
-              <span id="home-comp-lv" class="comp-lv">Lv.1 初次同行</span>
-            </div>
-            <div class="comp-xp-bar">
-              <div id="home-comp-fill" class="comp-xp-fill" style="width: 0%"></div>
-            </div>
-            <p id="home-comp-quote" class="comp-quote">皮卡！今天也一起跨栏收单词吧！</p>
-          </div>
-        </div>
-
-        <!-- 场景（只换 3D 皮肤，与题目无关） -->
+        <!-- 场景（只换 3D 皮肤，与题目无关）—— 首页只留这一组选择 -->
         <div class="home-section">
           <div class="home-section-title"><svg class="ic"><use href="#ic-palette"/></svg>选择骑行场景</div>
           <div id="home-world-pills" class="world-pills" role="group" aria-label="选择骑行场景"></div>
@@ -329,13 +304,10 @@
         </div>
       </div>
 
-      <!-- P3 局内伙伴连击加油气泡 -->
-      <div id="companion-cheer" class="companion-cheer hidden" role="status" aria-live="polite">
-        <span id="companion-cheer-name" class="cc-name">皮卡丘</span>
-        <span id="companion-cheer-text" class="cc-text">皮卡皮卡！连击太帅啦！</span>
-      </div>
-
-      <div id="ride-tip" class="ride-tip hidden">← → 换道 · 空格/上滑跳过正确栏板 · 一次答对赚星星 · R 重听</div>
+      <!-- 底部没有按钮了：答案在路面立牌上，换好道、向上跳过去就是作答。
+           跳跃本身就是提交，所以既不需要 SUBMIT，也不需要独立的 JUMP。
+           停稳再跳和提前预跳都行，后者更省时间（耗时就是成绩）。 -->
+      <div id="ride-tip" class="ride-tip hidden">← → 换道 · 空格/上滑跳过对的那道栏 · 不用等停稳，骑到跟前按也来得及 · R 重听</div>
     </section>
 
     <!-- 4. Countdown Overlay -->
@@ -384,7 +356,7 @@
           </div>
           <button id="btn-pause-settings" class="pause-btn pause-btn-ghost">
             <svg class="ic pb-icon"><use href="#ic-sound"/></svg>
-            <span class="pb-text">词库与声音</span>
+            <span class="pb-text">声音与动画</span>
           </button>
         </div>
 
@@ -411,26 +383,6 @@
           <span class="result-dot">·</span>
           <span class="result-time-inline"><svg class="ic time-ic"><use href="#ic-stopwatch"/></svg><span id="res-time">0:00.0</span></span>
         </p>
-
-        <!-- P1 冒险站点推进条 -->
-        <div id="result-stage" class="result-stage hidden">
-          <div class="rs-top">
-            <span id="res-stage-label" class="rs-label">第 1 站进度</span>
-            <span id="res-stage-count" class="rs-count">0 / 15 词</span>
-          </div>
-          <div class="stage-bar">
-            <div id="res-stage-fill" class="stage-fill" style="width: 0%"></div>
-          </div>
-        </div>
-
-        <!-- P3 伙伴成长与鼓励语 -->
-        <div id="result-companion" class="result-companion hidden">
-          <div class="rc-head">
-            <span id="res-comp-name" class="rc-name">皮卡丘 Lv.1</span>
-            <span id="res-comp-gain" class="rc-gain">+10 亲密度</span>
-          </div>
-          <p id="res-comp-quote" class="rc-quote">皮卡！干得漂亮！</p>
-        </div>
 
         <!-- 速度荣誉：个人最快榜（降为辅助荣誉，不给生词期制造焦虑） -->
         <div id="result-rank" class="result-rank hidden" role="status" aria-live="polite">
@@ -514,19 +466,13 @@
       </div>
     </div>
 
-    <!-- 8. Settings Overlay（词库 + 三路音量 + 动效偏好） -->
+    <!-- 8. Settings Overlay（三路音量 + 动效偏好） -->
     <div id="settings-overlay" class="overlay hidden">
       <div class="settings-card">
         <div class="pause-badge">设置</div>
-        <h2 class="pause-title">词库与声音</h2>
+        <h2 class="pause-title">声音与动画</h2>
 
         <div class="settings-body">
-        <div class="settings-section">
-          <div class="settings-section-title"><svg class="ic"><use href="#ic-book-open"/></svg><span id="settings-bank-title">词库难度</span></div>
-          <div id="settings-bank-pills" class="bank-pills settings-bank-pills" role="group" aria-label="选择词库难度"></div>
-          <p class="settings-hint">切换后下一局生效 · KET 与 PET 进度各自独立保存</p>
-        </div>
-
         <div class="vol-rows">
           <label class="vol-row">
             <span class="vol-icon" aria-hidden="true"><svg class="ic"><use href="#ic-mic"/></svg></span>

@@ -3,22 +3,16 @@
 // 两套考试词库（KET / PET）的进度完全隔离：
 //   · 词 id 自带考试前缀（`ket:apple`），记忆曲线表与错题本天然按词库分开
 //   · 个人排行榜按考试各存一份，KET 的分不和 PET 的比
-//   · 当前档位按考试各记一份，来回切换不会丢失上次练到哪一档
+//   · 每套考试一本词库（原先把词表按频段拆成三档给玩家选，现已合并）
 import {
   DEFAULT_EXAM_ID,
   EXAM_WORDS,
   getBankById,
-  getDefaultBankId,
-  getExamBanks,
   getExamById,
   getExamIdOfBank,
 } from './wordbanks.js';
-import { getCompanionLevelInfo } from './customization.js';
 
 const STORAGE_KEY = 'sunny-word-ride:v1';
-
-// 每 15 个推进词为一个冒险站点，让小学生每 1–2 局都能点亮一个新站
-export const STAGE_SIZE = 15;
 
 // 个人排行榜最多保留的局数：再多也只是一串数字，还会把存档撑大
 const MAX_RUNS = 60;
@@ -69,15 +63,9 @@ function defaultState() {
     //   本局成绩 = 完成整局的耗时 timeMs，越短越强，排名按它从小到大算
     //   stars 是本局路上捡到的星星数（只做货币，不参与排名）
     runsByExam: { ket: [], pet: [] },
-    // 当前词库：examId 决定用哪套词，bankByExam 记住每套考试上次练到哪一档
+    // 当前词库：examId 决定用哪套词（每套考试一本词库，不再分档）
     examId: DEFAULT_EXAM_ID,
-    bankByExam: {
-      ket: getDefaultBankId('ket'),
-      pet: getDefaultBankId('pet'),
-    },
     worldId: 'forest', // 当前选择的 3D 场景（世界维度）
-    // 伙伴亲密度经验：按骑手与宠物 id 分别累计，随学习成长升级
-    companionXp: { riders: {}, pets: {} },
   };
 }
 
@@ -202,21 +190,14 @@ export class GameStore {
       const parsed = JSON.parse(raw);
       const base = defaultState();
 
-      // 当前词库：新存档是 examId + bankByExam；旧存档只有 wordBankId（'b1'/'b2'/'b3'）
-      const bankByExam = { ...base.bankByExam };
-      if (parsed.bankByExam && typeof parsed.bankByExam === 'object') {
-        for (const exam of Object.keys(base.bankByExam)) {
-          if (parsed.bankByExam[exam]) {
-            bankByExam[exam] = getBankById(parsed.bankByExam[exam]).id;
-          }
-        }
-      }
-      const legacyBank = parsed.wordBankId ? getBankById(parsed.wordBankId) : null;
-      if (legacyBank && !parsed.bankByExam) {
-        // 旧存档：把当时用的那一档记到它所属的考试下（旧档位全部来自 PET）
-        bankByExam[legacyBank.examId] = legacyBank.id;
-      }
-      const examId = getExamById(parsed.examId || legacyBank?.examId || base.examId).id;
+      // 当前词库：合并后词库 id 就是考试 id。
+      // 旧存档里的档位 id（'b1'/'b2'/'b3'、'ket-b2'）统一解析回所属考试：
+      // 记忆盒子按词 id 存，所以「练过一半的档位」并进整本词库后进度照旧接得上。
+      const legacyBankId = parsed.wordBankId
+        || (parsed.bankByExam?.[parsed.examId]);
+      const examId = getExamById(
+        parsed.examId || (legacyBankId ? getExamIdOfBank(legacyBankId) : base.examId)
+      ).id;
 
       // 排行榜：新存档按考试分开；旧存档是一条扁平 runs，归入 PET。
       // 旧的「按得分」局没有 timeMs，会被 sanitizeRuns 丢掉 —— 计时本位的榜
@@ -251,16 +232,12 @@ export class GameStore {
         mistakes: migrateWordKeys(parsed.mistakes),
         runsByExam,
         examId,
-        bankByExam,
         worldId: parsed.worldId || base.worldId,
-        companionXp: {
-          riders: { ...(parsed.companionXp?.riders || {}) },
-          pets: { ...(parsed.companionXp?.pets || {}) },
-        },
       };
-      // 旧字段不再使用，避免和新的两套结构并存造成歧义
+      // 旧字段不再使用，避免和新结构并存造成歧义
       delete data.runs;
       delete data.wordBankId;
+      delete data.bankByExam;
       return data;
     } catch {
       return defaultState();
@@ -283,22 +260,23 @@ export class GameStore {
   get equipped() { return this.data.equipped; }
   get worldId() { return this.data.worldId; }
 
-  // ── 词库：考试（KET/PET）与档位 ─────────────────────────────
+  // ── 词库：考试（KET / PET） ─────────────────────────────────
   get examId() { return this.data.examId; }
 
   get currentExam() { return getExamById(this.data.examId); }
 
-  /** 当前档位词库 id，如 'ket-b1' */
-  get wordBankId() { return this.data.bankByExam[this.data.examId]; }
+  /**
+   * 当前词库 id，等于考试 id（'ket' / 'pet'）。
+   * 保留这个名字是因为排行榜记录、结算卡片都在用它；值本身不再带档位。
+   */
+  get wordBankId() { return this.data.examId; }
 
   get currentBank() { return getBankById(this.wordBankId); }
 
   get currentWords() { return this.currentBank.words; }
 
-  /** 当前考试的全部词（三档合并）：首页统计与干扰项兜底用 */
+  /** 当前考试的全部词：首页统计、出题与干扰项都用它 */
   get examWords() { return EXAM_WORDS[this.data.examId] || []; }
-
-  get examBanks() { return getExamBanks(this.data.examId); }
 
   setWorldId(worldId) {
     if (!worldId || worldId === this.data.worldId) return;
@@ -306,22 +284,18 @@ export class GameStore {
     this.save();
   }
 
-  /** 切换考试（KET ↔ PET）：回到该考试上次练的那一档 */
+  /** 切换考试（KET ↔ PET）：两套词的进度、错题本、排行榜各自独立 */
   setExam(examId) {
     const id = getExamById(examId).id;
     if (id === this.data.examId) return;
     this.data.examId = id;
-    if (!this.data.bankByExam[id]) this.data.bankByExam[id] = getDefaultBankId(id);
     this.save();
   }
 
-  /** 切换档位；传入其他考试的档位时顺带切换考试 */
+  /** 按词库 id 切词库；词库 id 即考试 id，等同于 setExam（保留给旧调用点） */
   setWordBank(bankId) {
     if (!bankId) return;
-    const bank = getBankById(bankId);
-    this.data.examId = bank.examId;
-    this.data.bankByExam[bank.examId] = bank.id;
-    this.save();
+    this.setExam(getBankById(bankId).examId);
   }
 
   setSoundOn(on) {
@@ -423,8 +397,7 @@ export class GameStore {
   }
 
   /**
-   * 错题数量。默认统计当前考试的全部档位——
-   * 错题本是「这场考试的错题」，不会因为切了一档就看不见。
+   * 错题数量。默认统计当前考试——错题本本来就是「这场考试的错题」。
    */
   getMistakeCount(bankId) {
     const ids = new Set(Object.keys(this.data.mistakes));
@@ -433,7 +406,7 @@ export class GameStore {
     return getBankById(bankId).words.filter((w) => ids.has(w.id)).length;
   }
 
-  /** 错题本里的词 id 集合（默认当前考试的全部档位） */
+  /** 错题本里的词 id 集合（默认当前考试） */
   getMistakeIds(bankId) {
     const all = new Set(Object.keys(this.data.mistakes));
     if (!bankId) {
@@ -454,90 +427,6 @@ export class GameStore {
       const sc = this.data.wordSched[w.id];
       return sc && sc.box >= 3 && !this.data.mistakes[w.id];
     }).length;
-  }
-
-  /** 已学 / 认识中 = 至少首次答对过（box >= 1）且不在错题本里 */
-  getProgressedCount(bankId) {
-    const words = bankId ? getBankById(bankId).words : this.examWords;
-    return words.filter((w) => {
-      const sc = this.data.wordSched[w.id];
-      return sc && sc.box >= 1 && !this.data.mistakes[w.id];
-    }).length;
-  }
-
-  /**
-   * 当前档位的冒险站点微目标进度：每 STAGE_SIZE (15) 个推进词为 1 站。
-   * 把庞大的词库分母拆成触手可及的小站，孩子每局都能看到进度条明显推进。
-   */
-  getStageProgress(bankId = this.wordBankId) {
-    const bank = getBankById(bankId);
-    const totalWords = bank.words.length;
-    const progressed = this.getProgressedCount(bank.id);
-    const totalStages = Math.max(1, Math.ceil(totalWords / STAGE_SIZE));
-    const clearedStages = Math.min(totalStages, Math.floor(progressed / STAGE_SIZE));
-    const allCleared = progressed >= totalWords && totalWords > 0;
-    const stageIndex = allCleared ? totalStages : clearedStages + 1;
-    const stageCap = allCleared
-      ? STAGE_SIZE
-      : Math.min(STAGE_SIZE, totalWords - clearedStages * STAGE_SIZE);
-    const inStage = allCleared ? stageCap : progressed - clearedStages * STAGE_SIZE;
-    return {
-      bankName: bank.name,
-      progressed,
-      totalWords,
-      stageIndex,
-      totalStages,
-      inStage,
-      stageCap,
-      clearedStages,
-      allCleared,
-    };
-  }
-
-  /** 伙伴亲密度经验（slot: 'riders' | 'pets'） */
-  getCompanionXp(slot, id) {
-    return Number(this.data.companionXp?.[slot]?.[id]) || 0;
-  }
-
-  /** 当前出战骑手与伴飞宠物的等级信息 */
-  getActiveCompanionLevels() {
-    const riderId = this.data.equipped.rider;
-    const petId = this.data.equipped.pet;
-    return {
-      rider: getCompanionLevelInfo(this.getCompanionXp('riders', riderId)),
-      pet: getCompanionLevelInfo(this.getCompanionXp('pets', petId)),
-    };
-  }
-
-  /** 结算时给当前出战骑手与伴飞宠物增加亲密度经验 */
-  addCompanionXp(amount) {
-    const gain = Math.max(0, Math.round(Number(amount) || 0));
-    const riderId = this.data.equipped.rider;
-    const petId = this.data.equipped.pet;
-    if (!this.data.companionXp) this.data.companionXp = { riders: {}, pets: {} };
-    if (!this.data.companionXp.riders) this.data.companionXp.riders = {};
-    if (!this.data.companionXp.pets) this.data.companionXp.pets = {};
-
-    const riderBefore = getCompanionLevelInfo(this.getCompanionXp('riders', riderId));
-    const petBefore = getCompanionLevelInfo(this.getCompanionXp('pets', petId));
-
-    this.data.companionXp.riders[riderId] = riderBefore.xp + gain;
-    this.data.companionXp.pets[petId] = petBefore.xp + gain;
-    this.save();
-
-    const riderAfter = getCompanionLevelInfo(this.data.companionXp.riders[riderId]);
-    const petAfter = getCompanionLevelInfo(this.data.companionXp.pets[petId]);
-    return {
-      gain,
-      riderId,
-      petId,
-      riderBefore,
-      riderAfter,
-      riderLeveledUp: riderAfter.lv > riderBefore.lv,
-      petBefore,
-      petAfter,
-      petLeveledUp: petAfter.lv > petBefore.lv,
-    };
   }
 
   getWorldBestStars(worldId) {

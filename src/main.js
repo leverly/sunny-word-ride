@@ -30,7 +30,6 @@ function main() {
       onFeedback: (fb) => ui?.showFeedback(fb),
       onAnswerPhase: (phase) => ui?.setAnswerPhase(phase),
       onFloatingText: (text, color) => ui?.showFloatingText(text, color),
-      onCompanionCheer: (info) => ui?.showCompanionCheer(info),
       onResult: (res) => {
         ui?.showResult(res);
         // 护眼节律：局间才提示，绝不打断对局

@@ -225,6 +225,18 @@ function buildDistractorPool(words) {
 const REVIEW_MAX_RATIO = 0.3;
 
 /**
+ * 新词的出词顺序：先高频（b1），再中频（b2），最后短语/拓展（b3）。
+ * 同频段内随机。档位开关已经去掉，这条顺序就是原来的「先学核心词」，
+ * 区别是它不再挡住后面的词——高频词练完自动往下一段走。
+ */
+const BAND_ORDER = { b1: 0, b2: 1, b3: 2 };
+
+function shuffleFresh(fresh) {
+  // 先打乱再稳定排序：每个频段内随机，频段之间按 b1 → b2 → b3 排
+  return shuffle(fresh).sort((a, b) => (BAND_ORDER[a.band] ?? 1) - (BAND_ORDER[b.band] ?? 1));
+}
+
+/**
  * 按记忆曲线挑选本局要练的词，并按「学习优先级」排序。
  *
  * 顺序（不再整局打乱）：
@@ -293,7 +305,7 @@ export function pickStudyWords(words, store, count = 10, buffer = 0) {
   const reviewTake = Math.min(reviewCap, reviewPool.length);
   const takenReview = reviewPool.slice(0, reviewTake);
 
-  const freshShuffled = shuffle(fresh);
+  const freshShuffled = shuffleFresh(fresh);
   const takenFresh = freshShuffled.slice(0, Math.min(total - takenReview.length, freshShuffled.length));
 
   const used = new Set([...takenReview, ...takenFresh].map((w) => w.id));

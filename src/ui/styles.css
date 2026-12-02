@@ -143,7 +143,6 @@ html, body {
 }
 
 .screen button,
-.screen .bank-pill,
 .screen .world-pill,
 .screen .speed-pill {
   pointer-events: auto;
@@ -463,103 +462,6 @@ html, body {
   background: rgba(255, 209, 102, 0.18);
   border: 2px solid rgba(255, 233, 168, 0.55);
   text-shadow: 0 1px 4px rgba(10, 18, 45, 0.5);
-}
-
-.bank-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.bank-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  border: 3px solid transparent;
-  background: #eef2ff;
-  color: var(--navy);
-  font-family: inherit;
-  font-weight: 800;
-  font-size: 13.5px;
-  padding: 6px 12px;
-  border-radius: 999px;
-  cursor: pointer;
-  transition: transform 0.14s ease, box-shadow 0.14s ease, background 0.14s ease;
-}
-
-.bank-pill small {
-  font-size: 11px;
-  font-weight: 800;
-  opacity: 0.65;
-  background: rgba(0, 0, 0, 0.06);
-  padding: 1px 6px;
-  border-radius: 999px;
-}
-
-.bank-pill:hover {
-  transform: translateY(-2px);
-  background: #e2e8ff;
-}
-
-.bank-pill.active {
-  background: var(--bank-accent, #38b6ff);
-  border-color: #ffffff;
-  color: #ffffff;
-  box-shadow: 0 4px 14px rgba(56, 182, 255, 0.4);
-}
-
-.bank-pill.active small {
-  background: rgba(255, 255, 255, 0.28);
-  opacity: 1;
-}
-
-/* 设置面板里的词库选择：三列等宽，与音量区同宽 */
-.bank-pills.settings-bank-pills {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  width: 100%;
-}
-
-.settings-bank-pills .bank-pill {
-  justify-content: center;
-  padding: 8px 8px;
-  font-size: 12.5px;
-  border-width: 2px;
-  min-width: 0;
-  /* 三档词库名都不该折行——宁可卡片加宽，也不要 B2 / Plus 上下断开 */
-  white-space: nowrap;
-}
-
-.settings-bank-pills .bank-pill > span,
-.settings-bank-pills .bank-pill small {
-  white-space: nowrap;
-}
-
-.bank-pill-badge .ic {
-  width: 1.1em;
-  height: 1.1em;
-  vertical-align: -0.18em;
-}
-
-.settings-bank-pills .bank-pill-badge,
-.settings-bank-pills .bank-pill small {
-  flex-shrink: 0;
-}
-
-.settings-bank-pills .bank-pill small {
-  font-size: 10px;
-}
-
-/* 极窄屏兜底：宽度实在不够时允许词量徽章换到下一行，
-   但名称本身仍不折行（绝不出现 B2 / Plus 上下断开） */
-@media (max-width: 380px) {
-  .settings-bank-pills .bank-pill {
-    flex-wrap: wrap;
-    row-gap: 1px;
-    padding: 6px 4px;
-    font-size: 11.5px;
-  }
 }
 
 /* 首页顶栏的考试切换：KET / PET 两颗药丸。
@@ -1879,7 +1781,7 @@ html, body {
 .compact-ui .home-main { margin: auto 0 clamp(20px, calc(var(--vp-h, 390px) * 0.085), 56px); }
 .compact-ui .home-section { margin-top: clamp(8px, calc(var(--vp-h, 390px) * 0.11), 60px); }
   /* 竖屏时画面被旋转，vw 对应的是旋转前的物理宽度，必须用 --vp-w 才是逻辑宽度 */
-.compact-ui .bank-pill { font-size: 12px; padding: 5px 9px; }.compact-ui .bank-pill small { font-size: 10px; }.compact-ui .btn-xl { font-size: 20px; padding: 10px 30px; }.compact-ui .pill-badge { font-size: 14px; padding: 5px 12px; }.compact-ui .icon-btn { width: 38px; height: 38px; font-size: 17px; }
+.compact-ui .btn-xl { font-size: 20px; padding: 10px 30px; }.compact-ui .pill-badge { font-size: 14px; padding: 5px 12px; }.compact-ui .icon-btn { width: 38px; height: 38px; font-size: 17px; }
   /* 考试切换在矮横屏下收窄：顶栏还要并排放星星 / 词量 / 错题三个徽章 */
 .compact-ui .exam-switch { padding: 3px; border-width: 2px; }.compact-ui .exam-pill { font-size: 12.5px; padding: 5px 10px; gap: 4px; }.compact-ui .exam-pill-tag { font-size: 9px; }
   /* 窄屏（逻辑宽 < 640）：顶栏一行放不下「KET A2 Key / PET B1 Preliminary」这种全称，
@@ -2761,52 +2663,13 @@ html, body {
   margin-top: 4px;
 }
 
-.settings-section {
-  margin: 14px 0 4px;
-  text-align: left;
-}
-
-/* 小号全大写标签里的图标要放大一档才认得出（书本 15px 会被看成暂停键） */
-.settings-section-title .ic {
-  width: 1.45em;
-  height: 1.45em;
-  /* .ic 默认 display:block，在居中标题里会独占一行并甩到最左，这里改回行内 */
-  display: inline-block;
-  vertical-align: -0.34em;
-}
-
-.settings-section-title {
-  /* .ic 是 display:block，这里用 flex 让图标与文字同一行居中 */
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  font-size: 11.5px;
-  font-weight: 900;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: #7c8aa5;
-  margin-bottom: 8px;
-  text-align: center;
-}
-
-.settings-hint {
-  margin-top: 7px;
-  font-size: 10.5px;
-  font-weight: 800;
-  color: #94a3b8;
-  text-align: center;
-}
-
-/* 矮横屏（手机横放）：压缩纵向留白，但保持词库一行不折行 */
+/* 矮横屏（手机横放）：压缩纵向留白 */
 .compact-ui .settings-card {
   width: min(560px, calc(var(--vp-w, 844px) * 0.94));
   padding: 18px 18px 12px;
   border-radius: 24px;
 }
 .compact-ui .settings-card .pause-title { font-size: 21px; margin-top: 2px; }
-.compact-ui .settings-section { margin: 8px 0 2px; }
-.compact-ui .settings-hint { margin-top: 5px; }
 .compact-ui .vol-rows { gap: 7px; margin: 10px 0 8px; }
 .compact-ui .vol-row,
 .compact-ui .toggle-row { font-size: 12.5px; }
@@ -2946,108 +2809,9 @@ html, body {
 /* 焦点可见性（键盘可达性，WCAG 2.4.7） */
 .screen button:focus-visible,
 .world-pill:focus-visible,
-.bank-pill:focus-visible,
 .vol-slider:focus-visible {
   outline: 4px solid #1d4ed8;
   outline-offset: 3px;
-}
-
-/* =====================================================================
-   P1 冒险站点微目标卡 + P3 伙伴成长卡（首页）
-   ===================================================================== */
-.home-meta-row {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  width: min(640px, 94vw);
-  margin: 0 auto 6px;
-}
-
-.home-stage-card,
-.home-companion-card {
-  background: rgba(255, 255, 255, 0.9);
-  backdrop-filter: blur(8px);
-  border: 2.5px solid rgba(255, 255, 255, 0.95);
-  border-radius: 18px;
-  padding: 10px 14px;
-  box-shadow: 0 6px 18px rgba(24, 34, 72, 0.14);
-  text-align: left;
-}
-
-.stage-top,
-.comp-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 6px;
-}
-
-.stage-label,
-.comp-name {
-  font-size: 13px;
-  font-weight: 800;
-  color: #1f2a44;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.stage-count {
-  font-size: 13px;
-  font-weight: 800;
-  color: #ff7b00;
-  white-space: nowrap;
-}
-
-.comp-lv {
-  font-size: 11.5px;
-  font-weight: 800;
-  color: #7c3aed;
-  background: #f3e8ff;
-  padding: 2px 8px;
-  border-radius: 999px;
-  white-space: nowrap;
-}
-
-.stage-bar,
-.comp-xp-bar {
-  width: 100%;
-  height: 8px;
-  border-radius: 999px;
-  background: #e5ebf5;
-  overflow: hidden;
-}
-
-.stage-fill {
-  height: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #ff9f1c, #ffbf3f, #2ec46a);
-  transition: width 0.4s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.comp-xp-fill {
-  height: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #8b5cf6, #ec4899);
-  transition: width 0.4s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.stage-sub,
-.comp-quote {
-  margin: 5px 0 0;
-  font-size: 12px;
-  font-weight: 700;
-  color: #52627a;
-  line-height: 1.3;
-}
-
-.comp-quote {
-  color: #394867;
-  display: -webkit-box;
-  -webkit-line-clamp: 1;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
 }
 
 /* =====================================================================
@@ -3075,60 +2839,7 @@ html, body {
 }
 
 /* =====================================================================
-   P3 局内连击加油气泡
-   ===================================================================== */
-.companion-cheer {
-  position: fixed;
-  left: 50%;
-  bottom: max(46px, env(safe-area-inset-bottom, 0px) + 38px);
-  transform: translateX(-50%);
-  z-index: 25;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 16px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.94);
-  border: 2.5px solid #c4b5fd;
-  box-shadow: 0 8px 24px rgba(76, 29, 149, 0.22);
-  pointer-events: none;
-  max-width: min(90vw, 440px);
-}
-
-.companion-cheer.hidden {
-  display: none;
-}
-
-.companion-cheer.pop {
-  animation: cheerPop 0.34s cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-
-@keyframes cheerPop {
-  from { opacity: 0; transform: translate(-50%, 14px) scale(0.92); }
-  to   { opacity: 1; transform: translate(-50%, 0) scale(1); }
-}
-
-.cc-name {
-  font-size: 12px;
-  font-weight: 900;
-  color: #6d28d9;
-  background: #f3e8ff;
-  padding: 2px 8px;
-  border-radius: 999px;
-  white-space: nowrap;
-}
-
-.cc-text {
-  font-size: 13.5px;
-  font-weight: 800;
-  color: #1f2a44;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* =====================================================================
-   P1 + P3 结算页新布局（学习质量主指标 + 站点进度 + 伙伴成长）
+   结算页布局（学习质量主指标：一次答对 + 星星）
    ===================================================================== */
 .result-hero-line {
   display: flex;
@@ -3177,83 +2888,6 @@ html, body {
   height: 14px;
 }
 
-.result-stage,
-.result-companion {
-  width: 100%;
-  border-radius: 14px;
-  padding: 9px 12px;
-  margin-bottom: 8px;
-  text-align: left;
-}
-
-.result-stage {
-  background: #fff8eb;
-  border: 1.5px solid #fde68a;
-}
-
-.result-stage.is-cleared {
-  background: #ecfdf5;
-  border-color: #6ee7b7;
-}
-
-.rs-top,
-.rc-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 5px;
-}
-
-.rs-label {
-  font-size: 12.5px;
-  font-weight: 800;
-  color: #92400e;
-}
-
-.result-stage.is-cleared .rs-label {
-  color: #065f46;
-}
-
-.rs-count {
-  font-size: 12.5px;
-  font-weight: 800;
-  color: #d97706;
-}
-
-.result-companion {
-  background: #f5f3ff;
-  border: 1.5px solid #ddd6fe;
-}
-
-.result-companion.is-levelup {
-  background: linear-gradient(135deg, #f5f3ff, #fdf2f8);
-  border-color: #c084fc;
-}
-
-.rc-name {
-  font-size: 12.5px;
-  font-weight: 900;
-  color: #5b21b6;
-}
-
-.rc-gain {
-  font-size: 11.5px;
-  font-weight: 800;
-  color: #ffffff;
-  background: linear-gradient(90deg, #8b5cf6, #ec4899);
-  padding: 2px 8px;
-  border-radius: 999px;
-  white-space: nowrap;
-}
-
-.rc-quote {
-  margin: 0;
-  font-size: 12.5px;
-  font-weight: 700;
-  color: #3b4863;
-}
-
 .shop-thumb.is-bike .shop-thumb-img {
   transform: scale(1.12);
 }
@@ -3274,74 +2908,8 @@ html, body {
   margin-top: 4px;
 }
 
-.compact-ui .home-meta-row {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-  width: min(520px, calc(var(--vp-w, 600px) * 0.92));
-  margin: 0 auto 2px;
-}
-
-.compact-ui .home-stage-card,
-.compact-ui .home-companion-card {
-  padding: 5px 9px;
-  border-radius: 13px;
-}
-
-.compact-ui .stage-top,
-.compact-ui .comp-top {
-  margin-bottom: 3px;
-}
-
-.compact-ui .stage-label,
-.compact-ui .comp-name,
-.compact-ui .stage-count {
-  font-size: 11.5px;
-}
-
-.compact-ui .comp-lv {
-  font-size: 10px;
-  padding: 1px 6px;
-}
-
-.compact-ui .stage-sub,
-.compact-ui .comp-quote {
-  display: none;
-}
-
 @media (max-width: 680px), (max-height: 540px) {
-  .home-meta-row {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px;
-    width: min(520px, 94vw);
-    margin-bottom: 4px;
-  }
-  .home-stage-card,
-  .home-companion-card {
-    padding: 6px 9px;
-    border-radius: 14px;
-  }
-  .stage-label,
-  .comp-name,
-  .stage-count {
-    font-size: 11.5px;
-  }
-  .comp-lv {
-    font-size: 10px;
-    padding: 1px 6px;
-  }
-  .stage-sub,
-  .comp-quote {
-    font-size: 11px;
-    margin-top: 3px;
-  }
   .result-hero-line {
     font-size: 18px;
-  }
-}
-
-@media (max-height: 460px) {
-  .stage-sub,
-  .comp-quote {
-    display: none;
   }
 }

@@ -1,6 +1,6 @@
 import { WORLDS } from '../data/worlds.js';
-import { EXAMS, getExamBanks, getExamById } from '../data/wordbanks.js';
-import { RIDERS, BIKES, PETS, getCompanionDialogue } from '../data/customization.js';
+import { EXAMS } from '../data/wordbanks.js';
+import { RIDERS, BIKES, PETS } from '../data/customization.js';
 import { FireworksShow } from './fireworks.js';
 import { PetThumbRenderer, petFallbackSVG } from './petThumbs.js';
 
@@ -98,17 +98,6 @@ export class UIController {
       resPoints: byId('res-points'),
       resStarBreakdown: byId('res-star-breakdown'),
       resTime: byId('res-time'),
-      resultStage: byId('result-stage'),
-      resStageLabel: byId('res-stage-label'),
-      resStageCount: byId('res-stage-count'),
-      resStageFill: byId('res-stage-fill'),
-      resultCompanion: byId('result-companion'),
-      resCompName: byId('res-comp-name'),
-      resCompGain: byId('res-comp-gain'),
-      resCompQuote: byId('res-comp-quote'),
-      companionCheer: byId('companion-cheer'),
-      companionCheerName: byId('companion-cheer-name'),
-      companionCheerText: byId('companion-cheer-text'),
       resultRank: byId('result-rank'),
       rankLabel: byId('rank-label'),
       rankPos: byId('rank-pos'),
@@ -503,7 +492,6 @@ export class UIController {
     this.renderShopTabs();
     this.animateStat('home-stars', this.store.stars, 'star-bank');
     this.refreshShopDot();
-    this.renderHomeCompanion();
   }
 
   /**
@@ -564,48 +552,6 @@ export class UIController {
     this.refreshMistakePill();
     this.renderBankPills(); // 内含考试切换器 + 档位药丸
     this.renderWorldPills();
-    this.renderHomeStage();
-    this.renderHomeCompanion();
-  }
-
-  /** P1 冒险站点微目标进度卡：把大词库拆成每 15 词一个可点亮的站点 */
-  renderHomeStage() {
-    const sp = this.store.getStageProgress();
-    const label = document.getElementById('home-stage-label');
-    const count = document.getElementById('home-stage-count');
-    const fill = document.getElementById('home-stage-fill');
-    const sub = document.getElementById('home-stage-sub');
-    if (label) {
-      label.textContent = sp.allCleared
-        ? `${sp.bankName} · 全部 ${sp.totalStages} 站通关！`
-        : `${sp.bankName} · 第 ${sp.stageIndex} 站 / 共 ${sp.totalStages} 站`;
-    }
-    if (count) count.textContent = `${sp.inStage} / ${sp.stageCap} 词`;
-    if (fill) {
-      const pct = Math.min(100, Math.round((sp.inStage / Math.max(1, sp.stageCap)) * 100));
-      fill.style.width = `${pct}%`;
-    }
-    if (sub) {
-      const mastered = this.store.getMasteredCount(this.store.wordBankId);
-      sub.textContent = `认识中 ${sp.progressed} · 已掌握 ${mastered}`;
-    }
-  }
-
-  /** P3 伙伴成长卡：展示当前出战骑手的亲密度等级、经验条与专属问候 */
-  renderHomeCompanion() {
-    const riderId = this.store.equipped.rider;
-    const riderCfg = RIDERS.find((r) => r.id === riderId) || RIDERS[0];
-    const levels = this.store.getActiveCompanionLevels();
-    const info = levels.rider;
-
-    const nameEl = document.getElementById('home-comp-name');
-    const lvEl = document.getElementById('home-comp-lv');
-    const fillEl = document.getElementById('home-comp-fill');
-    const quoteEl = document.getElementById('home-comp-quote');
-    if (nameEl) nameEl.textContent = riderCfg.name;
-    if (lvEl) lvEl.textContent = `Lv.${info.lv} ${info.title}`;
-    if (fillEl) fillEl.style.width = `${Math.round(info.progress * 100)}%`;
-    if (quoteEl) quoteEl.textContent = getCompanionDialogue(riderCfg.id, 'home');
   }
 
   /**
@@ -678,10 +624,9 @@ export class UIController {
     if (pill) pill.classList.toggle('has-mistakes', n > 0);
   }
 
-  // 首页考试切换（KET / PET）+ 设置面板档位切换
+  // 首页考试切换（KET / PET）
   renderBankPills() {
     this.renderExamSwitch();
-    this.renderSettingsBankPills();
   }
 
   /**
@@ -720,45 +665,16 @@ export class UIController {
     });
   }
 
-  /** 设置面板里的档位选择器：只列当前考试的三个档位（含词量） */
-  renderSettingsBankPills() {
-    const container = document.getElementById('settings-bank-pills');
-    if (!container) return;
-    container.innerHTML = '';
-    const exam = getExamById(this.store.examId);
-    const titleEl = document.getElementById('settings-bank-title');
-    if (titleEl) titleEl.textContent = `${exam.name} 词库档位`;
-
-    getExamBanks(exam.id).forEach((b) => {
-      const btn = document.createElement('button');
-      const active = b.id === this.store.wordBankId;
-      btn.className = `bank-pill ${active ? 'active' : ''}`;
-      btn.style.setProperty('--bank-accent', b.accent);
-      btn.setAttribute('aria-pressed', String(active));
-      btn.innerHTML = `<span class="bank-pill-badge"><svg class="ic"><use href="#${b.icon}"/></svg></span><span>${b.name}</span><small>${b.words.length}</small>`;
-      btn.addEventListener('click', () => {
-        if (b.id === this.store.wordBankId) return;
-        this.sound.unlock();
-        this.sound.playClick();
-        this.store.setWordBank(b.id);
-        this.renderBankPills();
-        this.refreshHomeStatsOnly();
-      });
-      container.appendChild(btn);
-    });
-  }
-
   /**
    * 首页三项统计的「当前词库视角」刷新：总数、已掌握、错题。
    *
-   * 切考试和切档位都走这里——两套考试的进度本来就分开存，
+   * 切考试走这里——两套考试的进度本来就分开存，
    * 所以切换后必须把三个数字一起换成新词库的，不能只刷新其中一两个。
    */
   refreshHomeStatsOnly() {
     document.getElementById('home-total').textContent = String(this.store.examWords.length);
     this.animateStat('home-mastered', this.store.getMasteredCount(), 'word-bank');
     this.refreshMistakePill();
-    this.renderHomeStage();
   }
 
   /**
@@ -1097,23 +1013,6 @@ export class UIController {
     setTimeout(() => el.remove(), text.length > 8 ? 1500 : 1100);
   }
 
-  /** P3 局内连击加油气泡：3 / 6 / 10 连击时由出战骑手送上专属鼓励 */
-  showCompanionCheer({ combo }) {
-    const box = this.el.companionCheer;
-    if (!box) return;
-    const riderCfg = RIDERS.find((r) => r.id === this.store.equipped.rider) || RIDERS[0];
-    if (this.el.companionCheerName) this.el.companionCheerName.textContent = riderCfg.name;
-    if (this.el.companionCheerText) {
-      this.el.companionCheerText.textContent = getCompanionDialogue(riderCfg.id, 'combo', combo);
-    }
-    box.classList.remove('hidden');
-    box.classList.remove('pop');
-    void box.offsetWidth;
-    box.classList.add('pop');
-    clearTimeout(this._cheerTimer);
-    this._cheerTimer = setTimeout(() => box.classList.add('hidden'), 2400);
-  }
-
   showResult(res) {
     this.lastPlayedWorld = res.worldCfg;
 
@@ -1124,8 +1023,6 @@ export class UIController {
       this.el.resStarBreakdown.textContent = `答题 +${res.answerStars ?? 0} ⭐ · 赛道 +${res.roadStars ?? 0} ⭐`;
     }
 
-    this.renderResultStage(res.stageBefore, res.stageAfter);
-    this.renderResultCompanion(res);
     this.renderRank(res.rank);
     this.renderMistakes(res.history || []);
 
@@ -1136,59 +1033,9 @@ export class UIController {
     this.showScreen('result');
     this.playResultAnimations(res);
 
-    // 破纪录或满星且通关站点时放烟花
-    const stageCleared = res.stageBefore && res.stageAfter && res.stageAfter.clearedStages > res.stageBefore.clearedStages;
-    if ((res.rank && res.rank.isBest && res.rank.total > 1) || stageCleared) this.fireworks.play();
+    // 破纪录才放烟花（且不是第一局：人人都是第一的时候放烟花就不值钱了）
+    if (res.rank && res.rank.isBest && res.rank.total > 1) this.fireworks.play();
     else this.fireworks.stop();
-  }
-
-  /** P1 结算站点推进条 */
-  renderResultStage(before, after) {
-    const box = this.el.resultStage;
-    if (!box || !after) {
-      box?.classList.add('hidden');
-      return;
-    }
-    box.classList.remove('hidden');
-    const clearedNew = before && after.clearedStages > before.clearedStages;
-    box.classList.toggle('is-cleared', Boolean(clearedNew));
-    if (this.el.resStageLabel) {
-      this.el.resStageLabel.textContent = clearedNew
-        ? `🎉 点亮第 ${before.stageIndex} 站！进入第 ${after.stageIndex} 站`
-        : `${after.bankName} · 第 ${after.stageIndex} 站进度`;
-    }
-    if (this.el.resStageCount) {
-      this.el.resStageCount.textContent = `${after.inStage} / ${after.stageCap} 词`;
-    }
-    if (this.el.resStageFill) {
-      const pct = Math.min(100, Math.round((after.inStage / Math.max(1, after.stageCap)) * 100));
-      this.el.resStageFill.style.width = `${pct}%`;
-    }
-  }
-
-  /** P3 结算伙伴成长与鼓励语 */
-  renderResultCompanion(res) {
-    const box = this.el.resultCompanion;
-    const growth = res.growth;
-    if (!box || !growth) {
-      box?.classList.add('hidden');
-      return;
-    }
-    box.classList.remove('hidden');
-    const riderCfg = RIDERS.find((r) => r.id === growth.riderId) || RIDERS[0];
-    box.classList.toggle('is-levelup', Boolean(growth.riderLeveledUp));
-    if (this.el.resCompName) {
-      this.el.resCompName.textContent = growth.riderLeveledUp
-        ? `${riderCfg.name} 升级啦！Lv.${growth.riderBefore.lv} → Lv.${growth.riderAfter.lv}（${growth.riderAfter.title}）`
-        : `${riderCfg.name} Lv.${growth.riderAfter.lv} · ${growth.riderAfter.title}`;
-    }
-    if (this.el.resCompGain) {
-      this.el.resCompGain.textContent = `+${growth.gain} 亲密度`;
-    }
-    if (this.el.resCompQuote) {
-      const mood = res.ratingStars >= 2 ? 'win' : 'encourage';
-      this.el.resCompQuote.textContent = getCompanionDialogue(riderCfg.id, mood, res.correctCount);
-    }
   }
 
   /**
