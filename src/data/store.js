@@ -606,7 +606,9 @@ export class GameStore {
    * 孩子看到「这次排在谁后面、差多少」比只看一个名次更有实感。
    */
   getRunRank(run, examId = getExamIdOfBank(run.bankId)) {
-    const runs = this._runsOf(examId);
+    // 只和同题量的历史局比耗时（15 题新局不和旧版 30 题混排，避免少做一半题误报破纪录）
+    const runTotal = Number(run.total) || 15;
+    const runs = this._runsOf(examId).filter((r) => (Number(r.total) || 30) === runTotal);
     const rt = Number(run.timeMs) || 0;
     const rc = Number(run.correct) || 0;
     let ahead = 0;
