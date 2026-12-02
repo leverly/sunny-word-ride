@@ -218,7 +218,7 @@ export function getDefaultBankId(examId) {
  */
 export function getBankById(id) {
   if (!id) return BANKS_BY_EXAM[DEFAULT_EXAM_ID][0];
-  if (/^b[123]$/.test(id)) return getExamBanks(DEFAULT_EXAM_ID).find((b) => b.tier === id);
+  if (/^b[123]$/.test(id)) return getExamBanks('pet').find((b) => b.tier === id);
   const found = WORD_BANKS.find((b) => b.id === id);
   return found || BANKS_BY_EXAM[DEFAULT_EXAM_ID][0];
 }
