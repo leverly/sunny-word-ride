@@ -212,7 +212,7 @@ export class World3D {
       this.extras.update(
         dt, time, speed, this.curveX, this.curveY,
         this.riderX, this.rider.jumpY,
-        { onStar, onRamp, onBoostPad, onConeJump, onConeBump, onBarrierHit },
+        { targetLane, onStar, onRamp, onBoostPad, onConeJump, onConeBump, onBarrierHit },
       );
     }
 

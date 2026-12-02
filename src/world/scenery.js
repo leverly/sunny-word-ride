@@ -525,6 +525,7 @@ export class SceneryManager {
       }
 
       slice.userData.baseZ = baseZ;
+      slice.position.set(0, 0, baseZ);
       this.group.add(slice);
       this.roadSlices.push(slice);
     }
@@ -558,6 +559,7 @@ export class SceneryManager {
         prop.userData.z = z;
         prop.userData.side = side;
         prop.userData.farShadow = band !== 'far';
+        prop.position.set(prop.userData.sideX, prop.userData.lift || 0, z);
         this.group.add(prop);
         this.props.push(prop);
       }
