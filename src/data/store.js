@@ -100,6 +100,24 @@ const CAT_RIDER_IDS = new Set([
  *
  * 幂等：迁移后再读一次存档不会有任何变化，因为 pets 里已经没有 cat-* 了。
  */
+// 下架的兔子/动物/猫咪骑手原价：迁移移除时把已花星星全额退还给玩家
+const RETIRED_RIDER_COSTS = {
+  panda: 25,
+  dino: 50,
+  'cat-orange': 15,
+  'cat-cow': 30,
+  'cat-black': 45,
+  'cat-calico': 60,
+  'cat-siamese': 80,
+  'cat-persian': 100,
+  'bunny-lop': 60,
+  'bunny-rex': 75,
+  'bunny-dwarf': 90,
+  'bunny-dutch': 110,
+  'bunny-lion': 135,
+  'bunny-snow': 160,
+};
+
 function migrateCatSlots(parsed) {
   const base = defaultState();
   const riders = [...(parsed.unlocked?.riders || base.unlocked.riders)];
@@ -124,17 +142,27 @@ function migrateCatSlots(parsed) {
     'pikachu', 'nick', 'minion', 'qiqiang',
     'snowwhite', 'spiderman', 'ultraman', 'elsa',
   ]);
-  const filteredRiders = newRiders.filter((id) => VALID_HERO_IDS.has(id));
+  const uniqueRiders = [...new Set(newRiders)];
+  let refundStars = 0;
+  const filteredRiders = [];
+  for (const id of uniqueRiders) {
+    if (VALID_HERO_IDS.has(id)) {
+      filteredRiders.push(id);
+    } else if (RETIRED_RIDER_COSTS[id]) {
+      refundStars += RETIRED_RIDER_COSTS[id];
+    }
+  }
   if (!filteredRiders.includes('pikachu')) filteredRiders.unshift('pikachu');
   if (!VALID_HERO_IDS.has(equipped.rider)) equipped.rider = 'pikachu';
 
   return {
     unlocked: {
-      riders: [...new Set(filteredRiders)],
+      riders: filteredRiders,
       bikes: parsed.unlocked?.bikes || base.unlocked.bikes,
       pets: [...new Set(newPets)],
     },
     equipped,
+    refundStars,
   };
 }
 
@@ -203,6 +231,7 @@ export class GameStore {
       const data = {
         ...base,
         ...parsed,
+        stars: (Number(parsed.stars) || 0) + (migrated.refundStars || 0),
         equipped: { ...base.equipped, ...(migrated.equipped || {}) },
         unlocked: {
           riders: migrated.unlocked.riders,
