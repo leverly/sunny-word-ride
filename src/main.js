@@ -96,7 +96,7 @@ function main() {
     } else if (k === 'escape' || k === 'p') {
       if (engine.state === 'riding') {
         engine.pause();
-        document.getElementById('pause-overlay').classList.remove('hidden');
+        ui.showPause();
       } else if (engine.state === 'paused') {
         document.getElementById('pause-overlay').classList.add('hidden');
         engine.resume();
