@@ -525,6 +525,7 @@ export class SceneryManager {
       }
 
       slice.userData.baseZ = baseZ;
+      slice.position.set(0, 0, baseZ);
       this.group.add(slice);
       this.roadSlices.push(slice);
     }
@@ -558,6 +559,7 @@ export class SceneryManager {
         prop.userData.z = z;
         prop.userData.side = side;
         prop.userData.farShadow = band !== 'far';
+        prop.position.set(prop.userData.sideX, prop.userData.lift || 0, z);
         this.group.add(prop);
         this.props.push(prop);
       }
@@ -572,7 +574,7 @@ export class SceneryManager {
     for (let i = 0; i < PCOUNT; i++) {
       pos[i * 3] = (Math.random() - 0.5) * 34;
       pos[i * 3 + 1] = 0.8 + Math.random() * 12;
-      pos[i * 3 + 2] = 6 - Math.random() * 90;
+      pos[i * 3 + 2] = -4 - Math.random() * 82;
       if (theme.ambientParticle === 'snow') {
         cTmp.setHex(0xffffff);
       } else if (theme.ambientParticle === 'confetti') {
@@ -653,7 +655,7 @@ export class SceneryManager {
       let z = pos.getZ(i) + dz * 0.9;
       y -= (isSnow ? 2.4 : 0.45) * dt;
       x += Math.sin(time * 2 + i) * 0.6 * dt;
-      if (z > 10 || y < 0.2) {
+      if (z > 2.0 || y < 0.2) {
         z = -82 - Math.random() * 14;
         y = 2 + Math.random() * 11;
         x = (Math.random() - 0.5) * 34;
