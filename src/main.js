@@ -158,7 +158,11 @@ function main() {
   let prev = performance.now();
   function frame(now) {
     requestAnimationFrame(frame);
-    const dt = Math.min((now - prev) / 1000, 0.05);
+    // 下限同样是必需的：rAF 的 now 与 performance.now() 不保证同一时间基准
+    // （无头 Chrome 实测首帧 raf=2885ms 而 perf=25519ms），首帧会算出 -22.6s。
+    // 负 dt 喂进 damp() 的 1-exp(-λ·dt) 会直接炸到 1e14，整条赛道歪出屏幕，
+    // 而且要靠几千帧才衰减回来。
+    const dt = Math.min(Math.max((now - prev) / 1000, 0), 0.05);
     prev = now;
     const time = now / 1000;
 
