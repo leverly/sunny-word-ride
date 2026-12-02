@@ -91,8 +91,8 @@ const PREJUMP_Z = -9.5;
 // 从 -9.5 往回留 26 个单位，19 m/s 下约 1.4s：够读完一道题再按下。
 const PREJUMP_MAX_Z = -35;
 
-// 每局单词数：一局固定 30 个词，结算后按本局耗时排进个人榜
-export const ROUND_SIZE = 30;
+// 每局单词数：一局固定 15 个词（约 2–3 分钟，契合小学生注意力甜蜜点）
+export const ROUND_SIZE = 15;
 
 // ── 比赛本位：耗时 ──
 //
@@ -142,6 +142,10 @@ export class RideEngine {
     this.maxCombo = 0;
     this.correctCount = 0;
     this.roundStars = 0;
+    this.answerStars = 0;
+    this.roadStars = 0;
+    this.xpEarned = 0;
+    this.stageBefore = null;
     this.history = [];
 
     // 撞上障碍后的减速剩余秒数（见 HIT_SLOW_*）
@@ -220,6 +224,10 @@ export class RideEngine {
     this.maxCombo = 0;
     this.correctCount = 0;
     this.roundStars = 0;
+    this.answerStars = 0;
+    this.roadStars = 0;
+    this.xpEarned = 0;
+    this.stageBefore = this.store.getStageProgress(this.bank?.id);
     this.obstacleSlow = 0;
     this.pendingJump = false;
     this.history = [];
@@ -393,9 +401,12 @@ export class RideEngine {
     // 错题只记一次：第一次撞进错题本，之后再撞同题不重复记。
     if (!gate.crashPenalized) {
       gate.crashPenalized = true;
+      gate.firstCrashPicked = gate.question.options[laneIdx]?.label || '';
       this.store.recordWordResult(gate.question.wordItem.id, false);
       this._scheduleRedemption(gate.question.wordItem);
       this.crashCount++;
+      this.combo = 0;
+      this.feverCharge = 0;
     }
 
     // 题不解算：栏平滑退回停靠线，世界重新冻结，玩家换道再跳。
@@ -573,27 +584,23 @@ export class RideEngine {
     this.activeGate = gate;
 
     if (isBoss) {
-      this.cb.onFloatingText('🏆 FINAL GATE!', '#ffd166');
+      this.cb.onFloatingText('🏆 终点冲刺门！', '#ffd166');
     }
 
     // Spawn rich track elements along the approach (tighter & livelier!)
-    // 路上道具：星星是货币（纯收益），锥桶可跳过，路障跳不过只能换道。
-    //
-    // 有两条道会放东西（starLane 与 otherLane），剩两条保持干净 ——
-    // 四道里塞满障碍会把「驶来 → 停稳作答」这段变成障碍赛，
-    // 而这一段是用来读题的。一条奖励道 + 一条风险道已经够有节奏。
+    // 路上道具：星星是辅助奖励，锥桶可跳过，路障跳不过只能换道。
     const starLane = Math.floor(Math.random() * LANE_COUNT);
     const otherLane = (starLane + 1 + Math.floor(Math.random() * (LANE_COUNT - 1))) % LANE_COUNT;
 
     const roll = Math.random();
     if (roll < 0.34) {
       this.world3d.extras.spawnRamp(starLane, -22);
-      this.world3d.extras.spawnStarLine(starLane, -27, 4, true);
+      this.world3d.extras.spawnStarLine(starLane, -27, 3, true);
     } else if (roll < 0.64) {
       this.world3d.extras.spawnBoostPad(starLane, -22);
-      this.world3d.extras.spawnStarLine(starLane, -27, 4, false);
+      this.world3d.extras.spawnStarLine(starLane, -27, 3, false);
     } else {
-      this.world3d.extras.spawnStarLine(starLane, -22, 4, false);
+      this.world3d.extras.spawnStarLine(starLane, -22, 3, false);
       // 风险道：跳得过就白拿一颗星，跳不过（或路障）就减速
       if (roll < 0.84) this.world3d.extras.spawnCone(otherLane, -28);
       else this.world3d.extras.spawnBarrier(otherLane, -28);
@@ -632,9 +639,9 @@ export class RideEngine {
     }
     if (slot === -1) return;
 
-    // 只有一种题型，直接重建；选项会重新洗牌，孩子记不住上次的正确位置。
+    // 当场救赎强制回到「看词识义」，给足脚手架让孩子当场记住。
     // 干扰项池用整场考试：错题专练可能混着不同档位的词。
-    this.questions[slot] = buildQuestion(wordItem, this.store.examWords);
+    this.questions[slot] = buildQuestion(wordItem, this.store.examWords, this.store, { forceMode: 'word_zh' });
     this.redemptions.push({ wordItem, at: slot });
   }
 
@@ -652,41 +659,53 @@ export class RideEngine {
     this._clearSpeakTimers();
     const q = gate.question;
     const correct = this.lane === q.answerIndex;
+    const crashedBefore = Boolean(gate.crashPenalized);
+    const firstTryCorrect = correct && !crashedBefore;
 
     // 本题真实作答耗时：从「停稳」到「提交」，不含驶来的那段路
     const answerTime = Math.min(this.qTimer, this.timeLimit);
     this.lastAnswerMs = Math.round(answerTime * 1000);
 
     gate.reveal(this.lane);
-    this.store.recordWordResult(q.wordItem.id, correct);
+
+    // 关键闭环修复：如果这道题之前撞过栏，重跳选对只算「当场纠错放行」，
+    // 不再把 Leitner 盒子拉回 1、不计入首次答对数，并如实写入错题历史。
+    if (!crashedBefore) {
+      this.store.recordWordResult(q.wordItem.id, correct);
+    }
     this.history.push({
       wordItem: q.wordItem,
-      correct,
-      picked: q.options[this.lane]?.label,
+      correct: firstTryCorrect,
+      picked: crashedBefore ? gate.firstCrashPicked : q.options[this.lane]?.label,
       ms: this.lastAnswerMs,
+      mode: q.mode,
     });
 
-    // ── DDA：滚动正确率 → 难度档位 ──
-    this.recent.push(correct ? 1 : 0);
+    // ── DDA：滚动正确率 → 难度档位（按首次作答准确率算）──
+    this.recent.push(firstTryCorrect ? 1 : 0);
     if (this.recent.length > 8) this.recent.shift();
     if (this.recent.length >= 4) {
       const acc = this.recent.reduce((a, b) => a + b, 0) / this.recent.length;
-      // 目标区间 75%–85%：高于则加压，低于则托底
       if (acc >= 0.9) this.dda = Math.min(1, this.dda + 0.25);
       else if (acc <= 0.65) this.dda = Math.max(-1, this.dda - 0.3);
-      else this.dda *= 0.85; // 落在黄金区，缓慢回中
+      else this.dda *= 0.85;
     }
 
-    if (correct) {
+    if (firstTryCorrect) {
       this.correctCount++;
       this.combo++;
       if (this.combo > this.maxCombo) this.maxCombo = this.combo;
 
-      // 答对不再加分：一局的成绩只看耗时（roundElapsed），
-      // 每一题的答题时间本来就实实在在地累加进了这个总时间 ——
-      // 答得快 = 总时间短 = 排名靠前，不需要另一套分数再折算一次。
-      // 这里只保留连击、发热与反馈，它们是「手感」而不是分数。
       const isBoss = Boolean(gate.isBoss);
+
+      // P1 核心激励：首次一击命中直接奖励星星（题型越深、连击/Fever/终点门奖励越高）
+      const tierStars = q.mode === 'spell_gap' ? 4 : q.mode === 'listen_zh' ? 3 : 2;
+      const earnedStars = tierStars + (this.isFever ? 1 : 0) + (isBoss ? 3 : 0);
+      this.answerStars += earnedStars;
+      this.roundStars += earnedStars;
+
+      // P3 伙伴成长：按题型深度积累亲密度经验
+      this.xpEarned += q.mode === 'spell_gap' ? 3 : q.mode === 'listen_zh' ? 2 : 1;
 
       if (!this.isFever) {
         this.feverCharge++;
@@ -695,8 +714,12 @@ export class RideEngine {
           this.feverCharge = 0;
           this.sound.playFever();
           this.sound.setBgmFever(true);
-          this.cb.onFloatingText('🌈 FEVER!', '#ff6bcb');
+          this.cb.onFloatingText('🌈 彩虹狂热！', '#ff6bcb');
         }
+      }
+
+      if (this.combo === 3 || this.combo === 6 || this.combo === 10) {
+        this.cb.onCompanionCheer?.({ combo: this.combo, word: q.wordItem.word });
       }
 
       this.world3d.rider.triggerCheer();
@@ -704,19 +727,18 @@ export class RideEngine {
       this.world3d.vfx.burst(LANE_X[this.lane], 2.2, -0.5, isBoss ? 68 : 36);
       this.sound.playCorrect(this.combo);
 
-      // 答对不弹 toast：栏板变绿 + ✓ 与音效已经说清了结果，
-      // 再压一条横幅只会盖住刚跨过去的那道栏。
-      // 连击数留在 HUD 上，不再飘「+N 分」—— 这里没有分数可飘了。
-      this.cb.onFloatingText(isBoss ? '🏆 FINISH!' : '✓', '#2ec46a');
+      this.cb.onFloatingText(isBoss ? `🏆 冲线！+${earnedStars} ⭐` : `✓ +${earnedStars} ⭐`, '#2ec46a');
       this.nextGateDelay = isBoss ? 1.5 : RIDE_OUT;
+    } else if (correct && crashedBefore) {
+      // 撞栏后换道重跳通过：给予温和正向放行，但不发首次答对星星
+      this.world3d.rider.triggerCheer();
+      this.world3d.vfx.burst(LANE_X[this.lane], 2.0, -0.5, 22);
+      this.sound.playCorrect(1);
+      this.cb.onFloatingText('记住啦！继续前进', '#38b6ff');
+      this.nextGateDelay = RIDE_OUT;
     } else {
       this.combo = 0;
       this.feverCharge = 0;
-      // 1.0–1.5s 认知加工窗口：减速 + 高亮正解 + 重读单词。
-      //
-      // 但跳跃跨栏时不能慢放：慢放会让 camHold 期间栏停在骑手脚下，
-      // 而这时人刚从栏上翻过去 —— 静态画面里看就是「骑手卡在栏杆里」。
-      // 跨越路径改用 camHold 自己那段停留来传达「停一下看清楚」。
       if (this.phase !== 'clearing') this.slowmoTimer = 1.45;
       this.world3d.rider.triggerWobble();
       this.world3d.shake(0.18);
@@ -725,22 +747,17 @@ export class RideEngine {
         if (this.state === 'riding') this.sound.speak(q.wordItem.word, q.wordItem.audio);
       }, 280);
 
-      // 超时时给一句明确的解释：孩子需要知道「不是答错，是没来得及」，
-      // 否则会以为自己选了错的那条，对错认知就被教反了。
       if (timedOut) {
         this.cb.onFeedback({
           correct: false,
-          title: "Time's up!",
+          title: '时间到啦！',
           detail: `${q.wordItem.word} · ${q.wordItem.zh}`,
         });
       }
 
-      // 答错不弹横幅：正解已经由路牌直接变绿 + ✓ 指出，
-      // 再叠一条「Almost — here it is」既重复、又会在慢放时挡住赛道。
-      // 纠错靠三处更轻的反馈完成：正解高亮 + 重读单词 + 3 题后当场重现。
-
-      // 当场救赎：3 题后重现同一个词
-      this._scheduleRedemption(q.wordItem);
+      if (!crashedBefore) {
+        this._scheduleRedemption(q.wordItem);
+      }
 
       this.nextGateDelay = 1.85;
     }
@@ -779,9 +796,12 @@ export class RideEngine {
 
     this.store.recordWorldResult(this.worldCfg.id, ratingStars, collectedStars);
 
+    // P3：结算增加出战伙伴亲密度经验（保底 +2，鼓励坚持骑完）
+    const growth = this.store.addCompanionXp(Math.max(2, this.xpEarned));
+    const stageAfter = this.store.getStageProgress(this.bank?.id);
+
     // 记进个人排行榜，名次按「本局耗时」算，越短越强。
-    // 错题专练是练习模式（题量随错题数变化），不参与 30 词正式局的排名 ——
-    // 题量不同耗时没有可比性。
+    // 错题专练是练习模式（题量随错题数变化），不参与正式局的排名。
     const timeMs = Math.round(this.roundElapsed * 1000);
     const rank = this.isDrill
       ? null
@@ -803,12 +823,17 @@ export class RideEngine {
       correctCount: this.correctCount,
       totalQuestions: this.questions.length,
       collectedStars,
+      answerStars: this.answerStars,
+      roadStars: this.roadStars,
       maxCombo: this.maxCombo,
       history: this.history,
       dda: this.dda,
       rank,
       elapsedSec: this.roundElapsed,
       timeMs,
+      growth,
+      stageBefore: this.stageBefore,
+      stageAfter,
     });
   }
 
@@ -917,6 +942,7 @@ export class RideEngine {
         inspect: this.phase === 'await' || this.phase === 'clearing' || this.camHold > 0,
         onStar: (sx, sy) => {
           const val = this.isFever ? 2 : 1;
+          this.roadStars += val;
           this.roundStars += val;
           this.sound.playStar();
           this.world3d.vfx.burst(sx, sy, 0, 8, [0xffd93d, 0xffffff, 0xff9f1c]);
@@ -926,20 +952,20 @@ export class RideEngine {
           this.world3d.rider.triggerRampLaunch();
           this.sound.playRamp();
           this.world3d.vfx.burst(LANE_X[this.lane], 0.8, 0, 20, [0xff6b8b, 0xffe66d, 0x38b6ff]);
-          this.cb.onFloatingText('🚀 Big air!', '#5ef2ff');
+          this.cb.onFloatingText('🚀 腾空飞跃！', '#5ef2ff');
         },
         onBoostPad: () => {
           this.boostPadTimer = 1.6;
           this.sound.playBoostPad();
           this.world3d.vfx.burst(LANE_X[this.lane], 0.5, 0, 16, [0x00f5d4, 0xfff3b0]);
-          this.cb.onFloatingText('⚡ Speed pad!', '#00f5d4');
+          this.cb.onFloatingText('⚡ 疾风加速！', '#00f5d4');
         },
         onConeJump: (cx) => {
-          // 跳过障碍本身不奖励分数（分数没了），但给一颗星，让「跳过」有收益
+          this.roadStars += 1;
           this.roundStars += 1;
           this.sound.playConeJump();
           this.world3d.vfx.burst(cx, 1.2, 0, 14, [0xffd166, 0x5ef2ff]);
-          this.cb.onFloatingText('跳过！+1 ⭐', '#5ef2ff');
+          this.cb.onFloatingText('跳过障碍！+1 ⭐', '#5ef2ff');
         },
         onConeBump: (cx) => {
           // 撞上障碍：减速。耗时是本局唯一的成绩，减速就是直接的时间惩罚，

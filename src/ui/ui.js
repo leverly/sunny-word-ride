@@ -1,6 +1,6 @@
 import { WORLDS } from '../data/worlds.js';
 import { EXAMS, getExamBanks, getExamById } from '../data/wordbanks.js';
-import { RIDERS, PETS } from '../data/customization.js';
+import { RIDERS, BIKES, PETS, getCompanionDialogue } from '../data/customization.js';
 import { FireworksShow } from './fireworks.js';
 import { PetThumbRenderer, petFallbackSVG } from './petThumbs.js';
 
@@ -96,7 +96,19 @@ export class UIController {
       resultTitle: byId('result-title'),
       resCorrect: byId('res-correct'),
       resPoints: byId('res-points'),
+      resStarBreakdown: byId('res-star-breakdown'),
       resTime: byId('res-time'),
+      resultStage: byId('result-stage'),
+      resStageLabel: byId('res-stage-label'),
+      resStageCount: byId('res-stage-count'),
+      resStageFill: byId('res-stage-fill'),
+      resultCompanion: byId('result-companion'),
+      resCompName: byId('res-comp-name'),
+      resCompGain: byId('res-comp-gain'),
+      resCompQuote: byId('res-comp-quote'),
+      companionCheer: byId('companion-cheer'),
+      companionCheerName: byId('companion-cheer-name'),
+      companionCheerText: byId('companion-cheer-text'),
       resultRank: byId('result-rank'),
       rankLabel: byId('rank-label'),
       rankPos: byId('rank-pos'),
@@ -318,6 +330,7 @@ export class UIController {
     // 标签必须和里面的东西对得上，否则孩子会以为进错了分类。
     const tabs = [
       { id: 'hero', label: '明星骑手', icon: 'ic-star', list: RIDERS, cat: 'riders' },
+      { id: 'bike', label: '酷炫单车', icon: 'ic-flag', list: BIKES, cat: 'bikes' },
       { id: 'pal', label: '飞行伙伴', icon: 'ic-sparkle', list: PETS, cat: 'pets' },
     ];
     wrap.innerHTML = '';
@@ -348,6 +361,9 @@ export class UIController {
   _shopSection() {
     if (this.shopTab === 'pal') {
       return { list: PETS, category: 'pets', slot: 'pet', thumbKind: 'pet' };
+    }
+    if (this.shopTab === 'bike') {
+      return { list: BIKES, category: 'bikes', slot: 'bike', thumbKind: 'bike' };
     }
     return { list: RIDERS, category: 'riders', slot: 'rider', thumbKind: 'rider' };
   }
@@ -417,11 +433,11 @@ export class UIController {
       const thumb = this.thumbs.render(item, section.thumbKind, this.store.equipped) || null;
 
       card.innerHTML = `
-        <span class="shop-thumb ${section.thumbKind === 'rider' ? 'is-rider' : ''}">
+        <span class="shop-thumb ${section.thumbKind === 'rider' ? 'is-rider' : section.thumbKind === 'bike' ? 'is-bike' : ''}">
           ${thumb
             ? `<img class="shop-thumb-img" src="${thumb}" alt="" draggable="false" />`
             : petFallbackSVG(item)}
-          ${equipped ? `<span class="shop-flag">${section.slot === 'rider' ? '骑手中' : '同行中'}</span>` : ''}
+          ${equipped ? `<span class="shop-flag">${section.slot === 'rider' ? '骑手中' : section.slot === 'bike' ? '骑乘中' : '同行中'}</span>` : ''}
           ${!owned ? '<span class="shop-lock"><svg class="ic"><use href="#ic-lock"/></svg></span>' : ''}
         </span>
         <span class="shop-name">${item.name}</span>
@@ -442,10 +458,10 @@ export class UIController {
   }
 
   _shopAriaLabel(item, owned, equipped, affordable) {
-    if (equipped) return `${item.name} — in use`;
-    if (owned) return `${item.name} — owned, activate`;
-    if (!affordable) return `${item.name} — costs ${item.cost} stars, not enough stars yet`;
-    return `${item.name} — unlock for ${item.cost} stars`;
+    if (equipped) return `${item.name} — 已装备`;
+    if (owned) return `${item.name} — 已拥有，点击换上`;
+    if (!affordable) return `${item.name} — 需要 ${item.cost} 颗星星，星星还不够`;
+    return `${item.name} — 花费 ${item.cost} 颗星星解锁`;
   }
 
   /**
@@ -487,6 +503,7 @@ export class UIController {
     this.renderShopTabs();
     this.animateStat('home-stars', this.store.stars, 'star-bank');
     this.refreshShopDot();
+    this.renderHomeCompanion();
   }
 
   /**
@@ -517,6 +534,7 @@ export class UIController {
     if (!dot) return;
     const canBuy =
       RIDERS.some((r) => !this.store.isUnlocked('riders', r.id) && this.store.stars >= r.cost) ||
+      BIKES.some((b) => !this.store.isUnlocked('bikes', b.id) && this.store.stars >= b.cost) ||
       PETS.some((p) => !this.store.isUnlocked('pets', p.id) && this.store.stars >= p.cost);
     dot.classList.toggle('hidden', !canBuy);
   }
@@ -546,6 +564,48 @@ export class UIController {
     this.refreshMistakePill();
     this.renderBankPills(); // 内含考试切换器 + 档位药丸
     this.renderWorldPills();
+    this.renderHomeStage();
+    this.renderHomeCompanion();
+  }
+
+  /** P1 冒险站点微目标进度卡：把大词库拆成每 15 词一个可点亮的站点 */
+  renderHomeStage() {
+    const sp = this.store.getStageProgress();
+    const label = document.getElementById('home-stage-label');
+    const count = document.getElementById('home-stage-count');
+    const fill = document.getElementById('home-stage-fill');
+    const sub = document.getElementById('home-stage-sub');
+    if (label) {
+      label.textContent = sp.allCleared
+        ? `${sp.bankName} · 全部 ${sp.totalStages} 站通关！`
+        : `${sp.bankName} · 第 ${sp.stageIndex} 站 / 共 ${sp.totalStages} 站`;
+    }
+    if (count) count.textContent = `${sp.inStage} / ${sp.stageCap} 词`;
+    if (fill) {
+      const pct = Math.min(100, Math.round((sp.inStage / Math.max(1, sp.stageCap)) * 100));
+      fill.style.width = `${pct}%`;
+    }
+    if (sub) {
+      const mastered = this.store.getMasteredCount(this.store.wordBankId);
+      sub.textContent = `认识中 ${sp.progressed} · 已掌握 ${mastered}`;
+    }
+  }
+
+  /** P3 伙伴成长卡：展示当前出战骑手的亲密度等级、经验条与专属问候 */
+  renderHomeCompanion() {
+    const riderId = this.store.equipped.rider;
+    const riderCfg = RIDERS.find((r) => r.id === riderId) || RIDERS[0];
+    const levels = this.store.getActiveCompanionLevels();
+    const info = levels.rider;
+
+    const nameEl = document.getElementById('home-comp-name');
+    const lvEl = document.getElementById('home-comp-lv');
+    const fillEl = document.getElementById('home-comp-fill');
+    const quoteEl = document.getElementById('home-comp-quote');
+    if (nameEl) nameEl.textContent = riderCfg.name;
+    if (lvEl) lvEl.textContent = `Lv.${info.lv} ${info.title}`;
+    if (fillEl) fillEl.style.width = `${Math.round(info.progress * 100)}%`;
+    if (quoteEl) quoteEl.textContent = getCompanionDialogue(riderCfg.id, 'home');
   }
 
   /**
@@ -667,7 +727,7 @@ export class UIController {
     container.innerHTML = '';
     const exam = getExamById(this.store.examId);
     const titleEl = document.getElementById('settings-bank-title');
-    if (titleEl) titleEl.textContent = `${exam.name} Word Pack`;
+    if (titleEl) titleEl.textContent = `${exam.name} 词库档位`;
 
     getExamBanks(exam.id).forEach((b) => {
       const btn = document.createElement('button');
@@ -698,6 +758,7 @@ export class UIController {
     document.getElementById('home-total').textContent = String(this.store.examWords.length);
     this.animateStat('home-mastered', this.store.getMasteredCount(), 'word-bank');
     this.refreshMistakePill();
+    this.renderHomeStage();
   }
 
   /**
@@ -759,17 +820,18 @@ export class UIController {
 
   setQuestion(q, num, total, isBoss = false) {
     const card = this.el.promptCard;
-    card.classList.remove('boss');
+    card.classList.remove('boss', 'mode-listen', 'mode-spell');
     if (isBoss) card.classList.add('boss');
+    if (q.mode === 'listen_zh') card.classList.add('mode-listen');
+    if (q.mode === 'spell_gap') card.classList.add('mode-spell');
 
     this.el.hudProgress.textContent = `${num} / ${total}`;
-    this.el.promptModeTag.textContent = isBoss ? 'FINAL GATE' : q.modeTag;
-    // 题面只放单词本身：音标和「怎么答」的提示都已移除，
-    // 卡片上只留一个视觉焦点（单词），读题成本最低。
+    this.el.promptModeTag.textContent = isBoss ? `终点冲刺 · ${q.modeTag}` : q.modeTag;
     this.el.promptMain.textContent = q.promptMain;
-    // 副标题只为 Boss 门保留说明，普通题一律不显示
-    if (isBoss) {
-      this.el.promptSub.textContent = 'Last one — finish fast!';
+
+    const subText = q.promptSub || (isBoss ? '最后一题，全速冲线！' : '');
+    if (subText) {
+      this.el.promptSub.textContent = subText;
       this.el.promptSub.classList.remove('sub-off');
     } else {
       this.el.promptSub.textContent = '';
@@ -1035,16 +1097,38 @@ export class UIController {
     setTimeout(() => el.remove(), text.length > 8 ? 1500 : 1100);
   }
 
+  /** P3 局内连击加油气泡：3 / 6 / 10 连击时由出战骑手送上专属鼓励 */
+  showCompanionCheer({ combo }) {
+    const box = this.el.companionCheer;
+    if (!box) return;
+    const riderCfg = RIDERS.find((r) => r.id === this.store.equipped.rider) || RIDERS[0];
+    if (this.el.companionCheerName) this.el.companionCheerName.textContent = riderCfg.name;
+    if (this.el.companionCheerText) {
+      this.el.companionCheerText.textContent = getCompanionDialogue(riderCfg.id, 'combo', combo);
+    }
+    box.classList.remove('hidden');
+    box.classList.remove('pop');
+    void box.offsetWidth;
+    box.classList.add('pop');
+    clearTimeout(this._cheerTimer);
+    this._cheerTimer = setTimeout(() => box.classList.add('hidden'), 2400);
+  }
+
   showResult(res) {
     this.lastPlayedWorld = res.worldCfg;
 
     this.el.resultTitle.textContent =
-      res.ratingStars === 3 ? 'Perfect Ride!' : res.ratingStars === 2 ? 'Great Job!' : 'Ride Complete!';
+      res.ratingStars === 3 ? '太棒啦！满星通关！' : res.ratingStars === 2 ? '表现超赞！' : '顺利完成！';
 
+    if (this.el.resStarBreakdown) {
+      this.el.resStarBreakdown.textContent = `答题 +${res.answerStars ?? 0} ⭐ · 赛道 +${res.roadStars ?? 0} ⭐`;
+    }
+
+    this.renderResultStage(res.stageBefore, res.stageAfter);
+    this.renderResultCompanion(res);
     this.renderRank(res.rank);
     this.renderMistakes(res.history || []);
 
-    // 本局耗时：这就是本局的成绩（越短越强），单独一行大字显示
     if (this.el.resTime) {
       this.el.resTime.textContent = formatClock(res.elapsedSec ?? 0);
     }
@@ -1052,9 +1136,59 @@ export class UIController {
     this.showScreen('result');
     this.playResultAnimations(res);
 
-    // 破纪录才放烟花（且不是第一局：人人都是第一的时候放烟花就不值钱了）
-    if (res.rank && res.rank.isBest && res.rank.total > 1) this.fireworks.play();
+    // 破纪录或满星且通关站点时放烟花
+    const stageCleared = res.stageBefore && res.stageAfter && res.stageAfter.clearedStages > res.stageBefore.clearedStages;
+    if ((res.rank && res.rank.isBest && res.rank.total > 1) || stageCleared) this.fireworks.play();
     else this.fireworks.stop();
+  }
+
+  /** P1 结算站点推进条 */
+  renderResultStage(before, after) {
+    const box = this.el.resultStage;
+    if (!box || !after) {
+      box?.classList.add('hidden');
+      return;
+    }
+    box.classList.remove('hidden');
+    const clearedNew = before && after.clearedStages > before.clearedStages;
+    box.classList.toggle('is-cleared', Boolean(clearedNew));
+    if (this.el.resStageLabel) {
+      this.el.resStageLabel.textContent = clearedNew
+        ? `🎉 点亮第 ${before.stageIndex} 站！进入第 ${after.stageIndex} 站`
+        : `${after.bankName} · 第 ${after.stageIndex} 站进度`;
+    }
+    if (this.el.resStageCount) {
+      this.el.resStageCount.textContent = `${after.inStage} / ${after.stageCap} 词`;
+    }
+    if (this.el.resStageFill) {
+      const pct = Math.min(100, Math.round((after.inStage / Math.max(1, after.stageCap)) * 100));
+      this.el.resStageFill.style.width = `${pct}%`;
+    }
+  }
+
+  /** P3 结算伙伴成长与鼓励语 */
+  renderResultCompanion(res) {
+    const box = this.el.resultCompanion;
+    const growth = res.growth;
+    if (!box || !growth) {
+      box?.classList.add('hidden');
+      return;
+    }
+    box.classList.remove('hidden');
+    const riderCfg = RIDERS.find((r) => r.id === growth.riderId) || RIDERS[0];
+    box.classList.toggle('is-levelup', Boolean(growth.riderLeveledUp));
+    if (this.el.resCompName) {
+      this.el.resCompName.textContent = growth.riderLeveledUp
+        ? `${riderCfg.name} 升级啦！Lv.${growth.riderBefore.lv} → Lv.${growth.riderAfter.lv}（${growth.riderAfter.title}）`
+        : `${riderCfg.name} Lv.${growth.riderAfter.lv} · ${growth.riderAfter.title}`;
+    }
+    if (this.el.resCompGain) {
+      this.el.resCompGain.textContent = `+${growth.gain} 亲密度`;
+    }
+    if (this.el.resCompQuote) {
+      const mood = res.ratingStars >= 2 ? 'win' : 'encourage';
+      this.el.resCompQuote.textContent = getCompanionDialogue(riderCfg.id, mood, res.correctCount);
+    }
   }
 
   /**
@@ -1077,12 +1211,11 @@ export class UIController {
 
     const hero = rank.isBest && rank.total > 1;
     box.classList.toggle('is-best', hero);
-    this.el.rankLabel.textContent = hero ? 'New best!' : 'Rank';
+    this.el.rankLabel.textContent = hero ? '刷新纪录！' : '速度排名';
     this.el.rankPos.textContent = `#${rank.rank}`;
-    this.el.rankOf.textContent = `of ${rank.total} ride${rank.total === 1 ? '' : 's'}`;
-    // 榜上最快耗时：没有历史局时 best 为 null，此时不摆一个假的 0:00.0
+    this.el.rankOf.textContent = `共 ${rank.total} 局`;
     this.el.rankBest.textContent =
-      rank.best != null ? `Best ${formatClockMs(rank.best)}` : 'First ride';
+      rank.best != null ? `最快 ${formatClockMs(rank.best)}` : '首局纪录';
     // 冠军用奖杯、其余用奖牌：形状差异让「第几名」不靠颜色也能看懂
     const use = box.querySelector('.rank-ic use');
     if (use) use.setAttribute('href', hero ? '#ic-trophy' : '#ic-medal');
@@ -1127,7 +1260,7 @@ export class UIController {
         <span class="top-rank">#${r.rank}</span>
         <span class="top-time">${formatClockMs(r.timeMs)}</span>
         <span class="top-correct">${correctText}</span>
-        <span class="top-flag"${flagHidden}>This ride</span>
+        <span class="top-flag"${flagHidden}>本局</span>
       `;
       frag.appendChild(li);
     }
@@ -1167,7 +1300,7 @@ export class UIController {
       const w = h.wordItem;
       const picked = h.picked && h.picked !== w.word && h.picked !== w.zh ? h.picked : '';
       li.innerHTML = `
-        <button class="rm-say" aria-label="Play ${w.word}"><svg class="ic"><use href="#ic-sound"/></svg></button>
+        <button class="rm-say" aria-label="朗读 ${w.word}"><svg class="ic"><use href="#ic-sound"/></svg></button>
         <span class="rm-word">${w.word}</span>
         <span class="rm-zh">${w.zh}${picked ? ` <em class="rm-picked">≠ ${picked}</em>` : ''}</span>
       `;
@@ -1180,7 +1313,7 @@ export class UIController {
     if (wrong.length > 6) {
       const li = document.createElement('li');
       li.className = 'rm-more';
-      li.textContent = `+${wrong.length - 6} more`;
+      li.textContent = `还有 ${wrong.length - 6} 个错词`;
       this.el.rmList.appendChild(li);
     }
   }
