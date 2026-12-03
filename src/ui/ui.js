@@ -141,6 +141,21 @@ export class UIController {
   }
 
   _bindEvents() {
+    // Home: 模式切换（竞速大赛 / 自由练习）
+    const modeSwitch = document.getElementById('home-mode-switch');
+    if (modeSwitch) {
+      modeSwitch.querySelectorAll('.mode-pill').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const mode = btn.dataset.mode === 'practice' ? 'practice' : 'race';
+          if (mode === this.store.raceMode) return;
+          this.sound.unlock();
+          this.sound.playClick();
+          this.store.setRaceMode(mode);
+          this.refreshRaceModeUI();
+        });
+      });
+    }
+
     // Home: 场景 + 词库都选好后直接开始骑行
     document.getElementById('btn-play').addEventListener('click', () => {
       this.startSelectedRide();
@@ -319,7 +334,7 @@ export class UIController {
     // 标签必须和里面的东西对得上，否则孩子会以为进错了分类。
     const tabs = [
       { id: 'hero', label: '明星骑手', icon: 'ic-star', list: RIDERS, cat: 'riders' },
-      { id: 'bike', label: '酷炫单车', icon: 'ic-flag', list: BIKES, cat: 'bikes' },
+      { id: 'bike', label: '酷炫座驾', icon: 'ic-flag', list: BIKES, cat: 'bikes' },
       { id: 'pal', label: '飞行伙伴', icon: 'ic-sparkle', list: PETS, cat: 'pets' },
     ];
     wrap.innerHTML = '';
@@ -552,6 +567,23 @@ export class UIController {
     this.refreshMistakePill();
     this.renderBankPills(); // 内含考试切换器 + 档位药丸
     this.renderWorldPills();
+    this.refreshRaceModeUI();
+  }
+
+  refreshRaceModeUI() {
+    const mode = this.store.raceMode;
+    const wrap = document.getElementById('home-mode-switch');
+    if (wrap) {
+      wrap.querySelectorAll('.mode-pill').forEach((btn) => {
+        const active = btn.dataset.mode === mode;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', String(active));
+      });
+    }
+    const playBtnSpan = document.querySelector('#btn-play span');
+    if (playBtnSpan) {
+      playBtnSpan.textContent = mode === 'race' ? '出发竞速！' : '出发骑行！';
+    }
   }
 
   /**
@@ -894,6 +926,55 @@ export class UIController {
       this._lastBoosted = hud.boosted;
       this.el.speedLines.classList.toggle('active', Boolean(hud.boosted));
     }
+
+    // 实时 4 人竞速大赛赛况条
+    const raceBar = document.getElementById('hud-race-bar');
+    if (raceBar) {
+      if (hud.race) {
+        raceBar.classList.remove('hidden');
+        const rankPill = document.getElementById('hud-race-rank');
+        const rankText = document.getElementById('hud-race-rank-text');
+        const sprintTag = document.getElementById('hud-race-sprint');
+        const dotsWrap = document.getElementById('hud-race-dots');
+        if (rankText && this._lastRaceRank !== hud.race.rank) {
+          this._lastRaceRank = hud.race.rank;
+          rankText.textContent = `第 ${hud.race.rank} 名`;
+          if (rankPill) {
+            rankPill.classList.toggle('is-first', hud.race.rank === 1);
+            rankPill.classList.toggle('is-behind', hud.race.rank >= 3);
+          }
+        }
+        if (sprintTag) {
+          sprintTag.classList.toggle('hidden', !hud.race.finalSprint);
+        }
+        if (dotsWrap) {
+          if (!this._raceDotEls) {
+            this._raceDotEls = new Map();
+            dotsWrap.innerHTML = '';
+            hud.race.racers.forEach((r) => {
+              const dot = document.createElement('div');
+              dot.className = `race-dot ${r.isPlayer ? 'is-player' : 'is-bot'}`;
+              dot.style.setProperty('--r-color', r.colorHex);
+              dot.innerHTML = `<span class="race-dot-lbl">${r.shortName}</span>`;
+              dotsWrap.appendChild(dot);
+              this._raceDotEls.set(r.id, dot);
+            });
+          }
+          hud.race.racers.forEach((r) => {
+            const dot = this._raceDotEls.get(r.id);
+            if (!dot) return;
+            const pct = Math.min(96, Math.max(2, r.ratio * 94 + 2));
+            dot.style.left = `${pct}%`;
+            dot.classList.toggle('is-boost', Boolean(r.boosting));
+            dot.style.zIndex = r.isPlayer ? '6' : String(5 - (r.rank || 2));
+          });
+        }
+      } else {
+        raceBar.classList.add('hidden');
+        this._raceDotEls = null;
+        this._lastRaceRank = null;
+      }
+    }
   }
 
   /**
@@ -1016,13 +1097,26 @@ export class UIController {
   showResult(res) {
     this.lastPlayedWorld = res.worldCfg;
 
-    this.el.resultTitle.textContent =
-      res.ratingStars === 3 ? '太棒啦！满星通关！' : res.ratingStars === 2 ? '表现超赞！' : '顺利完成！';
-
-    if (this.el.resStarBreakdown) {
-      this.el.resStarBreakdown.textContent = `答题 +${res.answerStars ?? 0} ⭐ · 赛道 +${res.roadStars ?? 0} ⭐`;
+    if (res.playerRank) {
+      this.el.resultTitle.textContent =
+        res.playerRank === 1
+          ? '🏆 竞速总冠军！无人能挡！'
+          : res.playerRank === 2
+            ? '🥈 亚军冲线！差一点夺冠！'
+            : res.playerRank === 3
+              ? '🥉 季军完赛！继续加油！'
+              : '冲过终点！下次反超他们！';
+    } else {
+      this.el.resultTitle.textContent =
+        res.ratingStars === 3 ? '太棒啦！满星通关！' : res.ratingStars === 2 ? '表现超赞！' : '顺利完成！';
     }
 
+    if (this.el.resStarBreakdown) {
+      const bonusTxt = res.raceBonusStars ? ` · 竞速奖 +${res.raceBonusStars} ⭐` : '';
+      this.el.resStarBreakdown.textContent = `答题 +${res.answerStars ?? 0} ⭐ · 赛道 +${res.roadStars ?? 0} ⭐${bonusTxt}`;
+    }
+
+    this.renderPodium(res.racePodium, res.raceBonusStars, res.overtakeCount);
     this.renderRank(res.rank);
     this.renderMistakes(res.history || []);
 
@@ -1033,9 +1127,48 @@ export class UIController {
     this.showScreen('result');
     this.playResultAnimations(res);
 
-    // 破纪录才放烟花（且不是第一局：人人都是第一的时候放烟花就不值钱了）
-    if (res.rank && res.rank.isBest && res.rank.total > 1) this.fireworks.play();
+    // 夺冠或破纪录放烟花！
+    if (res.playerRank === 1 || (res.rank && res.rank.isBest && res.rank.total > 1)) this.fireworks.play();
     else this.fireworks.stop();
+  }
+
+  renderPodium(podium, bonusStars, overtakeCount) {
+    const box = document.getElementById('result-podium');
+    const list = document.getElementById('podium-list');
+    const bonusEl = document.getElementById('podium-bonus');
+    const headline = document.getElementById('podium-headline');
+    if (!box || !list) return;
+    if (!podium || !podium.length) {
+      box.classList.add('hidden');
+      list.innerHTML = '';
+      return;
+    }
+    box.classList.remove('hidden');
+    if (headline) {
+      headline.textContent = overtakeCount > 0 ? `竞速大赛总榜 · 反超 ${overtakeCount} 次` : '竞速大赛总榜';
+    }
+    if (bonusEl) {
+      if (bonusStars > 0) {
+        bonusEl.textContent = `名次奖金 +${bonusStars}★`;
+        bonusEl.classList.remove('hidden');
+      } else {
+        bonusEl.classList.add('hidden');
+      }
+    }
+    const medals = ['🥇', '🥈', '🥉', '#4'];
+    list.innerHTML = '';
+    podium.forEach((r) => {
+      const li = document.createElement('li');
+      li.className = `podium-row ${r.isPlayer ? 'is-player' : ''} rank-${r.rank}`;
+      li.innerHTML = `
+        <span class="podium-rank">${medals[r.rank - 1] || `#${r.rank}`}</span>
+        <span class="podium-dot" style="background:${r.colorHex}"></span>
+        <span class="podium-name">${r.name}${r.isPlayer ? '（你）' : ''}</span>
+        <span class="podium-veh">${r.vehicleName}</span>
+        <span class="podium-time">${formatClockMs(r.finishTimeMs)}</span>
+      `;
+      list.appendChild(li);
+    });
   }
 
   /**

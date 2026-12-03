@@ -32,6 +32,8 @@ function defaultState() {
     playSeconds: 0,
     lastBreakPromptAt: 0,
     speed: 'normal', // easy | normal | fast
+    raceMode: 'race', // 'race' (4人同场竞速大赛) | 'practice' (自由练习)
+    raceWins: 0, // 竞速大赛冠军次数
     equipped: {
       rider: 'pikachu',
       bike: 'sunny',
@@ -552,6 +554,19 @@ export class GameStore {
         isThis: r === run && run != null,
       };
     });
+  }
+
+  get raceMode() { return this.data.raceMode || 'race'; }
+  get raceWins() { return Number(this.data.raceWins) || 0; }
+
+  setRaceMode(mode) {
+    this.data.raceMode = mode === 'practice' ? 'practice' : 'race';
+    this.save();
+  }
+
+  recordRaceWin() {
+    this.data.raceWins = (Number(this.data.raceWins) || 0) + 1;
+    this.save();
   }
 
   isUnlocked(category, id) {
