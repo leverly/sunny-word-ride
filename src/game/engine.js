@@ -989,12 +989,8 @@ export class RideEngine {
     const total = this.questions.length || ROUND_SIZE;
     const stopZ = stopLine();
     let gateFrac = 0;
-    if (this.activeGate) {
-      if (this.activeGate.resolved) {
-        gateFrac = 0.94;
-      } else {
-        gateFrac = Math.min(0.84, Math.max(0, (this.activeGate.z - GATE_SPAWN_Z) / (stopZ - GATE_SPAWN_Z)));
-      }
+    if (this.activeGate && !this.activeGate.resolved) {
+      gateFrac = Math.min(0.84, Math.max(0, (this.activeGate.z - GATE_SPAWN_Z) / (stopZ - GATE_SPAWN_Z)));
     }
     const targetPlayerProg = Math.min(total, this.qIndex + gateFrac);
     this.playerRaceProgress = Math.max(this.playerRaceProgress, targetPlayerProg);
