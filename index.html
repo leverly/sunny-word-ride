@@ -232,8 +232,21 @@
           <div id="home-world-pills" class="world-pills" role="group" aria-label="选择骑行场景"></div>
         </div>
 
+        <div class="home-mode-switch" id="home-mode-switch" role="group" aria-label="选择比赛模式">
+          <button type="button" class="mode-pill active" data-mode="race" aria-pressed="true">
+            <svg class="ic"><use href="#ic-trophy"/></svg>
+            <span>竞速大赛</span>
+            <small>4人同场抢冠军</small>
+          </button>
+          <button type="button" class="mode-pill" data-mode="practice" aria-pressed="false">
+            <svg class="ic"><use href="#ic-leaf"/></svg>
+            <span>自由练习</span>
+            <small>轻松刷词</small>
+          </button>
+        </div>
+
         <button id="btn-play" class="btn-primary btn-xl pulse-btn">
-          <span>出发骑行！</span>
+          <span>出发竞速！</span>
         </button>
       </div>
     </section>
@@ -292,6 +305,21 @@
             </div>
           </div>
         </div>
+      </div>
+
+      <!-- 实时竞速大赛赛况条：4 人同场实时进度与名次 -->
+      <div id="hud-race-bar" class="hud-race-bar hidden" aria-live="off">
+        <div class="race-rank-pill" id="hud-race-rank">
+          <svg class="ic"><use href="#ic-trophy"/></svg>
+          <span id="hud-race-rank-text">第 1 名</span>
+        </div>
+        <div class="race-track-wrap">
+          <div class="race-track-line">
+            <div class="race-track-finish" title="终点">🏁</div>
+            <div id="hud-race-dots" class="race-dots"></div>
+          </div>
+        </div>
+        <span id="hud-race-sprint" class="race-sprint-tag hidden">🔥 末段冲刺</span>
       </div>
 
       <!-- Gentle non-blocking feedback toast tucked under prompt card -->
@@ -383,6 +411,16 @@
           <span class="result-dot">·</span>
           <span class="result-time-inline"><svg class="ic time-ic"><use href="#ic-stopwatch"/></svg><span id="res-time">0:00.0</span></span>
         </p>
+
+        <!-- 竞速大赛 4 人领奖台结算 -->
+        <div id="result-podium" class="result-podium hidden">
+          <div class="podium-head">
+            <svg class="ic"><use href="#ic-trophy"/></svg>
+            <span id="podium-headline">竞速大赛总榜</span>
+            <span id="podium-bonus" class="podium-bonus hidden">冠军奖金 +25★</span>
+          </div>
+          <ol id="podium-list" class="podium-list"></ol>
+        </div>
 
         <!-- 速度荣誉：个人最快榜（降为辅助荣誉，不给生词期制造焦虑） -->
         <div id="result-rank" class="result-rank hidden" role="status" aria-live="polite">

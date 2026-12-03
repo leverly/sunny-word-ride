@@ -1,5 +1,7 @@
 import { generateRoundQuestions, generateRoundQuestionsFromWords, buildQuestion, pickStudyWords } from '../data/questions.js';
 import { LANE_X, LANE_COUNT } from '../world/toon.js';
+import { AI_RACERS } from '../world/robots.js';
+import { getBikeCfg } from '../data/customization.js';
 
 const SPEED_MAP = {
   easy: 15.0,
@@ -168,6 +170,14 @@ export class RideEngine {
     this._speakTimers = [];
     // 补读轮次令牌：清定时器时自增，作废还挂在 Promise 链上的后续补读
     this._speakGen = 0;
+
+    // ── 4 人同场竞速大赛状态 ──
+    this.raceActive = false;
+    this.aiRacers = [];
+    this.playerRaceProgress = 0;
+    this.lastPlayerRank = 1;
+    this.overtakeCount = 0;
+    this.raceAlertCooldown = 0;
   }
 
   startWorld(worldCfg, opts = {}) {
@@ -239,6 +249,31 @@ export class RideEngine {
     this.qTimer = 0;
     this.lastAnswerMs = 0;
     this.roundElapsed = 0;
+
+    // 初始化竞速大赛 AI 机器人对手
+    this.raceActive = !this.isDrill && (opts.raceMode ?? this.store.raceMode) === 'race';
+    this.playerRaceProgress = 0;
+    this.lastPlayerRank = 1;
+    this.overtakeCount = 0;
+    this.raceAlertCooldown = 0;
+    this.aiRacers = this.raceActive
+      ? AI_RACERS.map((cfg, idx) => ({
+        id: cfg.id,
+        cfg,
+        progress: -0.02 - idx * 0.015,
+        lane: cfg.baseLane,
+        speed: this.baseSpeed,
+        boosting: false,
+        jumpY: 0,
+        jumpVy: 0,
+        lastGateInt: 0,
+        laneTimer: 1.8 + idx * 0.9,
+        finished: false,
+        finishTimeMs: null,
+        rank: idx + 2,
+        relZ: 1.2 + idx * 1.4,
+      }))
+      : [];
 
     this.state = 'countdown';
     this.countdownTimer = 1.85;
@@ -809,18 +844,65 @@ export class RideEngine {
     // 一局的星级 + 收集的星星只影响钱包和场景最佳，不参与排名。
     const collectedStars = this.roundStars;
 
-    this.store.recordWorldResult(this.worldCfg.id, ratingStars, collectedStars);
-
-    // 记进个人排行榜，名次按「本局耗时」算，越短越强。
-    // 错题专练是练习模式（题量随错题数变化），不参与正式局的排名。
     const timeMs = Math.round(this.roundElapsed * 1000);
+
+    // 竞速大赛领奖台结算与冠军奖金
+    let racePodium = null;
+    let playerRank = null;
+    let raceBonusStars = 0;
+    if (this.raceActive && this.aiRacers.length) {
+      const totalQ = this.questions.length || ROUND_SIZE;
+      const basePace = this._raceBasePace();
+      const playerBike = getBikeCfg(this.store.equipped.bike);
+      const entries = [
+        {
+          id: 'player',
+          name: '你',
+          shortName: '你',
+          colorHex: '#ffd166',
+          isPlayer: true,
+          finished: true,
+          finishTimeMs: timeMs,
+          progress: totalQ,
+          vehicleName: playerBike?.name || '阳光橙',
+        },
+        ...this.aiRacers.map((b) => {
+          const remain = Math.max(0, totalQ - b.progress);
+          const estMs = b.finished
+            ? b.finishTimeMs
+            : timeMs + Math.max(350, Math.round((remain / (basePace * b.cfg.aggressiveness)) * 1000));
+          const bBike = getBikeCfg(b.cfg.vehicleId);
+          return {
+            id: b.id,
+            name: b.cfg.name,
+            shortName: b.cfg.shortName,
+            colorHex: b.cfg.colorHex,
+            isPlayer: false,
+            finished: b.finished,
+            finishTimeMs: estMs,
+            progress: b.progress,
+            vehicleName: bBike?.name || b.cfg.title,
+          };
+        }),
+      ];
+      entries.sort((a, b) => a.finishTimeMs - b.finishTimeMs);
+      racePodium = entries.map((e, i) => ({ ...e, rank: i + 1 }));
+      const me = racePodium.find((e) => e.isPlayer);
+      playerRank = me ? me.rank : 1;
+      raceBonusStars = playerRank === 1 ? 25 : playerRank === 2 ? 12 : playerRank === 3 ? 5 : 0;
+      if (playerRank === 1) this.store.recordRaceWin();
+    }
+
+    const totalCollectedStars = collectedStars + raceBonusStars;
+    this.store.recordWorldResult(this.worldCfg.id, ratingStars, totalCollectedStars);
+
     const rank = this.isDrill
       ? null
       : this.store.recordRun({
         timeMs,
         correct: this.correctCount,
         total,
-        stars: collectedStars,
+        stars: totalCollectedStars,
         worldId: this.worldCfg.id,
         bankId: this.bank?.id,
       });
@@ -833,16 +915,195 @@ export class RideEngine {
       ratingStars,
       correctCount: this.correctCount,
       totalQuestions: this.questions.length,
-      collectedStars,
+      collectedStars: totalCollectedStars,
       answerStars: this.answerStars,
       roadStars: this.roadStars,
+      raceBonusStars,
       maxCombo: this.maxCombo,
       history: this.history,
       dda: this.dda,
       rank,
+      racePodium,
+      playerRank,
+      overtakeCount: this.overtakeCount,
       elapsedSec: this.roundElapsed,
       timeMs,
     });
+  }
+
+  _raceBasePace() {
+    if (this.store.speed === 'easy') return 0.148;
+    if (this.store.speed === 'fast') return 0.235;
+    return 0.188;
+  }
+
+  _getRaceStandings() {
+    const total = this.questions.length || ROUND_SIZE;
+    const list = [
+      {
+        id: 'player',
+        name: '你',
+        shortName: '你',
+        colorHex: '#ffd166',
+        isPlayer: true,
+        progress: this.playerRaceProgress,
+        ratio: Math.min(1, Math.max(0, this.playerRaceProgress / total)),
+        finished: false,
+        finishTimeMs: null,
+        boosting: this.isFever || this.boostPadTimer > 0,
+      },
+      ...this.aiRacers.map((b) => ({
+        id: b.id,
+        name: b.cfg.name,
+        shortName: b.cfg.shortName,
+        colorHex: b.cfg.colorHex,
+        isPlayer: false,
+        progress: b.progress,
+        ratio: Math.min(1, Math.max(0, b.progress / total)),
+        finished: b.finished,
+        finishTimeMs: b.finishTimeMs,
+        boosting: b.boosting,
+      })),
+    ];
+    list.sort((a, b) => {
+      if (a.finished && b.finished) return a.finishTimeMs - b.finishTimeMs;
+      if (a.finished) return -1;
+      if (b.finished) return 1;
+      return b.progress - a.progress;
+    });
+    list.forEach((r, i) => { r.rank = i + 1; });
+    return list;
+  }
+
+  _updateRaceBots(dt) {
+    if (!this.raceActive || !this.aiRacers.length) return null;
+    if (this.raceAlertCooldown > 0) this.raceAlertCooldown = Math.max(0, this.raceAlertCooldown - dt);
+
+    const total = this.questions.length || ROUND_SIZE;
+    const stopZ = stopLine();
+    let gateFrac = 0;
+    if (this.activeGate) {
+      if (this.activeGate.resolved) {
+        gateFrac = 0.94;
+      } else {
+        gateFrac = Math.min(0.84, Math.max(0, (this.activeGate.z - GATE_SPAWN_Z) / (stopZ - GATE_SPAWN_Z)));
+      }
+    }
+    const targetPlayerProg = Math.min(total, this.qIndex + gateFrac);
+    this.playerRaceProgress = Math.max(this.playerRaceProgress, targetPlayerProg);
+
+    const basePace = this._raceBasePace();
+    const playerHesitating = (this.phase === 'await' && this.qTimer > 2.2) || !!this.blockedObstacle;
+
+    this.aiRacers.forEach((bot, idx) => {
+      if (!bot.finished) {
+        const gap = this.playerRaceProgress - bot.progress; // >0 玩家领先
+        let mul = bot.cfg.aggressiveness;
+        let boosting = false;
+
+        // 动态橡皮筋缠斗：领先太多对手开启涡轮猛追；落后太多对手微降速留出翻盘机会
+        if (gap > 0.65) {
+          mul *= 1 + Math.min(0.46, gap * 0.25) * bot.cfg.rubberBand;
+          boosting = true;
+        } else if (gap < -1.15) {
+          mul *= Math.max(0.66, 1 + gap * 0.14);
+        }
+
+        // 玩家犹豫/撞路障时，机器人加速抢超！
+        if (playerHesitating) {
+          mul *= 1.18;
+          boosting = true;
+        }
+
+        // 末段 4 关决战冲刺！
+        if (bot.progress >= total - 4) {
+          mul *= bot.cfg.sprintPower;
+          boosting = true;
+        }
+
+        // 自然波浪节奏，让机器人之间也互相缠斗
+        mul *= 1 + Math.sin(this.roundElapsed * 0.95 + idx * 2.2) * 0.08;
+
+        const pace = basePace * mul;
+        bot.progress = Math.min(total, bot.progress + pace * dt);
+        bot.boosting = boosting;
+        bot.speed = this.baseSpeed * (boosting ? 1.25 : 0.98);
+
+        // 过整关里程碑时帅气起跳跨栏
+        const curInt = Math.floor(bot.progress);
+        if (curInt > bot.lastGateInt) {
+          bot.lastGateInt = curInt;
+          bot.jumpVy = 11.2;
+        }
+
+        if (bot.progress >= total) {
+          bot.finished = true;
+          bot.finishTimeMs = Math.round(this.roundElapsed * 1000);
+        }
+      } else {
+        bot.boosting = true;
+      }
+
+      // 简易重力跳跃弧线
+      if (bot.jumpY > 0 || bot.jumpVy > 0) {
+        bot.jumpY += bot.jumpVy * dt;
+        bot.jumpVy -= 30 * dt;
+        if (bot.jumpY <= 0) {
+          bot.jumpY = 0;
+          bot.jumpVy = 0;
+        }
+      }
+
+      // 与玩家的 3D 赛道相对 Z（负值在前方，正值在后方）
+      const relZ = (this.playerRaceProgress - bot.progress) * 26;
+      bot.relZ = Math.max(-52, Math.min(18, relZ));
+
+      // 智能变道：并行超车时自动避开玩家车道，形成超燃并排飙车感！
+      bot.laneTimer -= dt;
+      if (Math.abs(bot.relZ) < 5.5 && bot.lane === this.lane) {
+        const candidates = [0, 1, 2, 3].filter((l) => l !== this.lane);
+        bot.lane = candidates[(idx + Math.floor(this.roundElapsed)) % candidates.length];
+        bot.laneTimer = 2.0;
+      } else if (bot.laneTimer <= 0) {
+        const candidates = [0, 1, 2, 3].filter((l) => l !== this.lane || Math.abs(bot.relZ) > 7);
+        bot.lane = candidates[Math.floor(Math.random() * candidates.length)];
+        bot.laneTimer = 2.6 + Math.random() * 2.4;
+      }
+    });
+
+    const standings = this._getRaceStandings();
+    const rankMap = new Map(standings.map((s) => [s.id, s.rank]));
+    this.aiRacers.forEach((b) => { b.rank = rankMap.get(b.id) || 2; });
+
+    const newRank = rankMap.get('player') || 1;
+    if (this.roundElapsed > 1.2 && newRank !== this.lastPlayerRank) {
+      if (newRank < this.lastPlayerRank) {
+        this.overtakeCount++;
+        this.roadStars += 3;
+        this.roundStars += 3;
+        this.sound.playBoostPad();
+        this.world3d.vfx.burst(LANE_X[this.lane], 1.5, -1.2, 20, [0xffd166, 0x5ef2ff, 0xff5d8f]);
+        this.cb.onFloatingText(`🔥 反超！升至第 ${newRank} 名！+3★`, '#ffd166');
+      } else if (newRank > this.lastPlayerRank && this.raceAlertCooldown <= 0) {
+        this.raceAlertCooldown = 2.8;
+        const ahead = standings.find((s) => s.rank === newRank - 1 && !s.isPlayer);
+        if (ahead) {
+          this.cb.onFloatingText(`⚡ ${ahead.name} 超越了你！快答题加速！`, '#ff5d8f');
+        }
+      }
+    }
+    this.lastPlayerRank = newRank;
+
+    return this.aiRacers.map((b) => ({
+      id: b.id,
+      lane: b.lane,
+      relZ: b.relZ,
+      jumpY: b.jumpY,
+      speed: b.speed,
+      boosting: b.boosting,
+      rank: b.rank,
+      visible: b.relZ > -48 && b.relZ < 14,
+    }));
   }
 
   getHudState() {
@@ -868,6 +1129,14 @@ export class RideEngine {
       slowed: this.obstacleSlow > 0,
       // 预跳已排队：题卡换成「就要跳过」的提示，孩子才知道按下去生效了
       pendingJump: this.pendingJump,
+      race: this.raceActive && this.aiRacers.length
+        ? {
+          rank: this.lastPlayerRank,
+          totalRacers: this.aiRacers.length + 1,
+          finalSprint: this.qIndex >= (this.questions.length || ROUND_SIZE) - 4,
+          racers: this._getRaceStandings(),
+        }
+        : null,
     };
   }
 
@@ -891,7 +1160,19 @@ export class RideEngine {
         this.sound.startBgm(false);
         this._spawnNextGate();
       }
-      this.world3d.update(dt, time, { targetLane: this.lane, speed: 6, fever: false });
+      const botStates = this.raceActive
+        ? this.aiRacers.map((b, i) => ({
+          id: b.id,
+          lane: b.lane,
+          relZ: -1.6 - i * 0.9,
+          jumpY: 0,
+          speed: 6,
+          boosting: false,
+          rank: i + 2,
+          visible: true,
+        }))
+        : null;
+      this.world3d.update(dt, time, { targetLane: this.lane, speed: 6, fever: false, botStates });
       return;
     }
 
@@ -935,12 +1216,14 @@ export class RideEngine {
       }
 
       const spd = this.currentSpeed;
+      const botStates = this._updateRaceBots(dt);
 
       this.world3d.update(dt, time, {
         targetLane: this.lane,
         speed: spd,
         fever: this.isFever,
         dashing: false,
+        botStates,
         // 停稳作答时把镜头抬高后撤，否则骑手会挡住中间两条道的选项。
         // 判定后也要多保持一会儿（holdCam）：镜头一落回骑乘高度，
         // 骑手就会盖住刚变绿的正解栏板，孩子根本看不到正确答案。

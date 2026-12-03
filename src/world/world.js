@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RiderRig } from './rider.js';
+import { RivalBotManager } from './robots.js';
 import { SceneryManager } from './scenery.js';
 import { WordGate, TrackExtras, VfxSystem } from './entities.js';
 import { LANE_X, LANE_COLORS, damp, getCurveOffset } from './toon.js';
@@ -46,6 +47,9 @@ export class World3D {
     this.scenery = new SceneryManager(this.scene, this.currentWorld.theme);
     this.rider = new RiderRig(equipped);
     this.scene.add(this.rider.group);
+
+    this.rivals = new RivalBotManager();
+    this.scene.add(this.rivals.group);
 
     this.extras = new TrackExtras(this.scene, () => ({ x: this.curveX, y: this.curveY }));
     this.vfx = new VfxSystem(this.scene);
@@ -117,6 +121,7 @@ export class World3D {
     this.gates.forEach((g) => g.dispose(this.scene));
     this.gates = [];
     this.extras.clear();
+    if (this.rivals) this.rivals.hideAll();
   }
 
   spawnGate(question, z = -96, isBoss = false) {
@@ -143,6 +148,7 @@ export class World3D {
       fever = false,
       dashing = false,
       inspect = false,
+      botStates = null,
       onStar = () => {},
       onRamp = () => {},
       onBoostPad = () => {},
@@ -214,6 +220,12 @@ export class World3D {
         this.riderX, this.rider.jumpY,
         { targetLane, onStar, onRamp, onBoostPad, onConeJump, onConeBump, onBarrierHit },
       );
+    }
+
+    if (isRide && botStates && botStates.length) {
+      this.rivals.update(dt, time, botStates, LANE_X);
+    } else {
+      this.rivals.hideAll();
     }
 
     this.vfx.update(dt, Math.max(visualSpeed, 6), this.riderX, this.rider.jumpY, fever || dashing);

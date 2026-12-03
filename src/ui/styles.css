@@ -2913,3 +2913,301 @@ html, body {
     font-size: 18px;
   }
 }
+
+/* ── 首页：竞速大赛 / 自由练习 模式切换 ── */
+.home-mode-switch {
+  display: inline-flex;
+  gap: 8px;
+  padding: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(10px);
+  border: 2px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 8px 20px rgba(24, 38, 72, 0.14);
+}
+
+.mode-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: #334155;
+  font-weight: 800;
+  font-size: 14px;
+  cursor: pointer;
+  transition: transform 0.16s ease, background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.mode-pill .ic {
+  width: 16px;
+  height: 16px;
+}
+
+.mode-pill small {
+  font-size: 11px;
+  font-weight: 700;
+  opacity: 0.78;
+}
+
+.mode-pill.active {
+  background: linear-gradient(135deg, #ff7b00, #ff4d6d);
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(255, 77, 109, 0.36);
+}
+
+.mode-pill.active small {
+  opacity: 0.95;
+}
+
+.mode-pill:hover:not(.active) {
+  background: rgba(255, 183, 3, 0.14);
+}
+
+/* ── HUD 底部实时竞速赛况条（贴底居中，绝不遮挡题卡与 3D 单词路牌）── */
+.hud-race-bar {
+  position: absolute;
+  bottom: calc(14px + var(--safe-b));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(560px, calc(100% - 28px));
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(18, 25, 48, 0.78);
+  backdrop-filter: blur(8px);
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  box-shadow: 0 8px 22px rgba(10, 18, 40, 0.32);
+  pointer-events: none;
+  z-index: 12;
+}
+
+.race-rank-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #38b6ff;
+  color: #0f172a;
+  font-weight: 900;
+  font-size: 13px;
+  white-space: nowrap;
+  transition: background 0.2s ease, transform 0.2s ease;
+}
+
+.race-rank-pill .ic {
+  width: 14px;
+  height: 14px;
+}
+
+.race-rank-pill.is-first {
+  background: linear-gradient(135deg, #ffe27a, #ffb703);
+  color: #5c3300;
+  box-shadow: 0 0 12px rgba(255, 209, 102, 0.65);
+}
+
+.race-rank-pill.is-behind {
+  background: linear-gradient(135deg, #ff5d8f, #ff3b3b);
+  color: #ffffff;
+}
+
+.race-track-wrap {
+  flex: 1;
+  padding: 0 6px;
+}
+
+.race-track-line {
+  position: relative;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.race-track-finish {
+  position: absolute;
+  right: -6px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 13px;
+  line-height: 1;
+}
+
+.race-dots {
+  position: absolute;
+  inset: 0;
+}
+
+.race-dot {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--r-color, #38b6ff);
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 8px var(--r-color, #38b6ff);
+  transition: left 0.14s linear;
+}
+
+.race-dot.is-player {
+  width: 18px;
+  height: 18px;
+  border-width: 2.5px;
+  box-shadow: 0 0 12px #ffd166;
+}
+
+.race-dot.is-boost {
+  box-shadow: 0 0 14px #5ef2ff, 0 0 4px #ffffff;
+}
+
+.race-dot-lbl {
+  position: absolute;
+  top: -17px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 10px;
+  font-weight: 900;
+  color: #ffffff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+  white-space: nowrap;
+}
+
+.race-dot.is-player .race-dot-lbl {
+  color: #ffe27a;
+}
+
+.race-sprint-tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #ff3b3b, #ff9f1c);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 900;
+  white-space: nowrap;
+  animation: pulseSprint 0.7s infinite alternate;
+}
+
+.hud-race-bar.hidden,
+.race-sprint-tag.hidden,
+.result-podium.hidden,
+.podium-bonus.hidden {
+  display: none !important;
+}
+
+@keyframes pulseSprint {
+  from { transform: scale(1); }
+  to { transform: scale(1.07); }
+}
+
+/* ── 结算页：4 人竞速领奖台 ── */
+.result-podium {
+  width: 100%;
+  margin: 10px 0 8px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #f8fbff, #eef5ff);
+  border: 2px solid #dbeafe;
+  text-align: left;
+}
+
+.podium-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 900;
+  color: #1e293b;
+}
+
+.podium-head .ic {
+  width: 16px;
+  height: 16px;
+  color: #f59e0b;
+}
+
+.podium-bonus {
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #b45309;
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.podium-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.podium-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1.5px solid #e2e8f0;
+  font-size: 13px;
+  font-weight: 800;
+  color: #334155;
+}
+
+.podium-row.is-player {
+  background: linear-gradient(90deg, #fffbeb, #fef3c7);
+  border-color: #fbbf24;
+  color: #78350f;
+}
+
+.podium-rank {
+  width: 24px;
+  text-align: center;
+  font-size: 15px;
+}
+
+.podium-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.podium-name {
+  flex: 1;
+}
+
+.podium-veh {
+  font-size: 11px;
+  font-weight: 700;
+  color: #64748b;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.16);
+}
+
+.podium-time {
+  font-variant-numeric: tabular-nums;
+  font-weight: 900;
+  color: #0f172a;
+}
+
+@media (max-width: 680px), (max-height: 540px) {
+  .hud-race-bar {
+    bottom: calc(8px + var(--safe-b));
+    padding: 4px 10px;
+  }
+  .mode-pill small {
+    display: none;
+  }
+}

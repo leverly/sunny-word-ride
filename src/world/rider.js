@@ -3,57 +3,7 @@ import { toonMat, glossMat, damp } from './toon.js';
 import { getRiderCfg, getBikeCfg, getPetCfg } from '../data/customization.js';
 import { buildHeroHead, buildHeroGear } from './heroes.js';
 import { buildPet as buildPalPet } from './pets.js';
-
-function makeWheel(rimColor) {
-  const wheel = new THREE.Group();
-
-  // Tire
-  const tire = new THREE.Mesh(
-    new THREE.TorusGeometry(0.42, 0.095, 14, 28),
-    toonMat(0x2b2f3a),
-  );
-  tire.rotation.y = Math.PI / 2;
-  tire.castShadow = true;
-  wheel.add(tire);
-
-  // Colored inner rim
-  const rim = new THREE.Mesh(
-    new THREE.TorusGeometry(0.32, 0.036, 10, 24),
-    toonMat(rimColor),
-  );
-  rim.rotation.y = Math.PI / 2;
-  wheel.add(rim);
-
-  // Hub
-  const hub = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.08, 0.08, 0.14, 12),
-    glossMat(0xffffff),
-  );
-  hub.rotation.z = Math.PI / 2;
-  wheel.add(hub);
-
-  // 6 chunky visible spokes
-  const spokeMat = glossMat(0xfff5d6);
-  for (let i = 0; i < 6; i++) {
-    const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.62, 6), spokeMat);
-    spoke.rotation.x = (i * Math.PI) / 3;
-    wheel.add(spoke);
-  }
-
-  return wheel;
-}
-
-function makeTube(p1, p2, radius, mat) {
-  const v1 = new THREE.Vector3(...p1);
-  const v2 = new THREE.Vector3(...p2);
-  const dir = v2.clone().sub(v1);
-  const len = dir.length();
-  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, len, 10), mat);
-  mesh.position.copy(v1).addScaledVector(dir, 0.5);
-  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
-  mesh.castShadow = true;
-  return mesh;
-}
+import { buildVehicle } from './vehicles.js';
 
 /**
  * 猫咪骑手的头。
@@ -850,130 +800,28 @@ export class RiderRig {
     const legColor = isHero ? (h.legs ?? 0x3a4a6b) : 0x3a4a6b;
     const shoeColor = isHero ? (h.shoes ?? 0x22262e) : riderColors.helmet;
 
-    const frameMat = toonMat(bikeCfg.frame);
-    const accentMat = toonMat(bikeCfg.accent);
-    const chromeMat = glossMat(0xeef2f7, { metalness: 0.4, roughness: 0.2 });
+    // ── 多元载具：单车 / 滑板 / 悬浮滑板 / 摩托 / 滑翔翼 / 星际飞梭 / 极光飞碟 ──
+    const vehicle = buildVehicle(bikeCfg);
+    this.vehicle = vehicle;
+    this.bikeBody.add(vehicle.root);
 
-    // Wheels
-    this.rearWheel = makeWheel(bikeCfg.rim);
-    this.rearWheel.position.set(0, 0.48, 0.72);
-    this.bikeBody.add(this.rearWheel);
+    this.wheels = vehicle.wheels || [];
+    this.crankGroup = vehicle.crankGroup || null;
+    this.frontSteer = vehicle.frontSteer || null;
+    this.pinwheel = vehicle.pinwheel || null;
+    this.streamers = vehicle.streamers || [];
+    this.propellers = vehicle.propellers || [];
+    this.thrusters = vehicle.thrusters || [];
+    this.hoverHeight = vehicle.hoverHeight || 0;
+    this.hoverAmp = vehicle.hoverAmp || 0;
+    const mount = vehicle.riderMount || { pos: [0, 1.15, 0.26], stance: 'sit', rotY: 0 };
+    this.riderStance = mount.stance || 'sit';
+    this.riderBaseRotY = mount.rotY || 0;
 
-    this.frontSteer = new THREE.Group();
-    this.frontSteer.position.set(0, 0.48, -0.78);
-    this.bikeBody.add(this.frontSteer);
-
-    this.frontWheel = makeWheel(bikeCfg.rim);
-    this.frontSteer.add(this.frontWheel);
-
-    // Front fork + stem + handlebars (attached to frontSteer so steering rotates visually!)
-    this.frontSteer.add(makeTube([-0.08, 0, 0], [-0.04, 0.56, 0.12], 0.032, frameMat));
-    this.frontSteer.add(makeTube([0.08, 0, 0], [0.04, 0.56, 0.12], 0.032, frameMat));
-    this.frontSteer.add(makeTube([0, 0.52, 0.11], [0, 0.80, 0.17], 0.036, chromeMat));
-    // Handlebar crossbar
-    this.frontSteer.add(makeTube([-0.38, 0.80, 0.22], [0.38, 0.80, 0.22], 0.028, chromeMat));
-    // Colorful grips
-    this.frontSteer.add(makeTube([-0.40, 0.80, 0.22], [-0.27, 0.80, 0.22], 0.042, accentMat));
-    this.frontSteer.add(makeTube([0.27, 0.80, 0.22], [0.40, 0.80, 0.22], 0.042, accentMat));
-
-    // Cute glowing front headlight
-    const lampBody = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.06, 0.14, 12), accentMat);
-    lampBody.rotation.x = Math.PI / 2;
-    lampBody.position.set(0, 0.66, 0.05);
-    this.frontSteer.add(lampBody);
-    const lampLens = new THREE.Mesh(
-      new THREE.SphereGeometry(0.075, 10, 8),
-      new THREE.MeshBasicMaterial({ color: 0xfff8b5 }),
-    );
-    lampLens.position.set(0, 0.66, -0.02);
-    this.frontSteer.add(lampLens);
-
-    // 童话车头小风车（随骑行速度越转越快！）
-    const pinStem = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.014, 0.20, 6), chromeMat);
-    pinStem.position.set(0.24, 0.88, 0.18);
-    this.frontSteer.add(pinStem);
-    this.pinwheel = new THREE.Group();
-    this.pinwheel.position.set(0.24, 0.99, 0.16);
-    const pinCols = [0xff595e, 0xffd166, 0x2ec46a, 0x38b6ff];
-    pinCols.forEach((col, i) => {
-      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.14, 0.016), toonMat(col, { emissive: col, emissiveIntensity: 0.15 }));
-      const a = (i * Math.PI) / 2;
-      blade.position.set(Math.cos(a) * 0.065, Math.sin(a) * 0.065, 0);
-      blade.rotation.z = a + 0.35;
-      this.pinwheel.add(blade);
-    });
-    const pinHub = new THREE.Mesh(new THREE.SphereGeometry(0.028, 8, 8), toonMat(0xffffff));
-    this.pinwheel.add(pinHub);
-    this.frontSteer.add(this.pinwheel);
-
-    // 车把两侧随风飘动的彩带流苏
-    this.streamers = [];
-    const ribbonCols = [0xff595e, 0xffd166, 0x38b6ff];
-    [-1, 1].forEach((side) => {
-      const pivot = new THREE.Group();
-      pivot.position.set(side * 0.41, 0.80, 0.22);
-      ribbonCols.forEach((col, i) => {
-        const rib = new THREE.Mesh(
-          new THREE.BoxGeometry(0.024, 0.024, 0.24 + i * 0.04),
-          toonMat(col),
-        );
-        rib.position.set(0, (i - 1) * 0.026, 0.12 + i * 0.02);
-        pivot.add(rib);
-      });
-      this.frontSteer.add(pivot);
-      this.streamers.push({ mesh: pivot, side });
-    });
-
-    // 后轮挡泥板 + 发光小尾灯（骑行背影视角超精致！）
-    const fender = new THREE.Mesh(
-      new THREE.TorusGeometry(0.47, 0.045, 8, 18, Math.PI * 0.65),
-      accentMat,
-    );
-    fender.rotation.y = Math.PI / 2;
-    fender.rotation.z = Math.PI * 0.22;
-    fender.position.set(0, 0.48, 0.72);
-    this.bikeBody.add(fender);
-
-    const tailLight = new THREE.Mesh(
-      new THREE.SphereGeometry(0.055, 10, 8),
-      new THREE.MeshBasicMaterial({ color: 0xff4d6d }),
-    );
-    tailLight.position.set(0, 0.78, 1.13);
-    this.bikeBody.add(tailLight);
-
-    // Bike main frame tubes
-    this.bikeBody.add(makeTube([0, 0.52, 0.06], [0, 1.00, -0.62], 0.044, frameMat)); // down tube
-    this.bikeBody.add(makeTube([0, 0.96, 0.24], [0, 1.08, -0.62], 0.038, frameMat)); // top tube
-    this.bikeBody.add(makeTube([0, 0.50, 0.06], [0, 1.08, 0.28], 0.042, frameMat)); // seat tube
-    this.bikeBody.add(makeTube([-0.08, 0.48, 0.72], [0, 0.50, 0.06], 0.028, frameMat)); // chainstay L
-    this.bikeBody.add(makeTube([0.08, 0.48, 0.72], [0, 0.50, 0.06], 0.028, frameMat)); // chainstay R
-    this.bikeBody.add(makeTube([-0.08, 0.48, 0.72], [0, 0.96, 0.24], 0.026, accentMat)); // seatstay L
-    this.bikeBody.add(makeTube([0.08, 0.48, 0.72], [0, 0.96, 0.24], 0.026, accentMat)); // seatstay R
-
-    // Saddle
-    const saddle = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.09, 0.36), toonMat(0x3a3f52));
-    saddle.position.set(0, 1.12, 0.28);
-    this.bikeBody.add(saddle);
-
-    // Pedals + crank
-    this.crankGroup = new THREE.Group();
-    this.crankGroup.position.set(0, 0.50, 0.06);
-    this.bikeBody.add(this.crankGroup);
-
-    const crankRing = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.04, 14), chromeMat);
-    crankRing.rotation.z = Math.PI / 2;
-    this.crankGroup.add(crankRing);
-
-    const pedalMat = toonMat(0x2b2f3a);
-    this.pedalL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.04, 0.11), pedalMat);
-    this.pedalL.position.set(-0.20, 0.16, 0);
-    this.pedalR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.04, 0.11), pedalMat);
-    this.pedalR.position.set(0.20, -0.16, 0);
-    this.crankGroup.add(this.pedalL, this.pedalR);
-
-    // ── Cute Animal Rider ──
+    // ── Cute Animal / Star Hero Rider ──
     this.riderGroup = new THREE.Group();
-    this.riderGroup.position.set(0, 1.15, 0.26);
+    this.riderGroup.position.set(mount.pos[0], mount.pos[1], mount.pos[2]);
+    this.riderGroup.rotation.y = this.riderBaseRotY;
     this.bikeBody.add(this.riderGroup);
 
     // Torso (customized per star hero silhouette!)
@@ -1242,7 +1090,7 @@ export class RiderRig {
     }
     this.riderGroup.add(this.armR);
 
-    // Legs (animated with crank!)
+    // Legs (adapted to vehicle stance: pedaling / surfing / moto / cockpit)
     const legMat = toonMat(legColor);
     const shoeMat = toonMat(shoeColor);
     this.legL = new THREE.Group();
@@ -1262,6 +1110,26 @@ export class RiderRig {
     shoeR.position.set(0, -0.49, -0.04);
     this.legR.add(thighR, shoeR);
     this.riderGroup.add(this.legR);
+
+    // Adjust limb rest poses for non-bicycle vehicles
+    if (this.riderStance === 'skate') {
+      // 滑板/浮板：双脚前后错开稳稳踩在板面上，双臂略微外展保持平衡
+      this.legL.position.set(-0.15, 0.04, -0.22);
+      this.legL.rotation.x = 0.14;
+      this.legR.position.set(0.15, 0.04, 0.24);
+      this.legR.rotation.x = -0.14;
+      this.armL.rotation.z = 0.52;
+      this.armR.rotation.z = -0.52;
+    } else if (this.riderStance === 'moto') {
+      this.legL.position.set(-0.22, 0.04, 0.04);
+      this.legL.rotation.x = 0.35;
+      this.legR.position.set(0.22, 0.04, 0.04);
+      this.legR.rotation.x = 0.35;
+    } else if (this.riderStance === 'cockpit') {
+      // 飞行器座舱：双腿收在机身内避免穿模
+      this.legL.visible = false;
+      this.legR.visible = false;
+    }
 
     // 明星角色专属配件：裙摆、警徽、背带、闪电尾巴……
     // 放在四肢之后、影盘之前 —— 它们要覆盖在躯干上，但仍在 riderGroup 里，
@@ -1377,12 +1245,15 @@ export class RiderRig {
       }
     }
 
-    // Spin wheels & pedals
+    // Spin wheels, pedals, propellers & thrusters
     const spinRate = showcase ? 2.2 : speed * 0.42;
     this.wheelAngle += spinRate * dt;
-    this.rearWheel.rotation.x = -this.wheelAngle;
-    this.frontWheel.rotation.x = -this.wheelAngle;
-    this.crankGroup.rotation.x = -this.wheelAngle * 0.65;
+    for (const w of this.wheels) {
+      w.rotation.x = -this.wheelAngle * (this.vehicle?.type === 'skateboard' ? 2.6 : 1);
+    }
+    if (this.crankGroup) {
+      this.crankGroup.rotation.x = -this.wheelAngle * 0.65;
+    }
     if (this.pinwheel) {
       this.pinwheel.rotation.z -= (showcase ? 4 : speed * 0.85) * dt;
     }
@@ -1392,23 +1263,38 @@ export class RiderRig {
         st.mesh.rotation.x = 0.08 + Math.cos(time * 12 + st.side) * 0.12;
       });
     }
+    if (this.propellers) {
+      for (const p of this.propellers) {
+        p.mesh.rotation[p.axis || 'z'] += (showcase ? p.speed * 0.5 : p.speed * (0.7 + speed * 0.04)) * dt;
+      }
+    }
+    if (this.thrusters) {
+      const thrustScale = showcase ? 0.55 : (fever || dashing ? 1.45 : Math.min(1.15, 0.5 + speed * 0.03));
+      for (const th of this.thrusters) {
+        const flick = thrustScale * (0.85 + Math.sin(time * 38) * 0.22);
+        th.scale.set(0.95, 0.95, Math.max(0.25, flick));
+      }
+    }
 
-    // Pedaling legs synced to crank
-    //
-    // 曲柄 rotation.x = -pAngle 时，踏板 L 的世界位置是：
-    //   高度 = 0.16·cos(pAngle)   前后 = -0.16·sin(pAngle)（-Z 为前）
-    // 所以腿必须用 cos 控高度、sin 控前后摆动，才能跟踏板同相。
-    // （之前写反了，导致腿和踏板差 90°，看起来像倒着蹬。）
+    // Pedaling legs synced to crank (bike) or carving/hovering posture (skateboard/hoverboard/moto)
     const pAngle = this.wheelAngle * 0.65;
-    const c = Math.cos(pAngle);
-    const sn = Math.sin(pAngle);
-    this.legL.position.y = 0.04 + c * 0.12;
-    this.legL.rotation.x = sn * 0.35;
-    this.legR.position.y = 0.04 - c * 0.12;
-    this.legR.rotation.x = -sn * 0.35;
+    if (this.riderStance === 'sit') {
+      const c = Math.cos(pAngle);
+      const sn = Math.sin(pAngle);
+      this.legL.position.y = 0.04 + c * 0.12;
+      this.legL.rotation.x = sn * 0.35;
+      this.legR.position.y = 0.04 - c * 0.12;
+      this.legR.rotation.x = -sn * 0.35;
+    } else if (this.riderStance === 'skate') {
+      const surf = Math.sin(time * (fever ? 9 : 5)) * 0.06;
+      this.legL.rotation.x = 0.14 + surf;
+      this.legR.rotation.x = -0.14 - surf;
+    }
 
-    // Smooth banking into turns
-    const targetLean = THREE.MathUtils.clamp(-lateralVel * 0.042, -0.34, 0.34);
+    // Smooth banking into turns (flyers & boards bank more expressively!)
+    const bankMul = (this.hoverHeight > 0 || this.riderStance === 'skate') ? 0.056 : 0.042;
+    const bankMax = (this.hoverHeight > 0) ? 0.46 : 0.34;
+    const targetLean = THREE.MathUtils.clamp(-lateralVel * bankMul, -bankMax, bankMax);
     this.lean = damp(this.lean, targetLean, 10, dt);
 
     // Wobble on gentle wrong hint
@@ -1418,25 +1304,31 @@ export class RiderRig {
       wobbleZ = Math.sin(this.wobbleTimer * 28) * 0.14 * this.wobbleTimer;
     }
 
-    this.bikeBody.position.y = this.jumpY + (showcase ? Math.sin(time * 3) * 0.03 : 0);
+    const hoverBob = this.hoverHeight > 0
+      ? this.hoverHeight + Math.sin(time * (fever ? 6.5 : 3.8)) * this.hoverAmp
+      : (showcase ? Math.sin(time * 3) * 0.03 : 0);
+    this.bikeBody.position.y = this.jumpY + hoverBob;
     this.bikeBody.rotation.z = this.lean + wobbleZ;
     const wheeliePitch = dashing && this.jumpY <= 0.05 ? 0.22 : 0;
     const basePitch = this.jumpY > 0.05 ? THREE.MathUtils.clamp(this.jumpVy * 0.032, -0.22, 0.32) : wheeliePitch;
     this.bikeBody.rotation.x = this.flipAngle > 0 ? -this.flipAngle : damp(this.bikeBody.rotation.x, basePitch, 12, dt);
-    this.frontSteer.rotation.y = -this.lean * 0.7;
+    if (this.frontSteer) {
+      this.frontSteer.rotation.y = -this.lean * 0.7;
+    }
 
     // Squash & stretch
     const invSq = 1 / Math.sqrt(this.squash);
     this.bikeBody.scale.set(invSq, this.squash, invSq);
 
-    // Shadow shrinks slightly when jumping high
-    const shadowScale = Math.max(0.45, 1 - this.jumpY * 0.14);
+    // Shadow shrinks slightly when jumping high or hovering
+    const shadowScale = Math.max(0.45, 1 - (this.jumpY + this.hoverHeight * 0.4) * 0.14);
     this.shadowDisc.scale.setScalar(shadowScale);
     this.shadowDisc.material.opacity = 0.28 * shadowScale;
 
     // Subtle pedaling torso rhythm + aero crouch when dashing
     this.riderGroup.rotation.z = damp(this.riderGroup.rotation.z, Math.sin(pAngle) * (showcase ? 0.02 : 0.05), 10, dt);
-    this.riderGroup.rotation.x = damp(this.riderGroup.rotation.x, dashing ? -0.14 : 0, 10, dt);
+    const crouchTilt = this.riderStance === 'moto' ? -0.18 : 0;
+    this.riderGroup.rotation.x = damp(this.riderGroup.rotation.x, dashing ? -0.14 + crouchTilt : crouchTilt, 10, dt);
 
     // 3D dizzy stars halo on bump/wobble
     if (this.dizzyRing) {
