@@ -2,17 +2,26 @@ import * as THREE from 'three';
 import { RiderRig } from './rider.js';
 import { SceneryManager } from './scenery.js';
 import { WordGate, TrackExtras, VfxSystem } from './entities.js';
-import { createRival } from './rivals.js';
 import { LANE_X, LANE_COLORS, damp, getCurveOffset } from './toon.js';
 import { WORLDS } from '../data/worlds.js';
 import { viewport } from '../ui/viewport.js';
 
 export class World3D {
-  constructor(canvas, equipped) {
+  /**
+   * @param {HTMLCanvasElement} canvas
+   * @param {object} equipped 骑手/单车/宠物配置
+   * @param {object} [opts]
+   *   sizeFn 自定义视口尺寸（分屏时每半屏只占逻辑宽度的一半）。
+   *          不传则跟随整个窗口。
+   */
+  constructor(canvas, equipped, opts = {}) {
     this.canvas = canvas;
+    this.sizeFn = typeof opts.sizeFn === 'function' ? opts.sizeFn : null;
+    // 分屏的一侧比整屏窄得多，水平视野会缩水，需要把镜头等比拉远（见 update）。
+    this.splitView = Boolean(opts.splitView);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    const vp0 = viewport();
+    const vp0 = this._viewSize();
     this.renderer.setSize(vp0.w, vp0.h);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.NeutralToneMapping;
@@ -52,11 +61,6 @@ export class World3D {
     this.vfx = new VfxSystem(this.scene);
     this.gates = [];
 
-    // PK 对手：低面数悬浮机器人。只做视觉投影，没有自己的题板。
-    // rivalData 由引擎每帧塞入 { playerProgress, racers }，world 负责摆位置。
-    this.rivals = [];
-    this.rivalData = null;
-
     // Glowing 3D Lane Guide Beam (so kids always see exact gate alignment!)
     this.laneGuideSegs = [];
     this.laneGuideMat = new THREE.MeshBasicMaterial({
@@ -89,9 +93,18 @@ export class World3D {
     window.addEventListener('resize', () => this.resize());
   }
 
+  /** 实际渲染尺寸：分屏时由 sizeFn 给出半边尺寸 */
+  _viewSize() {
+    if (this.sizeFn) {
+      const s = this.sizeFn();
+      if (s && s.w > 0 && s.h > 0) return s;
+    }
+    return viewport();
+  }
+
   resize() {
     // 竖屏时画面整体旋转 90°，逻辑宽高需互换
-    const { w, h } = viewport();
+    const { w, h } = this._viewSize();
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
@@ -123,72 +136,6 @@ export class World3D {
     this.gates.forEach((g) => g.dispose(this.scene));
     this.gates = [];
     this.extras.clear();
-    this.clearRivals();
-  }
-
-  /**
-   * 建立 PK 对手模型。
-   * @param {Array} defs [{ id, name, colorHex }]
-   */
-  setRacers(defs = []) {
-    this.clearRivals();
-    this.rivals = defs.map((def, i) => {
-      const rig = createRival(def);
-      this.scene.add(rig.group);
-      // x 单独存一份做阻尼：机器人换道是瞬间的，直接写 x 会横向瞬移。
-      // side 用于「和玩家同车道并排」时往自己那一侧让开半个车位。
-      return { id: def.id, rig, x: null, side: i % 2 === 0 ? -1 : 1 };
-    });
-  }
-
-  clearRivals() {
-    this.rivals.forEach((r) => r.rig.dispose(this.scene));
-    this.rivals = [];
-    this.rivalData = null;
-  }
-
-  /** 每帧由引擎调用：对手的进度与玩家进度的差值决定前后位置 */
-  _updateRivals(dt, time, visualSpeed) {
-    if (!this.rivals.length || !this.rivalData) return;
-    const { playerProgress = 0, racers = [], playerLane = 1 } = this.rivalData;
-    const byId = new Map(racers.map((r) => [r.id, r]));
-
-    for (const entry of this.rivals) {
-      const { id, rig } = entry;
-      const r = byId.get(id);
-      if (!r) {
-        rig.group.visible = false;
-        continue;
-      }
-      // 一题 ≈ 11 个世界单位：一眼能看见前后一两题的对手，
-      // 落后/领先太多就交给 HUD 名次板，不在赛道上硬拉一个巨大小人。
-      // startOffset 只是发车格的前后错位，前两题内淡出，之后位置必须
-      // 严格等于进度差 —— 否则「名次板说我第一、画面前面却全是人」。
-      const gridFade = Math.max(0, 1 - playerProgress / 2);
-      const z = -((r.progress - playerProgress) * 11) - (r.startOffset || 0) * gridFade;
-      const off = getCurveOffset(z, this.curveX, this.curveY);
-      let targetX = LANE_X[r.lane ?? 1] + off.x;
-      // 和玩家同车道、又并排时，往自己那一侧让开半个车位。否则两台车
-      // 会正好叠在同一个点上，看起来像穿模。
-      if ((r.lane ?? 1) === playerLane && Math.abs(z) < 3) {
-        targetX += entry.side * 0.95;
-      }
-      // 换道平滑：机器人换道是瞬时的，直接跟 targetX 会像被瞬移了一下
-      const prevX = entry.x;
-      entry.x = entry.x == null ? targetX : damp(entry.x, targetX, 8, dt);
-      // 横移速度 → 压弯角度。换道时车身会侧倾，而不是整体平移
-      const vx = dt > 0 && prevX != null ? (entry.x - prevX) / dt : 0;
-      const bank = Math.max(-0.4, Math.min(0.4, -vx * 0.035));
-      rig.group.position.set(entry.x, 0.18 + off.y, z);
-      // z < 3.2：刚被玩家超掉的车不要贴着镜头飞过去（镜头在 z≈5.9）
-      rig.group.visible = !r.finished && z < 3.2 && z > -108;
-      rig.update(dt, time, {
-        frozen: Boolean(r.frozen),
-        slipping: Boolean(r.slipping),
-        speed: visualSpeed,
-        bank,
-      });
-    }
   }
 
   spawnGate(question, z = -96, isBoss = false) {
@@ -221,8 +168,6 @@ export class World3D {
       onConeJump = () => {},
       onConeBump = () => {},
       onBarrierHit = () => {},
-      onItemBox = () => {},
-      onBananaHit = () => {},
     } = rideState || {};
 
     const isRide = this.mode === 'ride';
@@ -283,13 +228,11 @@ export class World3D {
       for (const gate of this.gates) {
         gate.update(dt, time, speed, this.curveX, this.curveY);
       }
-      this._updateRivals(dt, time, visualSpeed);
       this.extras.update(
         dt, time, speed, this.curveX, this.curveY,
         this.riderX, this.rider.jumpY,
         {
           targetLane, onStar, onRamp, onBoostPad, onConeJump, onConeBump, onBarrierHit,
-          onItemBox, onBananaHit,
         },
       );
     }
@@ -327,10 +270,18 @@ export class World3D {
 
       // 矮屏（手机横屏 / 小窗口）的垂直视野更小，同样的抬高量会把路牌推得很远。
       // 按逻辑视口高度补偿：矮屏抬得少、也不后撤，牌才保持够大。
-      const vpH = viewport().h;
+      const { w: vpW, h: vpH } = this._viewSize();
       const roomy = THREE.MathUtils.clamp((vpH - 360) / 300, 0, 1);   // 360 → 0，660+ → 1
       const lift = 1.5 + roomy * 1.4;      // 1.5 .. 2.9
       const back = roomy * 2.4;            // 0 .. 2.4（矮屏不后撤）
+
+      // 分屏的一侧比整屏窄得多：水平视野按比例缩水，四块栏板会挤出画面。
+      // 按「整屏宽高比」反算一个拉远系数，把镜头和目标点一起等比后移，
+      // 视觉上等于缩小取景，车道与栏板始终完整。
+      const aspect = vpW / Math.max(1, vpH);
+      const frameZoom = this.splitView
+        ? THREE.MathUtils.clamp(1.55 / Math.max(0.55, aspect), 1, 1.9)
+        : 1;
 
       const targetFov = 54
         + (fever ? 7 : 0)
@@ -345,12 +296,16 @@ export class World3D {
       const targetRoll = THREE.MathUtils.clamp(-lateralVel * 0.0042, -0.052, 0.052);
       this.camRoll = damp(this.camRoll, targetRoll, 9, dt);
 
-      const camZ = 5.85 + ins * back;
-      this.camera.position.set(this.camX + sx, this.camY + ins * lift + sy, camZ);
+      const camZ = (5.85 + ins * back) * frameZoom;
+      this.camera.position.set(
+        (this.camX + sx) * frameZoom,
+        (this.camY + ins * lift + sy) * frameZoom,
+        camZ,
+      );
       this.camera.lookAt(
-        this.riderX * 0.55 + this.curveX * 1.1,
-        (1.55 + this.rider.jumpY * 0.25) * (1 - ins) + 0.75 * ins,
-        -16,
+        (this.riderX * 0.55 + this.curveX * 1.1) * frameZoom,
+        ((1.55 + this.rider.jumpY * 0.25) * (1 - ins) + 0.75 * ins) * frameZoom,
+        -16 * frameZoom,
       );
       this.camera.rotation.z += this.camRoll;
     }

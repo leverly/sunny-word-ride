@@ -644,56 +644,6 @@ function makeStarGeo() {
   return geo;
 }
 
-/**
- * 道具箱的「?」贴图：六个面共用一张。
- *
- * 画成蓝紫渐变底 + 白色问号，孩子一眼就知道「这是能捡的东西」；
- * 与星星（黄色）和锥桶（橙色）在色相上分开，不会读混。
- */
-function makeItemBoxTexture() {
-  return makeCanvasTexture(256, 256, (ctx, w, h) => {
-    const bg = ctx.createLinearGradient(0, 0, w, h);
-    bg.addColorStop(0, '#7b5cff');
-    bg.addColorStop(1, '#38b6ff');
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, w, h);
-
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
-    ctx.lineWidth = 16;
-    rrPath(ctx, 14, 14, w - 28, h - 28, 44);
-    ctx.stroke();
-
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '900 156px "Baloo 2", system-ui, -apple-system, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('?', w / 2, h / 2 + 8);
-  });
-}
-
-function makeBananaPeel() {
-  const group = new THREE.Group();
-  const peelMat = toonMat(0xffd93d, { emissive: 0xffaa00, emissiveIntensity: 0.2 });
-  const peel = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.065, 8, 16, Math.PI * 1.15), peelMat);
-  peel.rotation.x = Math.PI / 2;
-  peel.position.y = 0.18;
-  group.add(peel);
-
-  // 第二片皮 + 褐色蒂：单一条弧线容易被读成「圈」，两片才像香蕉皮
-  const peel2 = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.055, 8, 14, Math.PI * 1.0), peelMat);
-  peel2.rotation.x = Math.PI / 2;
-  peel2.rotation.z = 0.7;
-  peel2.position.set(0.06, 0.2, 0.02);
-  group.add(peel2);
-
-  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 0.2, 6), toonMat(0x8a5a2b));
-  stem.position.set(0.2, 0.24, 0.05);
-  stem.rotation.z = Math.PI / 2.6;
-  group.add(stem);
-
-  return group;
-}
-
 export class TrackExtras {
   constructor(scene, getCurve = () => ({ x: 0, y: 0 })) {
     this.scene = scene;
@@ -703,17 +653,9 @@ export class TrackExtras {
     this.boostPads = [];
     this.cones = [];
     this.barriers = [];
-    this.itemBoxes = [];
-    this.bananas = [];
 
     this.starGeo = makeStarGeo();
     this.starMat = toonMat(0xffd93d, { emissive: 0xffaa00, emissiveIntensity: 0.45 });
-
-    // 道具箱资源复用：一局最多出现 34 个，贴图/几何只需要一份。
-    // 每个盒子只 new 一个 mesh + 独立的光环材质（光环要单独呼吸）。
-    this.itemBoxGeo = new THREE.BoxGeometry(0.82, 0.82, 0.82);
-    this.itemBoxMat = new THREE.MeshBasicMaterial({ map: makeItemBoxTexture() });
-    this.itemRingGeo = new THREE.RingGeometry(0.52, 0.72, 20);
   }
 
   _place(obj, x, y, z) {
@@ -728,15 +670,11 @@ export class TrackExtras {
     this.boostPads.forEach((b) => this.scene.remove(b.mesh));
     this.cones.forEach((c) => this.scene.remove(c.mesh));
     this.barriers.forEach((b) => this.scene.remove(b.mesh));
-    this.itemBoxes.forEach((b) => this.scene.remove(b.mesh));
-    this.bananas.forEach((b) => this.scene.remove(b.mesh));
     this.stars = [];
     this.ramps = [];
     this.boostPads = [];
     this.cones = [];
     this.barriers = [];
-    this.itemBoxes = [];
-    this.bananas = [];
   }
 
   spawnStarLine(laneIdx, startZ, count = 4, arcHigh = false) {
@@ -859,61 +797,6 @@ export class TrackExtras {
     this.barriers.push({ mesh: group, laneIdx, baseX: LANE_X[laneIdx], z, resolved: false });
   }
 
-  /**
-   * 道具箱：悬浮的「?」方块，压到即拾取。
-   * 与星星不同，它只在 PK 模式出现，且一局最多持有一个道具。
-   */
-  spawnItemBox(laneIdx, z) {
-    const group = new THREE.Group();
-    const box = new THREE.Mesh(this.itemBoxGeo, this.itemBoxMat);
-    box.position.y = 1.05;
-    group.add(box);
-
-    const ring = new THREE.Mesh(
-      this.itemRingGeo,
-      new THREE.MeshBasicMaterial({
-        color: 0x9b5de5,
-        transparent: true,
-        opacity: 0.55,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      }),
-    );
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 0.05;
-    group.add(ring);
-
-    this._place(group, LANE_X[laneIdx], 0, z);
-    this.scene.add(group);
-    this.itemBoxes.push({
-      mesh: group,
-      box,
-      ring,
-      laneIdx,
-      baseX: LANE_X[laneIdx],
-      z,
-      collected: false,
-    });
-  }
-
-  /**
-   * 香蕉皮：机器人丢下的会真实挡在赛道上（可换道躲开），
-   * 玩家自己丢出去的是 harmless，只做视觉，不会砸到自己。
-   */
-  spawnBanana(laneIdx, z, { harmless = false } = {}) {
-    const group = makeBananaPeel();
-    this._place(group, LANE_X[laneIdx], 0, z);
-    this.scene.add(group);
-    this.bananas.push({
-      mesh: group,
-      laneIdx,
-      baseX: LANE_X[laneIdx],
-      z,
-      harmless,
-      hit: false,
-    });
-  }
-
   update(dt, time, speed, curveX, curveY, riderX, riderY, opts) {
     const {
       targetLane = 1,
@@ -923,8 +806,6 @@ export class TrackExtras {
       onConeJump = () => {},
       onConeBump = () => {},
       onBarrierHit = () => {},
-      onItemBox = () => {},
-      onBananaHit = () => {},
     } = opts;
     const dz = speed * dt;
 
@@ -1037,53 +918,6 @@ export class TrackExtras {
       if (b.z > 3.5) {
         this.scene.remove(b.mesh);
         this.barriers.splice(i, 1);
-      }
-    }
-
-    // 7. 道具箱：旋转 + 上下浮动，压到即拾取
-    for (let i = this.itemBoxes.length - 1; i >= 0; i--) {
-      const it = this.itemBoxes[i];
-      it.z += dz;
-      const off = getCurveOffset(it.z, curveX, curveY);
-      it.mesh.position.set(it.baseX + off.x, off.y, it.z);
-      it.box.rotation.y = time * 2.4;
-      it.box.rotation.x = Math.sin(time * 1.6) * 0.2;
-      it.box.position.y = 1.05 + Math.sin(time * 3.4 + it.z * 0.1) * 0.12;
-      it.ring.material.opacity = 0.45 + Math.sin(time * 4) * 0.12;
-
-      if (!it.collected && Math.abs(it.z) < 1.9 && Math.abs(it.baseX - riderX) < 1.45) {
-        it.collected = true;
-        this.scene.remove(it.mesh);
-        this.itemBoxes.splice(i, 1);
-        onItemBox(it.laneIdx);
-        continue;
-      }
-
-      if (it.z > 3.5) {
-        this.scene.remove(it.mesh);
-        this.itemBoxes.splice(i, 1);
-      }
-    }
-
-    // 8. 香蕉皮：机器人丢下的会真实滑倒玩家（可换道躲开）；玩家丢的只做视觉
-    for (let i = this.bananas.length - 1; i >= 0; i--) {
-      const bn = this.bananas[i];
-      bn.z += dz;
-      const off = getCurveOffset(bn.z, curveX, curveY);
-      bn.mesh.position.set(bn.baseX + off.x, off.y, bn.z);
-      bn.mesh.rotation.y = time * 1.4 + i * 0.9;
-
-      if (!bn.hit && !bn.harmless && Math.abs(bn.z) < 1.5 && Math.abs(bn.baseX - riderX) < 1.3) {
-        bn.hit = true;
-        this.scene.remove(bn.mesh);
-        this.bananas.splice(i, 1);
-        onBananaHit(bn.laneIdx);
-        continue;
-      }
-
-      if (bn.z > 3.5) {
-        this.scene.remove(bn.mesh);
-        this.bananas.splice(i, 1);
       }
     }
 

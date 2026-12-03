@@ -554,27 +554,29 @@ export function buildQuestion(item, pool, store = null, opts = {}) {
 /**
  * 为一局比赛生成题目。
  * 根据每个词的 Leitner 熟练盒子自动匹配三阶题型。
+ * @param {object} [opts] 透传给 buildQuestion（如 { forceMode: 'word_zh' }）
  */
-export function generateRoundQuestions(words, store, count = 15) {
+export function generateRoundQuestions(words, store, count = 15, opts = {}) {
   if (!words || words.length === 0) return [];
 
   const chosen = pickStudyWords(words, store, count, 3);
-  return generateRoundQuestionsFromWords(chosen, words, store, count);
+  return generateRoundQuestionsFromWords(chosen, words, store, count, opts);
 }
 
 /**
- * 用「已指定的词序列」组题（错题专练 / 当场救赎都走这里）。
+ * 用「已指定的词序列」组题（错题专练 / 当场救赎 / 双人对战都走这里）。
  * @param {Array} chosen 已经确定的出题词序列
  * @param {Array} pool   干扰项来源词库
+ * @param {object} [opts] 透传给 buildQuestion
  */
-export function generateRoundQuestionsFromWords(chosen, pool, store, count = 15) {
+export function generateRoundQuestionsFromWords(chosen, pool, store, count = 15, opts = {}) {
   if (!chosen || chosen.length === 0) return [];
   const distractPool = buildDistractorPool(pool && pool.length ? pool : chosen);
 
   const built = [];
   for (const item of chosen) {
     if (built.length >= count) break;
-    const q = buildQuestion(item, distractPool, store);
+    const q = buildQuestion(item, distractPool, store, opts);
     if (q.options.length >= 2) built.push(q);
   }
   return built;

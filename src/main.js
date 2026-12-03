@@ -2,6 +2,8 @@ import { GameStore } from './data/store.js';
 import { SoundManager } from './audio/sound.js';
 import { World3D } from './world/world.js';
 import { RideEngine } from './game/engine.js';
+import { DuelMatch } from './game/duel.js';
+import { DuelUI } from './ui/duelUi.js';
 import { UIController } from './ui/ui.js';
 import { viewport, syncLayoutFlags } from './ui/viewport.js';
 import { LANE_COUNT } from './world/toon.js';
@@ -38,6 +40,59 @@ function main() {
     },
   });
 
+  // ── 双人对战（懒初始化）──
+  //
+  // 两套完整的 3D 世界（各占半屏）+ 两个 RideEngine。只在第一次进入对战
+  // 时创建：开局就建会多出两个 WebGL 上下文和一整套场景，拖慢首页。
+  const duelCanvases = [
+    document.getElementById('duel-canvas-1'),
+    document.getElementById('duel-canvas-2'),
+  ];
+  const halfSize = () => {
+    const { w, h } = viewport();
+    return { w: Math.max(1, Math.floor(w / 2)), h };
+  };
+
+  let duelWorlds = null;
+  let duelUi = null;
+  let duel = null;
+
+  function ensureDuel() {
+    if (duel) return duel;
+    duelWorlds = duelCanvases.map((c) => new World3D(c, store.equipped, {
+      sizeFn: halfSize,
+      splitView: true,
+    }));
+    duelUi = new DuelUI();
+    duel = new DuelMatch({
+      store,
+      sound,
+      worlds: duelWorlds,
+      hud: duelUi,
+      onFinish: (result) => {
+        ui.showDuelResult(result);
+        if (breakDue) ui.showBreakTip();
+      },
+    });
+    return duel;
+  }
+
+  /** 进入对战：切屏、显示双画布、重置两侧世界 */
+  function enterDuel(worldCfg, opts = {}) {
+    ensureDuel();
+    document.body.classList.add('is-duel');
+    document.getElementById('duel-stage')?.classList.remove('hidden');
+    ui.showScreen('duel');
+    duelWorlds.forEach((w) => w.setEquipped(store.equipped));
+    duel.start(worldCfg, opts);
+  }
+
+  function exitDuel() {
+    duel?.stop();
+    document.body.classList.remove('is-duel');
+    document.getElementById('duel-stage')?.classList.add('hidden');
+  }
+
   // 累计游玩时长只在「骑行中」计（暂停/结算页不计入）
   let playAccum = 0;
   let breakDue = false;
@@ -47,34 +102,96 @@ function main() {
     sound,
     world3d,
     onStartWorld: (worldCfg, opts = {}) => {
-      ui.showScreen('hud');
-      ui.showRideTip(Boolean(opts.pk));
       ui.hideBreakTip();
       breakDue = false;
       playAccum = 0;
       document.getElementById('feedback-banner').classList.add('hidden');
+
+      if (opts.duel) {
+        enterDuel(worldCfg, opts);
+        return;
+      }
+
+      // 单人局：从对战里退出（如果刚才是对战），回到单人 3D 舞台
+      if (duel?.active) exitDuel();
+      ui.showScreen('hud');
+      ui.showRideTip();
       engine.startWorld(worldCfg, opts);
     },
     onLanePick: (laneIdx) => engine.setLane(laneIdx, true),
     onReplayAudio: () => engine.replayAudio(),
-    onPause: () => engine.pause(),
-    onResume: () => engine.resume(),
+    onPause: () => {
+      if (duel?.active) {
+        duel.pause();
+        return;
+      }
+      engine.pause();
+    },
+    onResume: () => {
+      if (duel?.active) {
+        duel.resume();
+        return;
+      }
+      engine.resume();
+    },
     onRestart: () => {
+      if (duel?.active) {
+        ui.showScreen('duel');
+        ui.hideBreakTip();
+        duel.restart();
+        return;
+      }
       if (engine.worldCfg) {
         ui.showScreen('hud');
         ui.hideBreakTip();
-        // 重开上一局：PK 局必须保留 100 题与机器人，不能退回普通 15 题
         engine.restart();
       }
     },
-    onUseItem: () => engine.useItem(),
-    onQuitToMap: () => engine.stop(),
+    onQuitToMap: () => {
+      if (duel?.active) exitDuel();
+      engine.stop();
+    },
   });
 
-  // Keyboard controls
+  // ── 键盘 ──
+  //
+  // 单人局：← → / A D 换道，空格/↑/W/回车跳。
+  // 对战局：玩家 1 用 A / D + W 或空格，玩家 2 用 ← / → + ↑ 或回车 ——
+  // 两套键位互不重叠，一台键盘两人各按一半。
+  const duelEngine = (side) => duel?.engines?.[side] || null;
+
   window.addEventListener('keydown', (e) => {
-    if (ui.currentScreen !== 'hud') return;
     const k = e.key.toLowerCase();
+
+    if (ui.currentScreen === 'duel') {
+      if (!duel) return;
+      if (k === 'escape' || k === 'p') {
+        if (duel.state === 'paused') {
+          document.getElementById('pause-overlay').classList.add('hidden');
+          duel.resume();
+        } else if (duel.state === 'racing' || duel.state === 'countdown') {
+          duel.pause();
+          ui.showPause({ duel: true });
+        }
+        e.preventDefault();
+        return;
+      }
+
+      // 玩家 1：A / D 换道，W 或空格跳
+      const p1 = duelEngine(0);
+      const p2 = duelEngine(1);
+      if (k === 'a') { p1?.moveLane(-1); e.preventDefault(); return; }
+      if (k === 'd') { p1?.moveLane(1); e.preventDefault(); return; }
+      if (k === 'w' || k === ' ') { p1?.jump(); e.preventDefault(); return; }
+
+      // 玩家 2：← / → 换道，↑ 或回车跳
+      if (k === 'arrowleft') { p2?.moveLane(-1); e.preventDefault(); return; }
+      if (k === 'arrowright') { p2?.moveLane(1); e.preventDefault(); return; }
+      if (k === 'arrowup' || k === 'enter') { p2?.jump(); e.preventDefault(); return; }
+      return;
+    }
+
+    if (ui.currentScreen !== 'hud') return;
     if (k === 'arrowleft' || k === 'a') {
       engine.moveLane(-1);
       e.preventDefault();
@@ -88,10 +205,6 @@ function main() {
       e.preventDefault();
     } else if (k === '1' || k === '2' || k === '3' || k === '4') {
       engine.setLane(Number(k) - 1, true);
-      e.preventDefault();
-    } else if (k === 'x' || k === 'e') {
-      // PK 道具：X / E 都能用；普通局没有道具，调用是空操作
-      engine.useItem();
       e.preventDefault();
     } else if (k === 'arrowdown' || k === 's') {
       e.preventDefault();
@@ -115,44 +228,80 @@ function main() {
   // 竖屏时画面整体旋转了 90°，所以屏幕坐标要先换算回「逻辑横屏坐标」，
   // 否则点左边会被判成点下边。
   function toLogical(clientX, clientY) {
-    const { w, h, portrait } = viewport();
+    const { portrait } = viewport();
     if (!portrait) return { x: clientX, y: clientY };
     // 画面顺时针转了 90°：布局 +x 落在屏幕「向下」方向
     // 屏幕 (cx, cy) → 逻辑 (cy, 视口宽 - cx)
     return { x: clientY, y: window.innerWidth - clientX };
   }
 
-  let ptrStartX = null;
-  let ptrStartY = null;
-  canvas.addEventListener('pointerdown', (e) => {
-    if (ui.currentScreen !== 'hud' || e.button === 2) return;
-    const p0 = toLogical(e.clientX, e.clientY);
-    ptrStartX = p0.x;
-    ptrStartY = p0.y;
-  });
+  /**
+   * 单人局触屏：拖动换道 / 上滑跳过 / 点某条道。
+   * 对战局每个画布只覆盖自己那一半，所以按逻辑横坐标的一半算车道。
+   */
+  function bindPointer(target, duelSide = null) {
+    let startX = null;
+    let startY = null;
 
-  canvas.addEventListener('pointerup', (e) => {
-    if (ptrStartX === null || ui.currentScreen !== 'hud') return;
-    const p1 = toLogical(e.clientX, e.clientY);
-    const dx = p1.x - ptrStartX;
-    const dy = p1.y - ptrStartY;
-    ptrStartX = null;
-    ptrStartY = null;
+    target.addEventListener('pointerdown', (e) => {
+      if (e.button === 2) return;
+      if (ui.currentScreen !== 'hud' && ui.currentScreen !== 'duel') return;
+      const p0 = toLogical(e.clientX, e.clientY);
+      startX = p0.x;
+      startY = p0.y;
+    });
 
-    const { w } = viewport();
+    target.addEventListener('pointerup', (e) => {
+      if (startX === null) return;
+      if (ui.currentScreen !== 'hud' && ui.currentScreen !== 'duel') {
+        startX = null;
+        return;
+      }
+      const p1 = toLogical(e.clientX, e.clientY);
+      const dx = p1.x - startX;
+      const dy = p1.y - startY;
+      startX = null;
+      startY = null;
 
-    if (Math.abs(dx) > 28 && Math.abs(dx) > Math.abs(dy) * 1.15) {
-      engine.moveLane(dx > 0 ? 1 : -1);
-    } else if (dy < -32 && Math.abs(dy) > Math.abs(dx) * 1.15) {
-      // 上滑 = 跳过这道栏（跳跃即作答）
-      engine.jump();
-    } else if (Math.hypot(dx, dy) < 22) {
-      // 点某条道 = 站过去；点自己已站的道 = 直接跳过去
-      // （触屏上没有键盘，所以「再点一次」就是「我选这条，跳！」）
-      const ratio = p1.x / w;
-      const laneIdx = Math.max(0, Math.min(LANE_COUNT - 1, Math.floor(ratio * LANE_COUNT)));
-      engine.setLane(laneIdx, true);
+      const eng = duelSide == null ? engine : duelEngine(duelSide);
+      if (!eng) return;
+
+      if (Math.abs(dx) > 28 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+        eng.moveLane(dx > 0 ? 1 : -1);
+      } else if (dy < -32 && Math.abs(dy) > Math.abs(dx) * 1.15) {
+        // 上滑 = 跳过这道栏（跳跃即作答）
+        eng.jump();
+      } else if (Math.hypot(dx, dy) < 22) {
+        // 点某条道 = 站过去；点自己已站的道 = 直接跳过去。
+        // 对战局用逻辑横坐标：每半屏是 [0, W/2] 或 [W/2, W]，
+        // 不能用 getBoundingClientRect —— 竖屏下画布被旋转过，物理宽高是反的。
+        const { w } = viewport();
+        const half = Math.max(1, w / 2);
+        const ratio = duelSide == null
+          ? p1.x / w
+          : duelSide === 0
+            ? p1.x / half
+            : (p1.x - half) / half;
+        const laneIdx = Math.max(0, Math.min(LANE_COUNT - 1, Math.floor(ratio * LANE_COUNT)));
+        eng.setLane(laneIdx, true);
+      }
+    });
+  }
+
+  bindPointer(canvas);
+  bindPointer(duelCanvases[0], 0);
+  bindPointer(duelCanvases[1], 1);
+
+  // 对战里的暂停键（中线上的小按钮）
+  document.getElementById('btn-duel-pause')?.addEventListener('click', () => {
+    if (!duel) return;
+    sound.playClick();
+    if (duel.state === 'paused') {
+      document.getElementById('pause-overlay').classList.add('hidden');
+      duel.resume();
+      return;
     }
+    if (duel.pause()) ui.showPause({ duel: true });
   });
 
   // 路牌上的释义是用 canvas 画出来再贴到 3D 上的，字体必须已经在内存里，
@@ -171,6 +320,19 @@ function main() {
     prev = now;
     const time = now / 1000;
 
+    if (duel?.active) {
+      // 对战：两侧世界与题目都由 DuelMatch 驱动，护眼时长按「比赛进行中」累计
+      if (duel.state === 'racing') {
+        playAccum += dt;
+        if (playAccum >= 1) {
+          playAccum -= 1;
+          if (store.addPlayTime(1)) breakDue = true;
+        }
+      }
+      duel.update(dt, time);
+      return;
+    }
+
     // 护眼节律：只在真正骑行时累计时长（暂停 / 卡顿不计入）
     if (engine.state === 'riding') {
       playAccum += dt;
@@ -186,7 +348,7 @@ function main() {
   requestAnimationFrame(frame);
 
   // Debug hook for automated visual verification
-  window.__sunnyRide = { store, world3d, engine, ui };
+  window.__sunnyRide = { store, world3d, engine, ui, get duel() { return duel; } };
 }
 
 main();

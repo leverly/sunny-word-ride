@@ -2972,10 +2972,10 @@ html, body {
 }
 
 /* =====================================================================
-   PK 竞速模式
+   双人对战（同屏分屏）
    ===================================================================== */
 
-/* ── 首页：PK 入口与「出发骑行」并排 ── */
+/* ── 首页：对战入口与「出发骑行」并排 ── */
 .home-cta-row {
   display: flex;
   align-items: center;
@@ -2984,7 +2984,7 @@ html, body {
   flex-wrap: wrap;
 }
 
-.btn-pk {
+.btn-duel {
   display: inline-flex;
   align-items: center;
   gap: 11px;
@@ -2999,10 +2999,10 @@ html, body {
   transition: transform 0.14s ease, box-shadow 0.14s ease;
 }
 
-.btn-pk:hover { transform: translateY(-2px) scale(1.03); }
-.btn-pk:active { transform: translateY(3px); box-shadow: 0 2px 0 #4c1d95; }
+.btn-duel:hover { transform: translateY(-2px) scale(1.03); }
+.btn-duel:active { transform: translateY(3px); box-shadow: 0 2px 0 #4c1d95; }
 
-.btn-pk-ic {
+.btn-duel-ic {
   width: 34px;
   height: 34px;
   border-radius: 50%;
@@ -3013,13 +3013,13 @@ html, body {
   flex-shrink: 0;
 }
 
-.btn-pk-ic .ic {
+.btn-duel-ic .ic {
   width: 20px;
   height: 20px;
   color: #ffffff;
 }
 
-.btn-pk-text {
+.btn-duel-text {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -3027,203 +3027,311 @@ html, body {
   text-align: left;
 }
 
-.btn-pk-text b { font-size: 20px; letter-spacing: 0.02em; }
-.btn-pk-text small { font-size: 11px; font-weight: 800; opacity: 0.88; margin-top: 2px; }
+.btn-duel-text b { font-size: 20px; letter-spacing: 0.02em; }
+.btn-duel-text small { font-size: 11px; font-weight: 800; opacity: 0.88; margin-top: 2px; }
 
-/* ── HUD：实时名次板 ── */
-.race-board {
-  position: absolute;
-  left: calc(18px + var(--safe-l));
-  top: 68px;
-  width: clamp(126px, calc(var(--vp-w, 844px) * 0.17), 160px);
-  padding: 6px 8px 7px;
-  border-radius: 15px;
-  background: rgba(255, 255, 255, 0.93);
-  border: 3px solid #ffffff;
-  box-shadow: var(--shadow-md);
-  pointer-events: none;
-  z-index: 2;
-}
-
-.race-board.hidden { display: none; }
-
-.race-board-head {
+/* ── 分屏舞台：两块 3D 画布并排，中间一条分隔线 ── */
+.duel-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
   display: flex;
-  align-items: baseline;
-  gap: 3px;
-  margin-bottom: 4px;
-  font-size: 11px;
-  font-weight: 900;
-  color: #64748b;
+  /* 画布自己接收触控；舞台本身不挡 UI */
+  pointer-events: none;
 }
 
-.race-board-head b {
-  font-size: 15px;
-  color: #1d4ed8;
-  font-variant-numeric: tabular-nums;
+.duel-stage.hidden { display: none; }
+
+.duel-canvas {
+  width: 50%;
+  height: 100%;
+  display: block;
+  /* 画布自己接收触控；舞台本身不挡 UI */
+  pointer-events: auto;
+  touch-action: none;
 }
 
-.race-rows {
+/* 单人对局时 3D 舞台整个让开 */
+body.is-duel #game-canvas { display: none; }
+
+/* ── 对战 HUD：每侧一张窄题卡 ── */
+#screen-duel {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+}
+
+.duel-split {
+  position: absolute;
+  inset: 0;
+  display: flex;
+}
+
+.duel-half {
+  position: relative;
+  flex: 1 1 50%;
+  min-width: 0;
+  padding: calc(10px + var(--safe-t)) 12px calc(10px + var(--safe-b));
   display: flex;
   flex-direction: column;
-  gap: 3px;
 }
 
-.race-row {
-  display: grid;
-  grid-template-columns: 13px 8px minmax(0, 1fr) 30px 13px;
+.duel-half.is-p1 { padding-left: calc(12px + var(--safe-l)); }
+.duel-half.is-p2 { padding-right: calc(12px + var(--safe-r)); }
+
+/* 玩家 1 蓝、玩家 2 橙：两半各有自己的主色，谁是谁一眼分清 */
+.duel-half.is-p1 { --duel-accent: #38b6ff; --duel-deep: #1d4ed8; }
+.duel-half.is-p2 { --duel-accent: #ff9f1c; --duel-deep: #b45309; }
+
+.duel-hud {
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 3px;
-  font-size: 11px;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.duel-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
   font-weight: 900;
-  color: #33436b;
-  line-height: 1.2;
-  border-radius: 6px;
-}
-
-/* 玩家行高亮：不靠颜色也能认出「哪一行是我」 */
-.race-row.is-player {
-  background: #e3eeff;
-  box-shadow: inset 0 0 0 1.5px #b9d4ff;
-  padding: 1px 2px;
-  margin: -1px -2px;
-}
-
-.race-rank {
-  color: #7c93c6;
   font-variant-numeric: tabular-nums;
-  text-align: right;
 }
 
-.race-row.is-player .race-rank { color: #1d4ed8; }
-.race-row.is-first .race-rank { color: #b45309; }
-
-.race-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--c, #38b6ff);
-  box-shadow: 0 0 0 1.5px #ffffff;
-}
-
-.race-name {
+.duel-name,
+.duel-prog,
+.duel-clock {
+  background: rgba(255, 255, 255, 0.94);
+  border: 2.5px solid #ffffff;
+  border-radius: 999px;
+  padding: 3px 10px;
+  box-shadow: var(--shadow-md);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
-.race-bar {
-  height: 5px;
+.duel-name {
+  color: #ffffff;
+  background: linear-gradient(180deg, var(--duel-accent), var(--duel-deep));
+  border-color: #ffffff;
+}
+
+.duel-clock { color: var(--duel-deep); }
+
+.duel-card {
+  width: min(100%, 300px);
+  background: rgba(255, 253, 247, 0.96);
+  border: 3.5px solid #ffffff;
+  border-top: 5px solid var(--duel-accent);
+  border-radius: 18px;
+  padding: 6px 12px 8px;
+  box-shadow: var(--shadow-lg);
+  text-align: center;
+}
+
+.duel-mode {
+  font-size: 10.5px;
+  font-weight: 900;
+  color: var(--duel-deep);
+  background: color-mix(in srgb, var(--duel-accent) 18%, #ffffff);
+  border-radius: 999px;
+  padding: 1px 9px;
+  display: inline-block;
+  margin-bottom: 3px;
+}
+
+.duel-word {
+  font-family: var(--font-display);
+  font-size: 40px;
+  font-weight: 800;
+  line-height: 1.06;
+  color: var(--navy);
+  overflow-wrap: break-word;
+  min-height: 1.06em;
+}
+
+/* 听音题：题卡里只留耳机图标（与单人对局的规则一致） */
+.duel-word.is-listen::before {
+  content: "";
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  background: currentColor;
+  color: var(--duel-accent);
+  -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M12 3.2c-4.6 0-8.3 3.7-8.3 8.3v4.6' fill='none' stroke='black' stroke-width='2.3' stroke-linecap='round'/><path d='M20.3 11.5c0-4.6-3.7-8.3-8.3-8.3' fill='none' stroke='black' stroke-width='2.3' stroke-linecap='round'/><rect x='2.6' y='12.4' width='4.6' height='7.4' rx='2.3' fill='black'/><rect x='16.8' y='12.4' width='4.6' height='7.4' rx='2.3' fill='black'/></svg>") center / contain no-repeat;
+          mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M12 3.2c-4.6 0-8.3 3.7-8.3 8.3v4.6' fill='none' stroke='black' stroke-width='2.3' stroke-linecap='round'/><path d='M20.3 11.5c0-4.6-3.7-8.3-8.3-8.3' fill='none' stroke='black' stroke-width='2.3' stroke-linecap='round'/><rect x='2.6' y='12.4' width='4.6' height='7.4' rx='2.3' fill='black'/><rect x='16.8' y='12.4' width='4.6' height='7.4' rx='2.3' fill='black'/></svg>") center / contain no-repeat;
+}
+
+/* 作答计时：停在栏前才亮起。数字放在条外侧 —— 7px 高的条里塞文字
+   会被 overflow:hidden 裁掉半截，看起来像乱码。 */
+.duel-timer-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 6px;
+}
+
+.duel-timer {
+  flex: 1;
+  height: 7px;
   border-radius: 999px;
   background: #e2e8f0;
   overflow: hidden;
 }
 
-.race-bar i {
+.duel-timer.idle { opacity: 0.45; }
+
+.duel-timer i {
   display: block;
   height: 100%;
   width: 0;
   border-radius: 999px;
-  background: var(--c, #38b6ff);
-  transition: width 0.25s linear;
+  background: linear-gradient(90deg, #2ec46a, #ffb703, #ff595e);
+  transition: width 0.1s linear;
 }
 
-.race-state {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 13px;
-  height: 13px;
-  color: #b6c2d8;
-}
-
-.race-state .ic { width: 100%; height: 100%; }
-
-.race-row.is-frozen .race-state { color: #38b6ff; }
-.race-row.is-slip .race-state { color: #ffb703; }
-.race-row.is-done .race-state { color: #2ec46a; }
-
-/* ── HUD：道具槽 ── */
-.item-slot {
-  position: absolute;
-  right: calc(18px + var(--safe-r));
-  bottom: calc(18px + var(--safe-b));
-  width: 78px;
-  height: 78px;
-  border-radius: 50%;
-  border: 4px solid #ffffff;
-  background: radial-gradient(circle at 35% 30%, #ffffff 0%, #e9e2ff 45%, #cdbcff 100%);
-  box-shadow: 0 5px 0 #9b7bd6, var(--shadow-lg);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  cursor: pointer;
-  font-family: inherit;
-  transition: transform 0.12s ease, box-shadow 0.12s ease, opacity 0.2s ease;
-  z-index: 3;
-}
-
-.item-slot.hidden { display: none; }
-
-.item-slot.is-empty {
-  opacity: 0.55;
-  filter: grayscale(0.4);
-  box-shadow: 0 4px 0 #cbd5e1, var(--shadow-md);
-  cursor: default;
-}
-
-.item-slot.armed { animation: itemGlow 1.4s ease-in-out infinite; }
-.item-slot:active { transform: translateY(3px); }
-
-.item-slot-ic {
-  width: 34px;
-  height: 34px;
-  color: #4c1d95;
-  filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.8));
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.item-slot-ic .ic { width: 100%; height: 100%; }
-
-.item-slot-name {
-  font-size: 11px;
+.duel-timer-text {
+  min-width: 2.9em;
+  font-size: 10.5px;
   font-weight: 900;
-  color: #4c1d95;
-  line-height: 1;
+  color: #33436b;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
 }
 
-.item-slot-key {
+.duel-card.time-up { border-top-color: #e11d48; }
+.duel-card.time-up .duel-timer i { animation: duelTimerBlink 0.5s ease-in-out infinite; }
+
+@keyframes duelTimerBlink { 50% { opacity: 0.4; } }
+
+.duel-card.awaiting { box-shadow: 0 0 0 3px color-mix(in srgb, var(--duel-accent) 55%, transparent), var(--shadow-lg); }
+
+/* 飘字：每侧自己的一小块区域，不跨过中线 */
+.duel-float {
   position: absolute;
-  top: -2px;
-  right: -2px;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: #1f2544;
+  left: 0;
+  right: 0;
+  top: 46%;
+  height: 0;
+  pointer-events: none;
+}
+
+.duel-pop {
+  position: absolute;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 21px;
+  font-weight: 900;
+  white-space: nowrap;
+  text-shadow: 0 3px 0 rgba(0, 0, 0, 0.2), 0 0 12px rgba(255, 255, 255, 0.85);
+  animation: floatPop 1.05s cubic-bezier(0.2, 0.9, 0.3, 1) forwards;
+}
+
+.duel-pop.is-long {
+  font-size: 15px;
+  white-space: normal;
+  max-width: 88%;
+  text-align: center;
+  animation: floatLong 1.5s ease-out forwards;
+}
+
+/* 冲线章 */
+.duel-done {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: clamp(30px, 6vw, 54px);
+  font-weight: 900;
   color: #ffffff;
+  letter-spacing: 0.06em;
+  text-shadow: 0 4px 0 var(--duel-deep), 0 0 22px rgba(0, 0, 0, 0.35);
+  background: color-mix(in srgb, var(--duel-accent) 26%, transparent);
+  pointer-events: none;
+  animation: duelDoneIn 0.35s ease-out;
+}
+
+.duel-done.hidden { display: none; }
+
+@keyframes duelDoneIn {
+  from { opacity: 0; transform: scale(0.7); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+/* 操作提示：开局后淡出，别一直压在赛道上 */
+.duel-keys {
+  position: absolute;
+  left: 50%;
+  bottom: calc(12px + var(--safe-b));
+  transform: translateX(-50%);
   font-size: 11px;
   font-weight: 900;
+  color: #33436b;
+  background: rgba(255, 255, 255, 0.9);
+  border-radius: 999px;
+  padding: 3px 12px;
+  white-space: nowrap;
+  pointer-events: none;
+  transition: opacity 0.4s ease;
+}
+
+.duel-keys.is-hidden { opacity: 0; }
+
+/* 中线 + VS + 暂停 */
+.duel-divider {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  pointer-events: none;
+}
+
+.duel-divider::before {
+  content: "";
+  position: absolute;
+  left: -1.5px;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: linear-gradient(180deg, rgba(255,255,255,0.95), rgba(255,255,255,0.35));
+  box-shadow: 0 0 12px rgba(0, 0, 0, 0.18);
+}
+
+.duel-vs {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%) rotate(-4deg);
+  font-size: 19px;
+  font-weight: 900;
+  font-style: italic;
+  color: #ffffff;
+  background: linear-gradient(180deg, #ff6bcb, #7c3aed);
+  border: 3px solid #ffffff;
+  border-radius: 50%;
+  width: 42px;
+  height: 42px;
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 2px solid #ffffff;
+  box-shadow: var(--shadow-lg);
 }
 
-@keyframes itemGlow {
-  0%, 100% {
-    box-shadow: 0 5px 0 #9b7bd6, 0 0 0 0 rgba(124, 58, 237, 0.4), var(--shadow-lg);
-  }
-  50% {
-    box-shadow: 0 5px 0 #9b7bd6, 0 0 0 11px rgba(124, 58, 237, 0), var(--shadow-lg);
-  }
+.duel-pause {
+  position: absolute;
+  left: 50%;
+  top: calc(10px + var(--safe-t));
+  transform: translateX(-50%);
+  pointer-events: auto;
+  z-index: 4;
 }
 
-/* ── 结算：PK 本局榜单 ── */
-.result-pk {
+/* ── 结算：双人对战结果 ── */
+.result-duel {
   margin-top: 8px;
   padding: 8px 11px;
   border-radius: 16px;
@@ -3232,9 +3340,9 @@ html, body {
   text-align: left;
 }
 
-.result-pk.hidden { display: none; }
+.result-duel.hidden { display: none; }
 
-.pk-result-head {
+.duel-result-head {
   display: flex;
   align-items: center;
   gap: 5px;
@@ -3244,110 +3352,85 @@ html, body {
   color: #6d28d9;
 }
 
-.pk-result-head .ic { width: 1.05em; height: 1.05em; }
+.duel-result-head .ic { width: 1.05em; height: 1.05em; }
 
-.pk-result-list {
-  list-style: none;
+.duel-result-body {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
 }
 
-.pk-row {
+.duel-row {
   display: grid;
-  grid-template-columns: 26px 9px minmax(0, 1fr) auto;
+  grid-template-columns: 30px minmax(0, 1fr) auto auto;
   align-items: center;
-  gap: 7px;
-  padding: 2px 7px;
-  border-radius: 8px;
+  gap: 8px;
+  padding: 3px 8px;
+  border-radius: 9px;
   font-size: 13px;
   font-weight: 900;
   color: #33436b;
   font-variant-numeric: tabular-nums;
 }
 
-.pk-row .pk-rank { color: #7c93c6; }
-.pk-row.is-first .pk-rank { color: #b45309; }
+.duel-row.is-winner {
+  background: #e3eeff;
+  box-shadow: inset 0 0 0 2px #b9d4ff;
+}
 
-.pk-row .pk-dot {
+.duel-row .dr-flag { color: #b45309; }
+.duel-row .dr-name { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.duel-row .dr-dot {
   width: 9px;
   height: 9px;
   border-radius: 50%;
   background: var(--c, #38b6ff);
   box-shadow: 0 0 0 1.5px #ffffff;
-}
-
-.pk-row .pk-name {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.pk-row .pk-me {
   flex-shrink: 0;
-  font-size: 9px;
-  font-weight: 900;
-  color: #1d4ed8;
-  background: #dbe7ff;
-  border-radius: 999px;
-  padding: 1px 5px;
 }
-
-.pk-row.is-player {
-  background: #e3eeff;
-  box-shadow: inset 0 0 0 2px #b9d4ff;
-}
+.duel-row .dr-time { color: #1d4ed8; }
+.duel-row .dr-sub { font-size: 10px; color: #7c93c6; font-weight: 800; }
 
 /* ── 紧凑 / 极矮屏 ── */
 .compact-ui .home-cta-row { gap: 10px; }
-.compact-ui .btn-pk { padding: 8px 16px 9px; border-width: 3px; box-shadow: 0 5px 0 #4c1d95; }
-.compact-ui .btn-pk-ic { width: 28px; height: 28px; }
-.compact-ui .btn-pk-ic .ic { width: 16px; height: 16px; }
-.compact-ui .btn-pk-text b { font-size: 16px; }
-.compact-ui .btn-pk-text small { font-size: 9.5px; }
+.compact-ui .btn-duel { padding: 8px 16px 9px; border-width: 3px; box-shadow: 0 5px 0 #4c1d95; }
+.compact-ui .btn-duel-ic { width: 28px; height: 28px; }
+.compact-ui .btn-duel-ic .ic { width: 16px; height: 16px; }
+.compact-ui .btn-duel-text b { font-size: 16px; }
+.compact-ui .btn-duel-text small { font-size: 9.5px; }
 
-.compact-ui .race-board {
-  top: 52px;
-  left: calc(12px + var(--safe-l));
-  width: 126px;
-  padding: 4px 6px 5px;
-  border-width: 2px;
-  border-radius: 12px;
-}
-.compact-ui .race-board-head { font-size: 9.5px; margin-bottom: 2px; }
-.compact-ui .race-board-head b { font-size: 12px; }
-.compact-ui .race-row {
-  font-size: 9.5px;
-  gap: 2px;
-  grid-template-columns: 11px 7px minmax(0, 1fr) 26px 12px;
-}
-.compact-ui .race-bar { height: 4px; }
+.compact-ui .duel-top { font-size: 10.5px; gap: 5px; }
+.compact-ui .duel-name, .compact-ui .duel-prog, .compact-ui .duel-clock { padding: 2px 8px; }
+.compact-ui .duel-card { padding: 4px 9px 6px; border-radius: 14px; width: min(100%, 240px); }
+.compact-ui .duel-word { font-size: 30px; }
+.compact-ui .duel-mode { font-size: 9px; padding: 0 7px; margin-bottom: 2px; }
+.compact-ui .duel-keys { display: none; }
+.compact-ui .duel-vs { width: 34px; height: 34px; font-size: 15px; }
+.compact-ui .duel-pop { font-size: 17px; }
+.compact-ui .duel-pop.is-long { font-size: 12.5px; }
 
-.compact-ui .item-slot {
-  width: 62px;
-  height: 62px;
-  right: calc(12px + var(--safe-r));
-  bottom: calc(12px + var(--safe-b));
-}
-.compact-ui .item-slot-ic { width: 26px; height: 26px; }
-.compact-ui .item-slot-name { font-size: 9px; }
-.compact-ui .item-slot-key { width: 17px; height: 17px; font-size: 9px; }
+.tiny-ui .duel-word { font-size: 25px; }
+.tiny-ui .duel-card { width: min(100%, 200px); padding: 3px 8px 4px; }
+.tiny-ui .duel-top { font-size: 9.5px; }
+.tiny-ui .duel-done { font-size: 28px; }
+.tiny-ui .result-duel { padding: 5px 7px; }
+.tiny-ui .duel-row { font-size: 10.5px; gap: 5px; grid-template-columns: 22px minmax(0, 1fr) auto; }
+.tiny-ui .duel-row .dr-sub { display: none; }
 
-.compact-ui .result-pk { margin-top: 5px; padding: 6px 8px; }
-.compact-ui .pk-row { font-size: 11.5px; gap: 5px; }
-
-.tiny-ui .race-board { top: 52px; width: 112px; }
-.tiny-ui .race-row {
-  font-size: 8.5px;
-  grid-template-columns: 10px 6px minmax(0, 1fr) 22px 11px;
+/* 竖屏：整个对战层跟着其它全屏层一起旋转 */
+@media (orientation: portrait) {
+  .duel-stage {
+    top: 0;
+    left: 0;
+    width: 100vh;
+    height: 100vw;
+    transform-origin: top left;
+    transform: translateX(100vw) rotate(90deg);
+  }
 }
-.tiny-ui .race-bar { height: 3px; }
-.tiny-ui .item-slot { width: 54px; height: 54px; }
-.tiny-ui .item-slot-ic { width: 22px; height: 22px; }
-.tiny-ui .item-slot-name { display: none; }
-.tiny-ui .result-pk { padding: 5px 7px; }
-.tiny-ui .pk-row { font-size: 10.5px; gap: 4px; grid-template-columns: 20px 8px minmax(0, 1fr) auto; }
+
+/* 双人对战的暂停卡：没有单人进度/星级，统计行收起 */
+.pause-card.is-duel .pause-stats { display: none; }
+
+/* 双人对战结算：没有「一次答对」这种单人指标，整行收起 */
+.result-card.is-duel .result-hero-line { display: none; }

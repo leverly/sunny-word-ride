@@ -26,20 +26,21 @@ function formatClockMs(ms) {
 }
 
 export class UIController {
-  constructor({ store, sound, world3d, onStartWorld, onLanePick, onReplayAudio, onPause, onResume, onRestart, onQuitToMap, onUseItem }) {
+  constructor({ store, sound, world3d, onStartWorld, onLanePick, onReplayAudio, onPause, onResume, onRestart, onQuitToMap }) {
     this.store = store;
     this.sound = sound;
     this.world3d = world3d;
-    this.handlers = { onStartWorld, onLanePick, onReplayAudio, onPause, onResume, onRestart, onQuitToMap, onUseItem };
+    this.handlers = { onStartWorld, onLanePick, onReplayAudio, onPause, onResume, onRestart, onQuitToMap };
 
     this.screens = {
       home: document.getElementById('screen-home'),
       hud: document.getElementById('screen-hud'),
+      duel: document.getElementById('screen-duel'),
       result: document.getElementById('screen-result'),
     };
     this.currentScreen = 'home';
     this.lastPlayedWorld = WORLDS[0];
-    // 上一局的启动参数：PK 局重开时必须带上 pk/count，否则会退回 15 题普通局
+    // 上一局的启动参数：对战局重开时必须带上 duel，否则会退回单人局
     this.lastStartOpts = {};
     this.feedbackTimer = null;
 
@@ -112,16 +113,9 @@ export class UIController {
       rmCount: byId('rm-count'),
       btnDrill: byId('btn-drill-mistakes'),
       breakTip: byId('result-break-tip'),
-      // PK 名次板 / 道具槽 / 结算榜
-      raceBoard: byId('race-board'),
-      raceRows: byId('race-rows'),
-      pkPlace: byId('pk-place'),
-      pkTotal: byId('pk-total'),
-      itemSlot: byId('item-slot'),
-      itemSlotIc: byId('item-slot-ic'),
-      itemSlotName: byId('item-slot-name'),
-      resultPk: byId('result-pk'),
-      pkResultList: byId('pk-result-list'),
+      // 双人对战结算
+      resultDuel: byId('result-duel'),
+      duelResultBody: byId('duel-result-body'),
     };
   }
 
@@ -146,13 +140,6 @@ export class UIController {
     // 离开结算页就收掉烟花：画布隐藏后量不到尺寸，继续跑只会空转 rAF
     if (name !== 'result') this.fireworks?.stop();
 
-    // PK 的名次板与道具槽只在骑行 HUD 上出现
-    if (name !== 'hud') {
-      this.el.raceBoard?.classList.add('hidden');
-      this.el.itemSlot?.classList.add('hidden');
-      this._pkActive = false;
-    }
-
     if (name === 'home') {
       this.world3d.setMode('home');
       this.refreshHome();
@@ -165,9 +152,9 @@ export class UIController {
       this.startSelectedRide();
     });
 
-    // PK 竞速：100 题，和 4 个机器人同场（答案栏板各自私有）
-    document.getElementById('btn-pk').addEventListener('click', () => {
-      this.startSelectedRide({ pk: true, count: 100 });
+    // 双人对战：同屏左右分屏，同一套题、两边顺序不同，先完成者胜
+    document.getElementById('btn-duel').addEventListener('click', () => {
+      this.startSelectedRide({ duel: true });
     });
 
     // 设置面板（词库档位 + 三路音量 + 动效偏好）
@@ -210,13 +197,6 @@ export class UIController {
     document.getElementById('btn-replay-audio').addEventListener('click', () => {
       this.handlers.onReplayAudio();
     });
-    // 道具槽：手机点这里，键盘是 X / E。空槽点了不做事。
-    this.el.itemSlot.addEventListener('click', () => {
-      if (this.el.itemSlot.classList.contains('is-empty')) return;
-      this.sound.playClick();
-      this.handlers.onUseItem?.();
-    });
-
     // Pause overlay
     document.getElementById('btn-resume').addEventListener('click', () => {
       this.sound.playClick();
@@ -559,13 +539,17 @@ export class UIController {
   }
 
   /** 打开暂停弹窗，并把本局实时数据填进去 */
-  showPause() {
+  showPause({ duel = false } = {}) {
     const ov = this.el.pauseOverlay;
     if (!ov) return;
     const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
-    set('pause-progress', this.el.hudProgress?.textContent || '');
-    set('pause-clock', this.el.hudClock?.textContent || '0:00.0');
-    set('pause-stars', this.el.hudStars?.textContent || '0');
+    // 双人对战没有单一的「星级 / 进度」，直接收掉统计行，只留继续与退出。
+    ov.querySelector('.pause-card')?.classList.toggle('is-duel', duel);
+    if (!duel) {
+      set('pause-progress', this.el.hudProgress?.textContent || '');
+      set('pause-clock', this.el.hudClock?.textContent || '0:00.0');
+      set('pause-stars', this.el.hudStars?.textContent || '0');
+    }
     ov.classList.remove('hidden');
   }
 
@@ -879,15 +863,13 @@ export class UIController {
     }
   }
 
-  showRideTip(isPk = false) {
+  showRideTip() {
     const tip = document.getElementById('ride-tip');
     if (!tip) return;
-    tip.textContent = isPk
-      ? '← → 换道 · 空格/上滑跳过 · PK：每人题板私有，看不到对手答案 · 每 3 题有道具箱 · X 使用道具'
-      : '← → 换道 · 空格/上滑跳过对的那道栏 · 不用等停稳，骑到跟前按也来得及 · R 重听';
+    tip.textContent = '← → 换道 · 空格/上滑跳过对的那道栏 · 不用等停稳，骑到跟前按也来得及 · R 重听';
     tip.classList.remove('hidden');
     clearTimeout(this.rideTipTimer);
-    this.rideTipTimer = setTimeout(() => tip.classList.add('hidden'), isPk ? 8000 : 5000);
+    this.rideTipTimer = setTimeout(() => tip.classList.add('hidden'), 5000);
   }
 
   updateHud(hud) {
@@ -960,117 +942,6 @@ export class UIController {
       this.el.speedLines.classList.toggle('active', Boolean(hud.boosted));
     }
 
-    this._updatePkHud(hud.pk);
-  }
-
-  // ── PK HUD：实时名次板 + 道具槽 ──
-
-  _updatePkHud(pk) {
-    if (!pk) {
-      if (this._pkActive) {
-        this._pkActive = false;
-        this.el.raceBoard?.classList.add('hidden');
-        this.el.itemSlot?.classList.add('hidden');
-        this._raceSig = null;
-      }
-      return;
-    }
-
-    this._pkActive = true;
-    this.el.raceBoard?.classList.remove('hidden');
-    this.el.itemSlot?.classList.remove('hidden');
-
-    if (this._lastPkPlace !== pk.place) {
-      this._lastPkPlace = pk.place;
-      if (this.el.pkPlace) this.el.pkPlace.textContent = String(pk.place);
-    }
-    if (this._lastPkTotal !== pk.total) {
-      this._lastPkTotal = pk.total;
-      if (this.el.pkTotal) this.el.pkTotal.textContent = String(pk.total);
-    }
-
-    this._renderRaceRows(pk.standings, pk.count);
-    this._updateItemSlot(pk.item);
-  }
-
-  /**
-   * 名次板：5 行固定结构，按当前名次重排。
-   * 只有当「行的顺序/成员」变化时才重建 DOM；平时只更新进度条和状态图标。
-   */
-  _renderRaceRows(standings, count) {
-    if (!standings || !this.el.raceRows) return;
-    const sig = standings.map((s) => `${s.id}:${s.rank}`).join('|');
-
-    if (sig !== this._raceSig) {
-      this._raceSig = sig;
-      const frag = document.createDocumentFragment();
-      this._raceRefs = new Map();
-      for (const s of standings) {
-        const row = document.createElement('div');
-        row.className = 'race-row';
-        row.innerHTML = `
-          <span class="race-rank"></span>
-          <span class="race-dot" style="--c:${s.color}"></span>
-          <span class="race-name">${s.isPlayer ? '我' : s.name}</span>
-          <span class="race-bar"><i></i></span>
-          <span class="race-state"></span>
-        `;
-        frag.appendChild(row);
-        this._raceRefs.set(s.id, {
-          row,
-          rank: row.querySelector('.race-rank'),
-          bar: row.querySelector('.race-bar i'),
-          state: row.querySelector('.race-state'),
-        });
-      }
-      this.el.raceRows.replaceChildren(frag);
-    }
-
-    const total = Math.max(1, Number(count) || 1);
-    for (const s of standings) {
-      const ref = this._raceRefs?.get(s.id);
-      if (!ref) continue;
-      const pct = Math.round(Math.min(1, s.progress / total) * 1000) / 10;
-      if (ref.bar.dataset.pct !== String(pct)) {
-        ref.bar.dataset.pct = String(pct);
-        ref.bar.style.width = `${pct}%`;
-      }
-      if (ref.rank.textContent !== String(s.rank)) ref.rank.textContent = String(s.rank);
-
-      ref.row.classList.toggle('is-player', s.isPlayer);
-      ref.row.classList.toggle('is-first', s.rank === 1);
-      ref.row.classList.toggle('is-frozen', Boolean(s.frozen));
-      ref.row.classList.toggle('is-slip', Boolean(s.slipping));
-      ref.row.classList.toggle('is-done', Boolean(s.finished));
-
-      // 状态图标：冻结 / 滑倒 / 完赛，优先级按最影响解读的那条
-      let state = '';
-      if (s.finished) state = 'ic-check';
-      else if (s.frozen) state = 'ic-ice';
-      else if (s.slipping) state = 'ic-banana';
-      if (ref.state.dataset.state !== state) {
-        ref.state.dataset.state = state;
-        ref.state.innerHTML = state ? `<svg class="ic"><use href="#${state}"/></svg>` : '';
-      }
-    }
-  }
-
-  _updateItemSlot(item) {
-    const slot = this.el.itemSlot;
-    if (!slot) return;
-    const icon = item === 'freeze' ? 'ic-ice' : item === 'banana' ? 'ic-banana' : 'ic-sparkle';
-    const name = item === 'freeze' ? '冰冻' : item === 'banana' ? '香蕉皮' : '空';
-    if (this._itemIcon !== icon) {
-      this._itemIcon = icon;
-      if (this.el.itemSlotIc) {
-        this.el.itemSlotIc.innerHTML = `<svg class="ic"><use href="#${icon}"/></svg>`;
-      }
-      if (this.el.itemSlotName) this.el.itemSlotName.textContent = name;
-      slot.setAttribute('aria-label', item ? `使用${name}（X）` : '道具槽：空');
-    }
-    slot.classList.toggle('is-empty', !item);
-    slot.classList.toggle('armed', Boolean(item));
-    slot.disabled = !item;
   }
 
   /**
@@ -1192,19 +1063,18 @@ export class UIController {
 
   showResult(res) {
     this.lastPlayedWorld = res.worldCfg;
-    const pk = res.isPk ? res.pk : null;
 
-    this.el.resultTitle.textContent = pk
-      ? (pk.position === 1 ? 'PK 冠军！' : `PK 第 ${pk.position} 名！`)
-      : (res.ratingStars === 3 ? '太棒啦！满星通关！' : res.ratingStars === 2 ? '表现超赞！' : '顺利完成！');
+    this.el.resultTitle.textContent = res.ratingStars === 3
+      ? '太棒啦！满星通关！'
+      : res.ratingStars === 2 ? '表现超赞！' : '顺利完成！';
 
     if (this.el.resStarBreakdown) {
       this.el.resStarBreakdown.textContent = `答题 +${res.answerStars ?? 0} ⭐ · 赛道 +${res.roadStars ?? 0} ⭐`;
     }
 
-    // PK 用本局 5 人名次替代个人最快榜；普通局反过来
-    this.renderPkResult(pk);
-    this.renderRank(pk ? null : res.rank);
+    document.querySelector('.result-card')?.classList.remove('is-duel');
+    this.renderDuelResult(null);
+    this.renderRank(res.rank);
     this.renderMistakes(res.history || []);
 
     if (this.el.resTime) {
@@ -1214,43 +1084,72 @@ export class UIController {
     this.showScreen('result');
     this.playResultAnimations(res);
 
-    // 破纪录 / PK 夺冠才放烟花（首局不放：人人都是第一的时候烟花就不值钱了）
-    const celebrate = pk
-      ? pk.position === 1 && (pk.racers?.length || 0) > 1
-      : (res.rank && res.rank.isBest && res.rank.total > 1);
+    // 破纪录才放烟花（首局不放：人人都是第一的时候烟花就不值钱了）
+    const celebrate = res.rank && res.rank.isBest && res.rank.total > 1;
     if (celebrate) this.fireworks.play();
     else this.fireworks.stop();
   }
 
   /**
-   * PK 结算榜：5 行名次 + 名字 + 完赛耗时，玩家行高亮。
-   * 普通局传入 null，整块隐藏。
+   * 双人对战结算：两侧各一行（用时 · 完成/进度），胜者高亮。
+   * 单人结算只走 showResult；这里单独一套，避免星级与个人榜在对战里出现。
    */
-  renderPkResult(pk) {
-    const box = this.el.resultPk;
-    const list = this.el.pkResultList;
-    if (!box || !list) return;
+  showDuelResult(result) {
+    const players = result?.players || [];
+    const winner = players[result?.winner] || players[0];
 
-    if (!pk || !pk.racers?.length) {
+    document.querySelector('.result-card')?.classList.add('is-duel');
+    this.el.resultTitle.textContent = `${winner?.name || '玩家 1'} 获胜！`;
+    this.el.resultStarsRow.innerHTML = '';
+    if (this.el.resCorrect) this.el.resCorrect.textContent = `${winner?.correct ?? 0} / ${winner?.total ?? 0}`;
+    const points = document.getElementById('res-points-num');
+    if (points) points.textContent = '+0';
+    if (this.el.resStarBreakdown) {
+      this.el.resStarBreakdown.textContent = `共 ${result?.count ?? 0} 题 · 同一套题，两边顺序不同`;
+    }
+    if (this.el.resTime) {
+      this.el.resTime.textContent = formatClockMs(winner?.timeMs || 0);
+    }
+
+    this.renderDuelResult(result);
+    this.renderRank(null);
+    this.renderMistakes([]);
+
+    this.showScreen('result');
+    const card = document.querySelector('.result-card');
+    if (card) {
+      card.classList.remove('result-in');
+      void card.offsetWidth;
+      card.classList.add('result-in');
+    }
+    this.fireworks.play();
+  }
+
+  renderDuelResult(result) {
+    const box = this.el.resultDuel;
+    const body = this.el.duelResultBody;
+    if (!box || !body) return;
+    if (!result || !result.players?.length) {
       box.classList.add('hidden');
-      list.innerHTML = '';
+      body.innerHTML = '';
       return;
     }
     box.classList.remove('hidden');
 
     const frag = document.createDocumentFragment();
-    for (const r of pk.racers) {
-      const li = document.createElement('li');
-      li.className = `pk-row${r.isPlayer ? ' is-player' : ''}${r.rank === 1 ? ' is-first' : ''}`;
+    for (const p of result.players) {
+      const li = document.createElement('div');
+      const isWin = p.side === result.winner;
+      li.className = `duel-row${isWin ? ' is-winner' : ''}`;
       li.innerHTML = `
-        <span class="pk-rank">#${r.rank}</span>
-        <span class="pk-dot" style="--c:${r.color}"></span>
-        <span class="pk-name">${r.isPlayer ? '我' : r.name}${r.isPlayer ? '<span class="pk-me">本局</span>' : ''}</span>
-        <span class="pk-time">${formatClockMs(r.timeMs)}</span>
+        <span class="dr-flag">${isWin ? '🏆' : ''}</span>
+        <span class="dr-name"><span class="dr-dot" style="--c:${p.side === 0 ? '#38b6ff' : '#ff9f1c'}"></span>${p.name}</span>
+        <span class="dr-time">${p.finished ? formatClockMs(p.timeMs) : `${p.progress}/${p.total} 题`}</span>
+        <span class="dr-sub">${p.finished ? '完成' : '未完成'}</span>
       `;
       frag.appendChild(li);
     }
-    list.replaceChildren(frag);
+    body.replaceChildren(frag);
   }
 
   /**
