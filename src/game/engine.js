@@ -175,6 +175,7 @@ export class RideEngine {
     this.raceActive = false;
     this.aiRacers = [];
     this.playerRaceProgress = 0;
+    this.playerFinishTimeMs = null;
     this.lastPlayerRank = 1;
     this.overtakeCount = 0;
     this.raceAlertCooldown = 0;
@@ -253,6 +254,7 @@ export class RideEngine {
     // 初始化竞速大赛 AI 机器人对手
     this.raceActive = !this.isDrill && (opts.raceMode ?? this.store.raceMode) === 'race';
     this.playerRaceProgress = 0;
+    this.playerFinishTimeMs = null;
     this.lastPlayerRank = 1;
     this.overtakeCount = 0;
     this.raceAlertCooldown = 0;
@@ -822,6 +824,10 @@ export class RideEngine {
     this.camHold = opts.fromClear ? 0 : Math.max(0.9, this.nextGateDelay - 0.15);
     this.cb.onAnswerPhase?.('resolved');
     this.qIndex++;
+    if (this.qIndex >= this.questions.length && this.playerFinishTimeMs == null) {
+      this.playerFinishTimeMs = Math.round(this.roundElapsed * 1000);
+      this.playerRaceProgress = this.questions.length;
+    }
     this.cb.onHudUpdate(this.getHudState());
   }
 
@@ -854,6 +860,7 @@ export class RideEngine {
       const totalQ = this.questions.length || ROUND_SIZE;
       const basePace = this._raceBasePace();
       const playerBike = getBikeCfg(this.store.equipped.bike);
+      const playerFinishMs = this.playerFinishTimeMs ?? timeMs;
       const entries = [
         {
           id: 'player',
@@ -862,7 +869,7 @@ export class RideEngine {
           colorHex: '#ffd166',
           isPlayer: true,
           finished: true,
-          finishTimeMs: timeMs,
+          finishTimeMs: playerFinishMs,
           progress: totalQ,
           vehicleName: playerBike?.name || '阳光橙',
         },
@@ -870,7 +877,7 @@ export class RideEngine {
           const remain = Math.max(0, totalQ - b.progress);
           const estMs = b.finished
             ? b.finishTimeMs
-            : timeMs + Math.max(350, Math.round((remain / (basePace * b.cfg.aggressiveness)) * 1000));
+            : Math.max(timeMs, playerFinishMs) + Math.max(350, Math.round((remain / (basePace * b.cfg.aggressiveness)) * 1000));
           const bBike = getBikeCfg(b.cfg.vehicleId);
           return {
             id: b.id,
@@ -948,8 +955,8 @@ export class RideEngine {
         isPlayer: true,
         progress: this.playerRaceProgress,
         ratio: Math.min(1, Math.max(0, this.playerRaceProgress / total)),
-        finished: false,
-        finishTimeMs: null,
+        finished: this.playerFinishTimeMs != null,
+        finishTimeMs: this.playerFinishTimeMs,
         boosting: this.isFever || this.boostPadTimer > 0,
       },
       ...this.aiRacers.map((b) => ({
