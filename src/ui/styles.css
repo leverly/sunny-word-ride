@@ -2822,10 +2822,67 @@ html, body {
   color: #ffffff;
 }
 
-.prompt-card.mode-listen .prompt-main {
-  color: #0284c7;
-  letter-spacing: 0.02em;
+/* 听音题：题卡里只出现耳机图标，不出现任何说明文字。
+   「听发音，选中文」这类提示对已经看到喇叭的孩子是废话，
+   大字还会压住卡片、抢走看赛道的注意力。 */
+.prompt-card.mode-listen .prompt-mode-tag.icon-only {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
 }
+
+.prompt-card.mode-listen .prompt-mode-tag.icon-only .ic {
+  width: 15px;
+  height: 15px;
+}
+
+.prompt-card.mode-listen .prompt-mode-tag.tag-hidden {
+  display: none;
+}
+
+.prompt-card.mode-listen .prompt-main {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #0284c7;
+  letter-spacing: 0;
+}
+
+.listen-badge {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 36% 30%, #f0f9ff 0%, #bae6fd 52%, #7dd3fc 100%);
+  box-shadow: 0 0 0 0 rgba(14, 165, 233, 0.35);
+  animation: listenThink 1.8s ease-in-out infinite;
+}
+
+.listen-badge .listen-ic {
+  width: 34px;
+  height: 34px;
+  color: #0369a1;
+}
+
+@keyframes listenThink {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(14, 165, 233, 0.35); }
+  50% { transform: scale(1.045); box-shadow: 0 0 0 10px rgba(14, 165, 233, 0); }
+}
+
+.reduce-motion .listen-badge { animation: none; }
+
+.compact-ui .listen-badge { width: 56px; height: 56px; }
+.compact-ui .listen-badge .listen-ic { width: 30px; height: 30px; }
+.tiny-ui .listen-badge { width: 50px; height: 50px; }
+.tiny-ui .listen-badge .listen-ic { width: 26px; height: 26px; }
+.tiny-ui .prompt-card.mode-listen .prompt-mode-tag.icon-only { width: 22px; height: 22px; }
+.tiny-ui .prompt-card.mode-listen .prompt-mode-tag.icon-only .ic { width: 13px; height: 13px; }
 
 .prompt-card.mode-spell .prompt-mode-tag {
   background: #8b5cf6;

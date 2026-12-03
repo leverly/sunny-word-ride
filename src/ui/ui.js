@@ -736,16 +736,42 @@ export class UIController {
 
   setQuestion(q, num, total, isBoss = false) {
     const card = this.el.promptCard;
+    const isListen = q.mode === 'listen_zh';
     card.classList.remove('boss', 'mode-listen', 'mode-spell');
+    card.classList.toggle('listen-card', isListen);
     if (isBoss) card.classList.add('boss');
-    if (q.mode === 'listen_zh') card.classList.add('mode-listen');
+    if (isListen) card.classList.add('mode-listen');
     if (q.mode === 'spell_gap') card.classList.add('mode-spell');
 
     this.el.hudProgress.textContent = `${num} / ${total}`;
-    this.el.promptModeTag.textContent = isBoss ? `终点冲刺 · ${q.modeTag}` : q.modeTag;
-    this.el.promptMain.textContent = q.promptMain;
 
-    const subText = q.promptSub || (isBoss ? '最后一题，全速冲线！' : '');
+    // 听音题：卡片里不出现任何说明文字，只留一个会呼吸的耳机图标。
+    // 「听发音，选中文」这类提示对已经看到喇叭的孩子是废话，
+    // 大字还会压住题卡、抢走对赛道的注意力。
+    const tag = this.el.promptModeTag;
+    tag.classList.toggle('icon-only', isListen);
+    // 听音题连模式标签也收起：主体已经有一个大耳机图标，再放一个小耳机只是重复
+    tag.classList.toggle('tag-hidden', isListen);
+    if (isListen) {
+      tag.innerHTML = '<svg class="ic"><use href="#ic-ear"/></svg>';
+      tag.setAttribute('aria-label', isBoss ? '终点冲刺 · 听音辨义' : '听音辨义');
+    } else {
+      tag.textContent = isBoss ? `终点冲刺 · ${q.modeTag}` : q.modeTag;
+      tag.removeAttribute('aria-label');
+    }
+
+    if (isListen) {
+      this.el.promptMain.style.fontSize = '';
+      this.el.promptMain.innerHTML = `
+        <span class="listen-badge" role="img" aria-label="听发音，选中文">
+          <svg class="ic listen-ic"><use href="#ic-ear"/></svg>
+        </span>`;
+    } else {
+      this.el.promptMain.textContent = q.promptMain;
+    }
+
+    // 听音题不再显示副标题（连 Boss 的「全速冲线」也不显示）
+    const subText = isListen ? '' : (q.promptSub || (isBoss ? '最后一题，全速冲线！' : ''));
     if (subText) {
       this.el.promptSub.textContent = subText;
       this.el.promptSub.classList.remove('sub-off');
@@ -803,6 +829,9 @@ export class UIController {
     const el = this.el.promptMain;
     if (!el) return;
     el.style.fontSize = '';
+
+    // 听音题卡片里是图标不是文字，字号自适应没有意义（还会把图标缩掉）
+    if (this.el.promptCard?.classList.contains('mode-listen')) return;
 
     // 尚未布局（不在 HUD 上）时量出来全是 0，跳过，下次布局后再量
     if (!el.clientWidth) return;
