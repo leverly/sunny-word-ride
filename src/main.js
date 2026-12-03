@@ -48,7 +48,7 @@ function main() {
     world3d,
     onStartWorld: (worldCfg, opts = {}) => {
       ui.showScreen('hud');
-      ui.showRideTip();
+      ui.showRideTip(Boolean(opts.pk));
       ui.hideBreakTip();
       breakDue = false;
       playAccum = 0;
@@ -63,9 +63,11 @@ function main() {
       if (engine.worldCfg) {
         ui.showScreen('hud');
         ui.hideBreakTip();
-        engine.startWorld(engine.worldCfg);
+        // 重开上一局：PK 局必须保留 100 题与机器人，不能退回普通 15 题
+        engine.restart();
       }
     },
+    onUseItem: () => engine.useItem(),
     onQuitToMap: () => engine.stop(),
   });
 
@@ -86,6 +88,10 @@ function main() {
       e.preventDefault();
     } else if (k === '1' || k === '2' || k === '3' || k === '4') {
       engine.setLane(Number(k) - 1, true);
+      e.preventDefault();
+    } else if (k === 'x' || k === 'e') {
+      // PK 道具：X / E 都能用；普通局没有道具，调用是空操作
+      engine.useItem();
       e.preventDefault();
     } else if (k === 'arrowdown' || k === 's') {
       e.preventDefault();

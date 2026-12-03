@@ -1,5 +1,6 @@
 import { generateRoundQuestions, generateRoundQuestionsFromWords, buildQuestion, pickStudyWords } from '../data/questions.js';
 import { LANE_X, LANE_COUNT } from '../world/toon.js';
+import { PkRace, PK_ROUND_SIZE } from './pkRace.js';
 
 const SPEED_MAP = {
   easy: 15.0,
@@ -116,10 +117,20 @@ export class RideEngine {
 
     this.state = 'idle'; // 'idle' | 'countdown' | 'riding' | 'paused' | 'result'
     this.worldCfg = null;
+    this.lastOpts = {};
     this.questions = [];
     this.qIndex = 0;
     this.activeGate = null;
     this.crashCount = 0;
+
+    // ── PK 竞速（幽灵同场）──
+    // 机器人只有进度与耗时，没有自己的题板；玩家世界里只有自己的 WordGate。
+    this.isPk = false;
+    this.pk = null;
+    this.pkResult = null;
+    this.heldItem = null; // 'freeze' | 'banana' | null
+    // 机器人丢下的香蕉皮最多同时两块：太多会把赛道变成雷区
+    this.maxRoadBananas = 2;
 
     this.lane = 1; // 0..LANE_COUNT-1
     this.baseSpeed = SPEED_MAP.normal;
@@ -172,12 +183,14 @@ export class RideEngine {
 
   startWorld(worldCfg, opts = {}) {
     this.worldCfg = worldCfg;
+    this.lastOpts = { ...opts };
+    this.isPk = Boolean(opts.pk);
     this.world3d.setWorldTheme(worldCfg);
     this.world3d.setMode('ride');
     this.world3d.clearEntities();
     this._clearSpeakTimers();
 
-    // 题目来自当前选中的词库，与场景主题解耦。一局固定 30 个词。
+    // 题目来自当前选中的词库，与场景主题解耦。普通局 15 词，PK 局 100 词。
     this.bank = this.store.currentBank;
     const count = opts.count || ROUND_SIZE;
     if (opts.drillMistakes) {
@@ -207,12 +220,39 @@ export class RideEngine {
       this.questions = generateRoundQuestions(this.bank.words, this.store, count);
       this.isDrill = false;
     }
+
     this.qIndex = 0;
     this.activeGate = null;
     this.crashCount = 0;
 
     this.lane = 1;
     this.baseSpeed = SPEED_MAP[this.store.speed] || SPEED_MAP.normal;
+
+    // ── PK：四个机器人与玩家同场（幽灵赛）──
+    // 机器人不生成 WordGate，只按进度在共享赛道上投影；答案永远只有本人可见。
+    //
+    // 机器人的节奏以玩家为锚，所以要把「当前车速下零思考全预跳的每题秒数」
+    // 交给它：这样 easy / normal / fast 三种车速下，机器人都是同一档强度，
+    // 不会出现「选简单车速却被机器人套圈」。
+    this.pkResult = null;
+    this.heldItem = null;
+    this.pk = null;
+    this._lastPkPlace = null;
+    this._pkNoticeAt = -99;
+    this._sprintNoticed = false;
+    if (this.isPk) {
+      const racers = Math.max(1, this.questions.length || count);
+      const straightRun = Math.max(1, stopLine() - GATE_SPAWN_Z);
+      const refPace = RIDE_OUT + straightRun / Math.max(1, this.baseSpeed) + CLEAR_WINDOW;
+      this.pk = new PkRace({ count: racers, laneCount: LANE_COUNT, refPace });
+      this.world3d.setRacers(this.pk.getRacers());
+      // 倒计时阶段 world 也要有数据，否则四台机器人会叠在世界原点
+      this.world3d.rivalData = {
+        playerProgress: 0,
+        playerLane: this.lane,
+        racers: this.pk.getRacers(),
+      };
+    }
     this.slowmoTimer = 0;
     this.feverTimer = 0;
     this.feverCharge = 0;
@@ -270,6 +310,38 @@ export class RideEngine {
     this.sound.stopBgm();
     this.world3d.clearEntities();
     this.activeGate = null;
+    this.pk = null;
+    this.heldItem = null;
+  }
+
+  /** 重开上一局（暂停页 / 结算页的「再骑一局」）：保留 PK 配置与题量 */
+  restart() {
+    if (this.worldCfg) this.startWorld(this.worldCfg, this.lastOpts);
+  }
+
+  /**
+   * 玩家当前进度（题数，含当前题的小数部分）。
+   *
+   * 与机器人使用同一把尺子：qIndex 是已完成题数，再按当前阶段补 0–1。
+   * 驶来阶段走得最远（0–0.6），停靠答题按剩余时间推进，跨栏/已判定接近 1。
+   */
+  get playerProgress() {
+    const base = Math.min(this.qIndex, this.questions.length || PK_ROUND_SIZE);
+    const gate = this.activeGate;
+    if (!gate || this.phase === 'resolved') return base;
+
+    if (this.phase === 'approach') {
+      const stopZ = stopLine();
+      const span = Math.max(1, stopZ - GATE_SPAWN_Z);
+      const done = Math.min(1, Math.max(0, (gate.z - GATE_SPAWN_Z) / span));
+      return base + done * 0.6;
+    }
+    if (this.phase === 'await') {
+      const limit = Math.max(0.1, this.timeLimit);
+      return base + 0.6 + Math.min(1, this.qTimer / limit) * 0.25;
+    }
+    if (this.phase === 'clearing') return base + 0.88;
+    return base + 0.95;
   }
 
   get isFever() {
@@ -519,6 +591,90 @@ export class RideEngine {
     return true;
   }
 
+  /**
+   * 使用手上的道具（PK 专用）。
+   *
+   *   冰冻：冻住前方最近的机器人 3 秒；
+   *   香蕉皮：扔在身后，让后方最近的机器人滑倒 1.8 秒。
+   *
+   * 没有目标时不消耗道具 —— 孩子不会因为「前面暂时没人」白扔一个。
+   */
+  useItem() {
+    if (!this.isPk || this.state !== 'riding' || !this.heldItem || !this.pk) return false;
+    const progress = this.playerProgress;
+
+    if (this.heldItem === 'freeze') {
+      const target = this.pk.freezeAhead(progress);
+      if (!target) {
+        this.cb.onFloatingText('前面暂时没人，道具先留着', '#5b6b82');
+        return false;
+      }
+      this.heldItem = null;
+      this.sound.playFreeze?.();
+      this.world3d.vfx.burst(LANE_X[this.lane], 1.5, -0.4, 20, [0x9be7ff, 0xffffff, 0x38b6ff]);
+      this.cb.onFloatingText(`冻住 ${target.name} 3 秒！`, '#38b6ff');
+      return true;
+    }
+
+    if (this.heldItem === 'banana') {
+      const target = this.pk.slipBehind(progress);
+      if (!target) {
+        this.cb.onFloatingText('后面暂时没人，道具先留着', '#5b6b82');
+        return false;
+      }
+      this.heldItem = null;
+      // 视觉上真的丢出去一块（harmless = 不会砸到自己）
+      this.world3d.extras.spawnBanana(this.lane, 3.4, { harmless: true });
+      this.sound.playBanana?.();
+      this.cb.onFloatingText(`${target.name} 踩到香蕉皮！`, '#ffb703');
+      return true;
+    }
+
+    return false;
+  }
+
+  /**
+   * PK 名次播报：被超 / 反超 / 最后冲刺。
+   *
+   * 贴身缠斗时名次会频繁易手，所以只在名次真的变化时说话，并且 4 秒内
+   * 最多一条 —— 否则整局都在刷「超过了你」，反而听不见。
+   */
+  _announcePkRace() {
+    if (!this.pk) return;
+    const now = this.roundElapsed;
+    const place = this.pk.getPlayerPlace(this.playerProgress);
+
+    // 最后 12 题：提醒一次冲刺，和机器人的冲刺加速同步
+    const sprintAt = Math.max(1, this.questions.length - 12);
+    if (!this._sprintNoticed && this.qIndex >= sprintAt) {
+      this._sprintNoticed = true;
+      this.cb.onFloatingText('最后 12 题，冲刺！', '#ff6bcb');
+    }
+
+    if (this._lastPkPlace == null) {
+      this._lastPkPlace = place;
+      return;
+    }
+    if (place === this._lastPkPlace) return;
+
+    const previous = this._lastPkPlace;
+    this._lastPkPlace = place;
+    if (now < 6 || now - this._pkNoticeAt < 4) return;
+
+    const list = this.pk.getStandings(this.playerProgress, false, null);
+    // 名次升高（数字变小）= 超过了原第一名；降低 = 被身后的人超过
+    const passedRank = place < previous ? place + 1 : place - 1;
+    const other = list.find((e) => e.rank === passedRank && !e.isPlayer);
+    if (!other) return;
+
+    this._pkNoticeAt = now;
+    if (place < previous) {
+      this.cb.onFloatingText(`你超过了「${other.name}」！`, '#2ec46a');
+    } else {
+      this.cb.onFloatingText(`「${other.name}」超过了你！`, '#ff7b00');
+    }
+  }
+
   replayAudio() {
     // 手动重播只念一遍，但要先把还没到点的自动补读清掉 ——
     // 否则补读的定时器会在这遍念到一半时把它掐断，听感正是「卡带」。
@@ -626,6 +782,17 @@ export class RideEngine {
       // 风险道：跳得过就白拿一颗星，跳不过（或路障）就减速
       if (roll < 0.84) this.world3d.extras.spawnCone(otherLane, -28);
       else this.world3d.extras.spawnBarrier(otherLane, -28);
+    }
+
+    // PK 道具箱：每 3 题一个，放在题板之前，捡到后按 X / 点道具槽使用。
+    // 与星星/锥桶错开距离（-40），避免同一个位置叠两样东西看不清。
+    if (this.isPk && this.qIndex % 3 === 0) {
+      this.world3d.extras.spawnItemBox(Math.floor(Math.random() * LANE_COUNT), -40);
+    }
+
+    // 第一题开始时说清楚 PK 的规则：题板是私有的，看到对手也抄不到答案
+    if (this.isPk && this.qIndex === 0) {
+      this.cb.onFloatingText('PK：题板各自私有，看不到对手答案', '#5b6b82');
     }
 
     // 新题：从头开始计时，进入「驶来」阶段
@@ -811,10 +978,19 @@ export class RideEngine {
 
     this.store.recordWorldResult(this.worldCfg.id, ratingStars, collectedStars);
 
-    // 记进个人排行榜，名次按「本局耗时」算，越短越强。
-    // 错题专练是练习模式（题量随错题数变化），不参与正式局的排名。
     const timeMs = Math.round(this.roundElapsed * 1000);
-    const rank = this.isDrill
+
+    // PK：把未完成的机器人快进到终点，按各自的完赛耗时排 5 人名次。
+    // 这是表演赛，不写入个人 15 题速通榜，避免两种赛制混在一起。
+    let pkResult = null;
+    if (this.isPk && this.pk) {
+      pkResult = this.pk.finalize(timeMs);
+      this.pkResult = pkResult;
+    }
+
+    // 记进个人排行榜，名次按「本局耗时」算，越短越强。
+    // 错题专练是练习模式（题量随错题数变化），PK 是另一套赛制，都不参与。
+    const rank = this.isDrill || this.isPk
       ? null
       : this.store.recordRun({
         timeMs,
@@ -842,6 +1018,8 @@ export class RideEngine {
       rank,
       elapsedSec: this.roundElapsed,
       timeMs,
+      isPk: this.isPk,
+      pk: pkResult,
     });
   }
 
@@ -849,6 +1027,22 @@ export class RideEngine {
     // 倒计时条：只有在「停在牌前」时才有意义，其余阶段留空
     const limit = this.timeLimit;
     const timeLeft = this.phase === 'await' ? Math.max(0, limit - this.qTimer) : limit;
+
+    // PK 名次：每帧算一次 standings，UI 只在数值变化时写 DOM
+    let pk = null;
+    if (this.isPk && this.pk) {
+      const progress = this.playerProgress;
+      const standings = this.pk.getStandings(progress, false, null);
+      pk = {
+        place: standings.find((e) => e.isPlayer)?.rank || 1,
+        total: standings.length,
+        count: this.pk.count,
+        standings,
+        progress,
+        item: this.heldItem,
+      };
+    }
+
     return {
       qNum: Math.min(this.qIndex + 1, this.questions.length || ROUND_SIZE),
       qTotal: this.questions.length || ROUND_SIZE,
@@ -868,6 +1062,8 @@ export class RideEngine {
       slowed: this.obstacleSlow > 0,
       // 预跳已排队：题卡换成「就要跳过」的提示，孩子才知道按下去生效了
       pendingJump: this.pendingJump,
+      // PK 名次板 / 道具槽的数据源（普通局为 null）
+      pk,
     };
   }
 
@@ -906,6 +1102,28 @@ export class RideEngine {
       }
 
       this.roundElapsed += dt;
+
+      // ── PK：机器人推进（幽灵赛，不生成题板）──
+      if (this.pk) {
+        this.pk.update(dt, this.playerProgress, this.lane);
+
+        // 机器人丢香蕉皮：最多同时两块，避免赛道变雷区
+        while (this.pk.hasPendingBanana()) {
+          const drop = this.pk.takeBananaDrop();
+          if (!drop) break;
+          if (this.world3d.extras.bananas.length >= this.maxRoadBananas) continue;
+          this.world3d.extras.spawnBanana(drop.lane, -27);
+        }
+
+        // World3D 用「进度差」摆对手位置；对手没有自己的题板可渲染
+        this.world3d.rivalData = {
+          playerProgress: this.playerProgress,
+          playerLane: this.lane,
+          racers: this.pk.getRacers(),
+        };
+
+        this._announcePkRace();
+      }
 
       // ── 停在牌前作答：世界冻结，只推进题目计时 ──
       if (this.phase === 'await') {
@@ -1004,6 +1222,35 @@ export class RideEngine {
             if (cx != null) this.world3d.vfx.burst(cx, 1.1, 0, 14, [0xffc02a, 0x2b2d42]);
             this.cb.onFloatingText('路障挡路！请换道绕开', '#ffc02a');
           }
+        },
+        // ── PK 道具 ──
+        onItemBox: (laneIdx) => {
+          if (!this.isPk) return;
+          if (this.heldItem) {
+            // 已经拿着一个：给 1 颗星，不让孩子觉得白捡
+            this.roadStars += 1;
+            this.roundStars += 1;
+            this.sound.playStar();
+            this.cb.onFloatingText('道具满了，+1 ⭐', '#ffe66d');
+            return;
+          }
+          this.heldItem = Math.random() < 0.5 ? 'freeze' : 'banana';
+          this.sound.playItemPickup?.();
+          this.world3d.vfx.burst(LANE_X[laneIdx], 1.1, -0.4, 18, [0x7b5cff, 0x38b6ff, 0xffffff]);
+          this.cb.onFloatingText(
+            this.heldItem === 'freeze'
+              ? '❄ 冰冻！点右下角或按 X 使用'
+              : '🍌 香蕉皮！点右下角或按 X 使用',
+            '#7b5cff',
+          );
+        },
+        onBananaHit: () => {
+          // 踩到机器人丢的香蕉皮：一段可见的打滑减速，和撞锥桶同一套体感
+          this.obstacleSlow = Math.max(this.obstacleSlow, 2.0);
+          this.world3d.rider.triggerWobble();
+          this.world3d.shake(0.18);
+          this.sound.playWrong();
+          this.cb.onFloatingText('踩到香蕉皮！', '#ff7b00');
         },
       });
 

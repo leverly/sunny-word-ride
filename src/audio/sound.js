@@ -174,6 +174,27 @@ export class SoundManager {
     this._tone(988, 0.16, 'triangle', 0.14, 0.07);
   }
 
+  // ── PK 道具 ──
+
+  /** 捡到道具箱：三连上行，和星星的随机音高区分开 */
+  playItemPickup() {
+    this._tone(660, 0.09, 'triangle', 0.13, 0);
+    this._tone(880, 0.12, 'sine', 0.13, 0.06);
+    this._tone(1174, 0.16, 'sine', 0.1, 0.12);
+  }
+
+  /** 冰冻：从高往低滑落，像结冰的「嗖」 */
+  playFreeze() {
+    this._tone(1200, 0.2, 'sine', 0.12, 0, 300);
+    this._tone(900, 0.22, 'triangle', 0.1, 0.04, 220);
+  }
+
+  /** 丢香蕉皮：短促下滑，不刺耳 */
+  playBanana() {
+    this._tone(520, 0.1, 'triangle', 0.12, 0, 300);
+    this._tone(260, 0.16, 'sine', 0.1, 0.08, 180);
+  }
+
   playCountdown(go = false) {
     if (go) {
       this._tone(784, 0.24, 'triangle', 0.18, 0, 1046);

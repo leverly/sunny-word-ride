@@ -2970,3 +2970,384 @@ html, body {
     font-size: 18px;
   }
 }
+
+/* =====================================================================
+   PK 竞速模式
+   ===================================================================== */
+
+/* ── 首页：PK 入口与「出发骑行」并排 ── */
+.home-cta-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.btn-pk {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  font-family: inherit;
+  cursor: pointer;
+  padding: 11px 22px 12px;
+  border-radius: 999px;
+  border: 4px solid #fff8d6;
+  background: linear-gradient(180deg, #a78bfa 0%, #7c3aed 62%, #5b21b6 100%);
+  color: #ffffff;
+  box-shadow: 0 7px 0 #4c1d95, var(--shadow-lg);
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+.btn-pk:hover { transform: translateY(-2px) scale(1.03); }
+.btn-pk:active { transform: translateY(3px); box-shadow: 0 2px 0 #4c1d95; }
+
+.btn-pk-ic {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.btn-pk-ic .ic {
+  width: 20px;
+  height: 20px;
+  color: #ffffff;
+}
+
+.btn-pk-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.05;
+  text-align: left;
+}
+
+.btn-pk-text b { font-size: 20px; letter-spacing: 0.02em; }
+.btn-pk-text small { font-size: 11px; font-weight: 800; opacity: 0.88; margin-top: 2px; }
+
+/* ── HUD：实时名次板 ── */
+.race-board {
+  position: absolute;
+  left: calc(18px + var(--safe-l));
+  top: 68px;
+  width: clamp(126px, calc(var(--vp-w, 844px) * 0.17), 160px);
+  padding: 6px 8px 7px;
+  border-radius: 15px;
+  background: rgba(255, 255, 255, 0.93);
+  border: 3px solid #ffffff;
+  box-shadow: var(--shadow-md);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.race-board.hidden { display: none; }
+
+.race-board-head {
+  display: flex;
+  align-items: baseline;
+  gap: 3px;
+  margin-bottom: 4px;
+  font-size: 11px;
+  font-weight: 900;
+  color: #64748b;
+}
+
+.race-board-head b {
+  font-size: 15px;
+  color: #1d4ed8;
+  font-variant-numeric: tabular-nums;
+}
+
+.race-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.race-row {
+  display: grid;
+  grid-template-columns: 13px 8px minmax(0, 1fr) 30px 13px;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 900;
+  color: #33436b;
+  line-height: 1.2;
+  border-radius: 6px;
+}
+
+/* 玩家行高亮：不靠颜色也能认出「哪一行是我」 */
+.race-row.is-player {
+  background: #e3eeff;
+  box-shadow: inset 0 0 0 1.5px #b9d4ff;
+  padding: 1px 2px;
+  margin: -1px -2px;
+}
+
+.race-rank {
+  color: #7c93c6;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.race-row.is-player .race-rank { color: #1d4ed8; }
+.race-row.is-first .race-rank { color: #b45309; }
+
+.race-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--c, #38b6ff);
+  box-shadow: 0 0 0 1.5px #ffffff;
+}
+
+.race-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.race-bar {
+  height: 5px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  overflow: hidden;
+}
+
+.race-bar i {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: 999px;
+  background: var(--c, #38b6ff);
+  transition: width 0.25s linear;
+}
+
+.race-state {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 13px;
+  height: 13px;
+  color: #b6c2d8;
+}
+
+.race-state .ic { width: 100%; height: 100%; }
+
+.race-row.is-frozen .race-state { color: #38b6ff; }
+.race-row.is-slip .race-state { color: #ffb703; }
+.race-row.is-done .race-state { color: #2ec46a; }
+
+/* ── HUD：道具槽 ── */
+.item-slot {
+  position: absolute;
+  right: calc(18px + var(--safe-r));
+  bottom: calc(18px + var(--safe-b));
+  width: 78px;
+  height: 78px;
+  border-radius: 50%;
+  border: 4px solid #ffffff;
+  background: radial-gradient(circle at 35% 30%, #ffffff 0%, #e9e2ff 45%, #cdbcff 100%);
+  box-shadow: 0 5px 0 #9b7bd6, var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  cursor: pointer;
+  font-family: inherit;
+  transition: transform 0.12s ease, box-shadow 0.12s ease, opacity 0.2s ease;
+  z-index: 3;
+}
+
+.item-slot.hidden { display: none; }
+
+.item-slot.is-empty {
+  opacity: 0.55;
+  filter: grayscale(0.4);
+  box-shadow: 0 4px 0 #cbd5e1, var(--shadow-md);
+  cursor: default;
+}
+
+.item-slot.armed { animation: itemGlow 1.4s ease-in-out infinite; }
+.item-slot:active { transform: translateY(3px); }
+
+.item-slot-ic {
+  width: 34px;
+  height: 34px;
+  color: #4c1d95;
+  filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.8));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.item-slot-ic .ic { width: 100%; height: 100%; }
+
+.item-slot-name {
+  font-size: 11px;
+  font-weight: 900;
+  color: #4c1d95;
+  line-height: 1;
+}
+
+.item-slot-key {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #1f2544;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid #ffffff;
+}
+
+@keyframes itemGlow {
+  0%, 100% {
+    box-shadow: 0 5px 0 #9b7bd6, 0 0 0 0 rgba(124, 58, 237, 0.4), var(--shadow-lg);
+  }
+  50% {
+    box-shadow: 0 5px 0 #9b7bd6, 0 0 0 11px rgba(124, 58, 237, 0), var(--shadow-lg);
+  }
+}
+
+/* ── 结算：PK 本局榜单 ── */
+.result-pk {
+  margin-top: 8px;
+  padding: 8px 11px;
+  border-radius: 16px;
+  background: #f6f3ff;
+  border: 2px solid #ded3ff;
+  text-align: left;
+}
+
+.result-pk.hidden { display: none; }
+
+.pk-result-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 5px;
+  font-size: 11.5px;
+  font-weight: 900;
+  color: #6d28d9;
+}
+
+.pk-result-head .ic { width: 1.05em; height: 1.05em; }
+
+.pk-result-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.pk-row {
+  display: grid;
+  grid-template-columns: 26px 9px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 7px;
+  padding: 2px 7px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 900;
+  color: #33436b;
+  font-variant-numeric: tabular-nums;
+}
+
+.pk-row .pk-rank { color: #7c93c6; }
+.pk-row.is-first .pk-rank { color: #b45309; }
+
+.pk-row .pk-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--c, #38b6ff);
+  box-shadow: 0 0 0 1.5px #ffffff;
+}
+
+.pk-row .pk-name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pk-row .pk-me {
+  flex-shrink: 0;
+  font-size: 9px;
+  font-weight: 900;
+  color: #1d4ed8;
+  background: #dbe7ff;
+  border-radius: 999px;
+  padding: 1px 5px;
+}
+
+.pk-row.is-player {
+  background: #e3eeff;
+  box-shadow: inset 0 0 0 2px #b9d4ff;
+}
+
+/* ── 紧凑 / 极矮屏 ── */
+.compact-ui .home-cta-row { gap: 10px; }
+.compact-ui .btn-pk { padding: 8px 16px 9px; border-width: 3px; box-shadow: 0 5px 0 #4c1d95; }
+.compact-ui .btn-pk-ic { width: 28px; height: 28px; }
+.compact-ui .btn-pk-ic .ic { width: 16px; height: 16px; }
+.compact-ui .btn-pk-text b { font-size: 16px; }
+.compact-ui .btn-pk-text small { font-size: 9.5px; }
+
+.compact-ui .race-board {
+  top: 52px;
+  left: calc(12px + var(--safe-l));
+  width: 126px;
+  padding: 4px 6px 5px;
+  border-width: 2px;
+  border-radius: 12px;
+}
+.compact-ui .race-board-head { font-size: 9.5px; margin-bottom: 2px; }
+.compact-ui .race-board-head b { font-size: 12px; }
+.compact-ui .race-row {
+  font-size: 9.5px;
+  gap: 2px;
+  grid-template-columns: 11px 7px minmax(0, 1fr) 26px 12px;
+}
+.compact-ui .race-bar { height: 4px; }
+
+.compact-ui .item-slot {
+  width: 62px;
+  height: 62px;
+  right: calc(12px + var(--safe-r));
+  bottom: calc(12px + var(--safe-b));
+}
+.compact-ui .item-slot-ic { width: 26px; height: 26px; }
+.compact-ui .item-slot-name { font-size: 9px; }
+.compact-ui .item-slot-key { width: 17px; height: 17px; font-size: 9px; }
+
+.compact-ui .result-pk { margin-top: 5px; padding: 6px 8px; }
+.compact-ui .pk-row { font-size: 11.5px; gap: 5px; }
+
+.tiny-ui .race-board { top: 52px; width: 112px; }
+.tiny-ui .race-row {
+  font-size: 8.5px;
+  grid-template-columns: 10px 6px minmax(0, 1fr) 22px 11px;
+}
+.tiny-ui .race-bar { height: 3px; }
+.tiny-ui .item-slot { width: 54px; height: 54px; }
+.tiny-ui .item-slot-ic { width: 22px; height: 22px; }
+.tiny-ui .item-slot-name { display: none; }
+.tiny-ui .result-pk { padding: 5px 7px; }
+.tiny-ui .pk-row { font-size: 10.5px; gap: 4px; grid-template-columns: 20px 8px minmax(0, 1fr) auto; }
