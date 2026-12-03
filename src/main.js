@@ -63,7 +63,7 @@ function main() {
       if (engine.worldCfg) {
         ui.showScreen('hud');
         ui.hideBreakTip();
-        engine.startWorld(engine.worldCfg);
+        engine.startWorld(engine.worldCfg, engine.lastStartOpts);
       }
     },
     onQuitToMap: () => engine.stop(),

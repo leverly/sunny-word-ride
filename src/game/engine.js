@@ -183,6 +183,7 @@ export class RideEngine {
 
   startWorld(worldCfg, opts = {}) {
     this.worldCfg = worldCfg;
+    this.lastStartOpts = { ...opts };
     this.world3d.setWorldTheme(worldCfg);
     this.world3d.setMode('ride');
     this.world3d.clearEntities();
