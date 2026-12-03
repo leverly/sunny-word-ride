@@ -91,6 +91,7 @@ export class DuelMatch {
 
     // 题目只生成一次：两侧拿到的是同一批题（选项顺序也一致），
     // 只有出场次序不同 —— 这是「题目相同、顺序不同」的字面要求。
+    // 难度用 'duel' 这一条独立的档位，不和单人对局混用。
     //
     // 题型强制成 word_zh（看词识义）：分屏时两侧不自动朗读，
     // 听音题会变成「看得见题目却听不到词」，对两个人都不公平；
@@ -99,7 +100,7 @@ export class DuelMatch {
       this.store.currentBank.words,
       this.store,
       this.count,
-      { forceMode: 'word_zh' },
+      { forceMode: 'word_zh', difficulty: this.store.getDifficulty?.('duel') ?? 0.4 },
     );
     const orders = twoOrders(base);
     this.orders = orders;
@@ -218,7 +219,8 @@ export class DuelMatch {
         silent: true,
         noBgm: true,
         autoStart: true,
-        dda: 0,
+        // 不传 dda：引擎自己按 store.getDifficulty('duel') 起步，
+        // 和单人局同一套初始化逻辑，避免两处各写一份换算。
       });
       this.hud.setSideReady?.(side);
     });
@@ -257,6 +259,14 @@ export class DuelMatch {
         progress: Math.min(engine?.qIndex || 0, engine?.questions.length || this.count),
       };
     });
+
+    // 自适应难度：用两人「已答题」的综合首次答对率调下一局。
+    // 只算答过的题（输的一方可能中途冻结），避免把没答的题算成错。
+    const answered = this.engines.reduce((n, e) => n + Math.max(0, Math.min(e.qIndex, e.questions.length)), 0);
+    const correct = this.engines.reduce((n, e) => n + (e.correctCount || 0), 0);
+    if (answered >= 4) {
+      this.store.noteRoundAccuracy?.(correct / answered, 'duel');
+    }
 
     this.result = {
       mode: 'duel',

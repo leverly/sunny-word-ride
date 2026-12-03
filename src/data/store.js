@@ -59,6 +59,11 @@ function defaultState() {
     wordSched: {},
     // 错题本：答错的词 id 集合（答对两次后移出），同样带考试前缀
     mistakes: {},
+    // 出题难度（0..1），由上一局的首次答对率驱动：
+    //   目标区间 85%–95%：高于区间就加难，低于就降难，区间内不动。
+    //   键是 `${examId}:${mode}`，mode = solo | duel —— 分屏对战只有看词识义，
+    //   和单人对局不是一个难度尺度，混用会让一边的表现把另一边调歪。
+    difficultyByMode: { 'ket:solo': 0.45, 'ket:duel': 0.45, 'pet:solo': 0.45, 'pet:duel': 0.45 },
     // 个人排行榜：按考试各一张榜，每局结束记一条 { at, timeMs, correct, total, stars, worldId, bankId }
     //   本局成绩 = 完成整局的耗时 timeMs，越短越强，排名按它从小到大算
     //   stars 是本局路上捡到的星星数（只做货币，不参与排名）
@@ -162,6 +167,19 @@ function migrateCatSlots(parsed) {
 
 // 排行榜只收「有耗时」的局：计时本位的榜上，一条没有耗时的成绩无法排序。
 // 旧版按得分记的局（只有 score）在这里被丢掉 —— 见 _load 里的说明。
+/** 难度地图清洗：只接受 0..1 的有限数，缺项补默认值 */
+const DEFAULT_DIFFICULTY = 0.45;
+function sanitizeDifficultyMap(map) {
+  const out = {};
+  for (const key of ['ket:solo', 'ket:duel', 'pet:solo', 'pet:duel']) {
+    const v = Number(map?.[key]);
+    out[key] = Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : DEFAULT_DIFFICULTY;
+    const b = Number(map?.[`${key}:bias`]);
+    if (Number.isFinite(b)) out[`${key}:bias`] = Math.max(-3, Math.min(3, b));
+  }
+  return out;
+}
+
 function sanitizeRuns(list) {
   return Array.isArray(list)
     ? list
@@ -230,6 +248,7 @@ export class GameStore {
         // 旧词 id 补上考试前缀，否则老用户的记忆曲线会整份失效
         wordSched: migrateWordKeys(parsed.wordSched),
         mistakes: migrateWordKeys(parsed.mistakes),
+        difficultyByMode: sanitizeDifficultyMap(parsed.difficultyByMode),
         runsByExam,
         examId,
         worldId: parsed.worldId || base.worldId,
@@ -415,6 +434,72 @@ export class GameStore {
     }
     const inBank = new Set(getBankById(bankId).words.map((w) => w.id));
     return new Set([...all].filter((id) => inBank.has(id)));
+  }
+
+  // ── 自适应难度（跨局）──────────────────────────────────────
+  //
+  // 难度是「出题」层面的旋钮，不是单词本身的进度：
+  //   · 低难度：多复习、多上已掌握的词垫底、题型偏看词识义、干扰项差异更大
+  //   · 高难度：多新词、题型更早进听音/拼写、干扰项更同质
+  // 每局结束按「首次答对率」调一格，目标把准确率压在 85%–95%。
+  //
+  // 为什么要跨局而不是局内改题：题单在开局时就定好了，局内换题会破坏
+  // 「同一套题」的公平性（双人模式尤其），也会让孩子觉得题目在跳。
+
+  /** 出题难度（0..1）。mode = 'solo' | 'duel'，默认单人。 */
+  getDifficulty(mode = 'solo') {
+    const key = `${this.data.examId}:${mode}`;
+    const v = Number(this.data.difficultyByMode?.[key]);
+    return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : DEFAULT_DIFFICULTY;
+  }
+
+  /**
+   * 用一局的「首次答对率」调整下一局难度。
+   *
+   * 目标带 85%–95%，中心 90%。控制律是「比例 + 积分」：
+   *   每局误差 e = 0.90 - acc，难度按 e × 增益 移动。
+   * 纯比例控制会在带里来回抖（15 题噪声 ≈ ±7%），所以：
+   *   1. 带内把步子减半（只做微调，不越过带）
+   *   2. 连续同向偏差时累积（accum），让小样本也能慢慢推到位
+   *   3. 单步封顶 0.10，避免一局把难度甩到极端
+   * 上调比下调更保守：太难比太简单更挫伤人。
+   */
+  noteRoundAccuracy(accuracy, mode = 'solo') {
+    const acc = Number(accuracy);
+    if (!Number.isFinite(acc)) return this.getDifficulty(mode);
+
+    const key = `${this.data.examId}:${mode}`;
+    const cur = this.getDifficulty(mode);
+
+    const TARGET = 0.90;
+    // 正 = 答得太好 → 加难；负 = 跟不上 → 降难
+    const err = acc - TARGET;
+
+    // 积分项：同一方向连续偏就攒，反向立刻清零
+    const accs = this.data.difficultyByMode;
+    const biasKey = `${key}:bias`;
+    const prevBias = Number(accs?.[biasKey]) || 0;
+    const sameSign = Math.sign(err) === Math.sign(prevBias) && prevBias !== 0;
+    const bias = Math.max(-3, Math.min(3, (sameSign ? prevBias : 0) + Math.sign(err)));
+
+    // 带内（85%–95%）：只微调，且不越过带
+    const inBand = acc >= 0.85 && acc <= 0.95;
+    let step;
+    if (inBand) step = err * 0.25;
+    else step = err * (0.55 + Math.abs(bias) * 0.12);
+
+    step = Math.max(-0.10, Math.min(0.10, step));
+    // 上调更保守（减半），下调保持
+    if (step > 0) step *= 0.7;
+
+    let next = Math.max(0, Math.min(1, cur + step));
+    if (next !== cur || bias !== prevBias) {
+      this.data.difficultyByMode = { ...(accs || {}) };
+      this.data.difficultyByMode[key] = next;
+      this.data.difficultyByMode[biasKey] = bias;
+      this.save();
+    }
+    return next;
   }
 
   /**

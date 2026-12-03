@@ -166,7 +166,11 @@ export class RideEngine {
     this.lastCountdownNum = 4;
     this.nextGateDelay = 0;
 
-    // ── DDA 动态难度（ZPD 75%–85%）──
+    // ── DDA：局内节奏（目标准确率 85%–95%，与出题难度同一区间）──
+    //
+    // 注意分工：局内 DDA 只调「车开多快 / 答题时间多长」，不改题目本身；
+    // 题目难度由 store.getDifficulty() 跨局调整（见 questions.js）。
+    // 两者共用同一个目标区间，才不会一个往东一个往西。
     this.recent = [];      // 最近的作答结果
     this.dda = 0;          // -1 .. +1，0 = 标称难度
 
@@ -196,6 +200,10 @@ export class RideEngine {
     // 题目来自当前选中的词库，与场景主题解耦。普通局 15 词。
     this.bank = this.store.currentBank;
     const count = opts.count || ROUND_SIZE;
+    // 跨局自适应难度：单人对局与分屏对战各用各的（见 store.getDifficulty）。
+    const difficulty = typeof opts.difficulty === 'number'
+      ? Math.max(0, Math.min(1, opts.difficulty))
+      : (this.store.getDifficulty?.(this.isDuel ? 'duel' : 'solo') ?? 0.45);
     if (Array.isArray(opts.questions) && opts.questions.length) {
       // 双人对战：题目由 DuelMatch 统一生成，这里只接自己那一份次序。
       // 每个引擎必须拿独立的数组 —— 局内救赎会替换数组槽位。
@@ -222,10 +230,10 @@ export class RideEngine {
         chosen = [...drillWords, ...filler].slice(0, target);
       }
       // 干扰项也取自整场考试，避免专练词库凑不齐选项
-      this.questions = generateRoundQuestionsFromWords(chosen, examWords, this.store, chosen.length);
+      this.questions = generateRoundQuestionsFromWords(chosen, examWords, this.store, chosen.length, { difficulty });
       this.isDrill = true;
     } else {
-      this.questions = generateRoundQuestions(this.bank.words, this.store, count);
+      this.questions = generateRoundQuestions(this.bank.words, this.store, count, { difficulty });
       this.isDrill = false;
     }
 
@@ -255,7 +263,9 @@ export class RideEngine {
     this.nextGateDelay = 0;
 
     this.recent = [];
-    this.dda = opts.dda ?? 0;
+    // 局内节奏从「上一局学到的难度」出发，而不是每次都从 0 开始：
+    // 否则每局前 5 题都要重新摸索一遍孩子的水平，开局总是过难或过易。
+    this.dda = opts.dda ?? ((this.store.getDifficulty?.(this.isDuel ? 'duel' : 'solo') ?? 0.45) - 0.45) * 1.2;
     this.redemptions = [];
 
     this.phase = 'approach';
@@ -510,7 +520,9 @@ export class RideEngine {
 
   /** 本题作答上限：连错时 DDA 放宽，避免越错越急 */
   get timeLimit() {
-    return TIME_LIMIT * (1 - Math.min(0, this.dda) * 0.25);
+    // 跟不上时放宽作答时限（最多 +40%），给「想清楚」留时间；
+    // 这是准确率兜底：卡在 12 秒边界上的孩子，多几秒就能答对。
+    return TIME_LIMIT * (1 - Math.min(0, this.dda) * 0.4);
   }
 
   /**
@@ -775,14 +787,18 @@ export class RideEngine {
       mode: q.mode,
     });
 
-    // ── DDA：滚动正确率 → 难度档位（按首次作答准确率算）──
+    // ── DDA：滚动正确率 → 局内节奏（按首次作答准确率算）──
+    //
+    // 目标区间 85%–95%：高于 95% 才提速（加难），低于 85% 就放慢（给脚手架）。
+    // 之前的目标是 75%–85%，和新的出题难度区间对不上 —— 会出现
+    // 「题目在降难，车速却在提速」的互相抵消。
     this.recent.push(firstTryCorrect ? 1 : 0);
-    if (this.recent.length > 8) this.recent.shift();
-    if (this.recent.length >= 4) {
+    if (this.recent.length > 10) this.recent.shift();
+    if (this.recent.length >= 5) {
       const acc = this.recent.reduce((a, b) => a + b, 0) / this.recent.length;
-      if (acc >= 0.9) this.dda = Math.min(1, this.dda + 0.25);
-      else if (acc <= 0.65) this.dda = Math.max(-1, this.dda - 0.3);
-      else this.dda *= 0.85;
+      if (acc > 0.95) this.dda = Math.min(1, this.dda + 0.2);
+      else if (acc < 0.85) this.dda = Math.max(-1, this.dda - 0.1);
+      else this.dda *= 0.9;
     }
 
     if (firstTryCorrect) {
@@ -887,6 +903,13 @@ export class RideEngine {
 
     if (this.recordLearning) {
       this.store.recordWorldResult(this.worldCfg.id, ratingStars, collectedStars);
+    }
+
+    // 自适应难度：单人对局按本局首次答对率调下一局（错题专练不调：
+    // 全是错题，准确率天然低，会把难度越调越简单）。
+    // 双人模式由 DuelMatch 用两人的综合准确率单独调。
+    if (!this.isDrill && !this.isDuel) {
+      this.store.noteRoundAccuracy?.(this.correctCount / Math.max(1, total), 'solo');
     }
 
     const timeMs = Math.round(this.roundElapsed * 1000);

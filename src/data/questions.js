@@ -129,7 +129,7 @@ function similarityScore(target, cand) {
  * 按同质度排序取头部，并叠加随机抖动，使每次出现的干扰项既高质量又不固定。
  * 返回的选项数可能少于 count（极小词库确实凑不齐）。
  */
-function pickDistractors(target, pool, count = 3) {
+function pickDistractors(target, pool, count = 3, difficulty = 0.45) {
   const seenIds = new Set([target.id]);
   // 去重必须用「首义项」而不是完整释义：
   // 显示层只展示第一个义项，若按完整释义判重，两个首义项相同的词
@@ -157,10 +157,23 @@ function pickDistractors(target, pool, count = 3) {
     return lab;
   };
 
+  // 难度在这里是一个「方向」而不是抖动幅度 —— 这是控制准确率最有效的杠杆：
+  //
+  //   低难度：从最**不**相似的候选里挑 → 错项词性不同、话题无关、长短悬殊，
+  //           孩子靠排除法就能选中，生词也能答对（85% 以上靠它）
+  //   高难度：从最相似的候选里挑 → 同词性、同话题、同长度，
+  //           必须真的认识这个词才分得清（95% 以下靠它）
+  //
+  // 只靠「多复习少上新」是压不住准确率的：新词库一个词都没学过，
+  // 怎么排都是第一次见，答对率只能靠选项本身的可排除性。
+  const dd = Math.max(0, Math.min(1, Number(difficulty) || 0));
+  // 轻微抖动仍然保留：同一难度下每次出现的错项不完全固定
+  const jitter = 0.9;
+
   for (const w of pool) {
     const lab = usable(w);
     if (!lab) continue;
-    scored.push({ w, score: similarityScore(target, w) + Math.random() * 1.8 });
+    scored.push({ w, score: similarityScore(target, w) + Math.random() * jitter });
   }
 
   // 词库太小时用同一套考试的全量词表兜底（仍排除同义）。
@@ -173,10 +186,27 @@ function pickDistractors(target, pool, count = 3) {
     }
   }
 
+  // 从高分（最像）到低分（最不像）排
   scored.sort((a, b) => b.score - a.score);
 
+  // 难度决定从排序的哪一端取：
+  //   d=1 → 从头部取（最像）；d=0 → 从尾部取（最不像）。
+  // 取一个占总长 40% 的窗口，再在窗口内随机 —— 既服从难度方向，
+  // 又不会每次都是同一批错项。
+  const n = scored.length;
+  if (!n) return [];
+  const windowSize = Math.max(count, Math.round(n * 0.4));
+  const maxStart = Math.max(0, n - windowSize);
+  const start = Math.round((1 - dd) * maxStart);
+  const window = scored.slice(start, start + windowSize);
+  // 窗口内随机顺序
+  for (let i = window.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [window[i], window[j]] = [window[j], window[i]];
+  }
+
   const picked = [];
-  for (const { w } of scored) {
+  for (const { w } of window) {
     if (picked.length >= count) break;
     const lab = displayZh(w.zh);
     if (seenLabels.has(lab)) continue;
@@ -184,6 +214,20 @@ function pickDistractors(target, pool, count = 3) {
     seenIds.add(w.id);
     seenLabels.add(lab);
     picked.push(w);
+  }
+  // 窗口内不够（标签重复等）→ 退回全量按同方向补齐
+  if (picked.length < count) {
+    const rest = dd >= 0.5 ? scored : [...scored].reverse();
+    for (const { w } of rest) {
+      if (picked.length >= count) break;
+      if (seenIds.has(w.id)) continue;
+      const lab = displayZh(w.zh);
+      if (seenLabels.has(lab)) continue;
+      if (targetSenses.has(normZh(lab))) continue;
+      seenIds.add(w.id);
+      seenLabels.add(lab);
+      picked.push(w);
+    }
   }
   return picked;
 }
@@ -204,25 +248,8 @@ function buildDistractorPool(words) {
 }
 
 // ─────────────────────────────────────────────────────────────
-// 选词：复习封顶 30%，其余全部上新词
+// 选词：由 difficulty 决定「巩固窗口」与「新词占比」
 // ─────────────────────────────────────────────────────────────
-
-/**
- * 复习位占比上限：错题 + 到期复习 + 低盒词**合计**不超过 30%。
- *
- * 记忆曲线只决定「哪些词该复习」，不该决定「一局里复习占多少」。
- * 早期按 80% 复习 / 20% 新词排，实测一天一局只推 4–6 个新词，
- * 907 词的 PET 核心词库要练 200 天以上才能见完；一旦错题本积到 26 个，
- * 每局就是「26 个老错题 + 4 个新词」，孩子看到的一直是同一批词。
- *
- * 现在的规则：
- *   1. 有该复习的就先复习，但最多占 30%
- *   2. 剩下 70% 全部上新词
- *   3. 没有需要巩固的词 → 整局都是新词
- *   4. 新词用完了（整本词库都练过）→ 才让复习词超出 30% 补满
- *   5. 复习也耗尽 → 才拿已掌握的词兜底
- */
-const REVIEW_MAX_RATIO = 0.3;
 
 /**
  * 新词的出词顺序：先高频（b1），再中频（b2），最后短语/拓展（b3）。
@@ -237,102 +264,98 @@ function shuffleFresh(fresh) {
 }
 
 /**
- * 按记忆曲线挑选本局要练的词，并按「学习优先级」排序。
+ * 挑选本局要练的词。
  *
- * 顺序（不再整局打乱）：
- *   紧迫错题 → 到期复习 → 低盒词 → 新词 → 已掌握兜底
- * 复习内部按遗忘紧迫度排，新词内部随机（避免总从词表开头取）。
+ * 由 difficulty（0..1，来自上一局的首次答对率）决定「练旧」还是「上新」：
  *
- * @param {Array}  words  候选词库
- * @param {object} store  存档（读记忆曲线与错题本）
- * @param {number} count  本局题数
- * @param {number} buffer 额外备选词数：多挑几个新词，万一某个词凑不齐
- *                        干扰项被跳过，也能补满本局题数。备选位只从新词里出，
- *                        不占复习配额。
+ *   低难度 → 从「答对次数最多的那批词」里取，同一批词被反复练到稳定。
+ *            这是掌握学习（mastery learning），也是把准确率拉回 85% 的唯一办法：
+ *            复习池若摊在几千个词上，每局都是「见过一次 + 一堆生词」，
+ *            准确率会永远锁在 50%–60%。
+ *   高难度 → 反过来，优先最生、最久没碰、逾期最久的词，新词占比放大到 65%。
+ *
+ * @param {Array}  words      候选词库
+ * @param {object} store      存档（读记忆曲线与错题本）
+ * @param {number} count      本局题数
+ * @param {number} buffer     额外备选词数：多挑几个，万一某个词凑不齐干扰项
+ *                            被跳过，也能补满本局题数
+ * @param {number} difficulty 0..1，0.45 为标称
  */
-export function pickStudyWords(words, store, count = 10, buffer = 0) {
+export function pickStudyWords(words, store, count = 10, buffer = 0, difficulty = 0.45) {
   if (!words || words.length === 0) return [];
   const now = Date.now();
   const total = count + Math.max(0, buffer);
+  const d = Math.max(0, Math.min(1, Number(difficulty) || 0));
 
-  const mistakes = [];
-  const dueReview = [];
-  const lowBox = [];
-  const fresh = [];
-  const mastered = [];
-
+  // ── 分桶 ──────────────────────────────────────────────
+  const seen = [];   // 练过的词（含答对次数与盒子，用于排序）
+  const fresh = [];  // 从没见过的词
   for (const w of words) {
     const sc = store.getSched ? store.getSched(w.id) : null;
-
-    if (store.isMistake && store.isMistake(w.id)) {
-      mistakes.push({ w, overdue: sc ? now - sc.due : Number.MAX_SAFE_INTEGER, last: sc ? sc.last : 0 });
-      continue;
-    }
     if (!sc) {
       fresh.push(w);
       continue;
     }
-    if (sc.due <= now) {
-      dueReview.push({ w, overdue: now - sc.due, last: sc.last || 0 });
-    } else if (sc.box <= 2) {
-      // 注意：这里必须推词本身，不能推 { w } 包装对象 ——
-      // 下游 reviewPool 直接当词用（读 .id/.word），包装对象会让
-      // similarityScore 读 undefined.length 直接崩掉整局。
-      lowBox.push({ w, last: sc.last || 0 });
-    } else {
-      mastered.push(w);
-    }
+    seen.push({
+      w,
+      right: sc.right || 0,
+      box: sc.box || 0,
+      last: sc.last || 0,
+      overdue: now - (sc.due || 0),
+    });
   }
 
-  // 越久没复习的越靠前；同逾期时取更久没碰过的，
-  // 避免每次都在同一批词上打转。
-  const byUrgency = (a, b) => b.overdue - a.overdue || a.last - b.last;
-  mistakes.sort(byUrgency);
-  dueReview.sort(byUrgency);
-  // 低盒词还没到期，没有「逾期」可比，纯按上次练习时间轮转：
-  // 不排序的话取用的永远是词表里字母序靠前的那几个（实测每局固定 4 个）。
-  lowBox.sort((a, b) => a.last - b.last);
+  // ── 巩固窗口（自适应的核心）────────────────────────────
+  //
+  // 低难度不能只是「多复习」：复习池摊在几千个词上，每局都是
+  // 「见过一次 + 一堆生词」，准确率会永远锁在 50%–60%，怎么调比例都上不去。
+  //
+  // 所以低难度取的是「答对次数最多的一小批词」——一个固定的窗口，
+  // 每局都从这批里出。答对的词 right+1，下一局仍排在最前，于是同一批
+  // 词被反复练到真正稳定（这才是「掌握学习」）。等准确率超过 95%，
+  // 难度上调、新词比例放大，窗口自然往外扩。
+  //
+  // 低难度排序：答对最多 → 最近练过 → 盒子高（先吃最熟的）
+  // 高难度排序：答对最少 → 最久没碰 → 逾期最久（先啃最生的）
+  const byWarm = (a, b) => (b.right - a.right) || (b.last - a.last) || (b.box - a.box);
+  const byCold = (a, b) => (a.right - b.right) || (a.last - b.last) || (b.overdue - a.overdue);
+  const sorted = [...seen].sort(d < 0.5 ? byWarm : byCold);
 
-  // 复习材料 = 错题（最紧急）→ 到期复习 → 低盒词，合计受 30% 封顶。
-  const reviewPool = [
-    ...mistakes.map((x) => x.w),
-    ...dueReview.map((x) => x.w),
-    ...lowBox.map((x) => x.w),
-  ];
+  // ── 本局构成 ──────────────────────────────────────────
+  //
+  // 低难度几乎整局都是「练过的词」；高难度才把新词比例放大。
+  // 新词占比 5% → 65%，其余全部来自巩固窗口。
+  const freshShare = 0.05 + d * 0.60; // 0.05 .. 0.65
+  const practiceTake = Math.max(0, count - Math.round(count * freshShare));
 
-  // 封顶按「本局真实题数」算，备选位不计入，否则 30 题会变成 10 个复习位。
-  const reviewCap = Math.round(count * REVIEW_MAX_RATIO);
-  const reviewTake = Math.min(reviewCap, reviewPool.length);
-  const takenReview = reviewPool.slice(0, reviewTake);
+  const ordered = [];
+  const used = new Set();
+  const push = (w) => {
+    if (ordered.length >= total || used.has(w.id)) return;
+    used.add(w.id);
+    ordered.push(w);
+  };
 
+  for (const entry of sorted) {
+    if (ordered.length >= practiceTake) break;
+    push(entry.w);
+  }
+
+  // 练习窗口不够（新玩家没有历史）→ 用新词补满
   const freshShuffled = shuffleFresh(fresh);
-  const takenFresh = freshShuffled.slice(0, Math.min(total - takenReview.length, freshShuffled.length));
-
-  const used = new Set([...takenReview, ...takenFresh].map((w) => w.id));
-  const spillReview = [];
-
-  // 新词不够（整本词库都练过了）→ 才让复习词超出 30% 封顶补满
-  if (takenReview.length + takenFresh.length < total) {
-    for (const w of reviewPool) {
-      if (takenReview.length + takenFresh.length + spillReview.length >= total) break;
-      if (used.has(w.id)) continue;
-      used.add(w.id);
-      spillReview.push(w);
-    }
+  for (const w of freshShuffled) {
+    if (ordered.length >= total) break;
+    push(w);
   }
 
-  // 出题顺序：复习（错题→到期→低盒）在前，新词在后
-  const ordered = [...takenReview, ...takenFresh, ...spillReview];
-
-  // 仍不满（复习与新词都耗尽，只剩已掌握的词）才用已掌握兜底
+  // 还不够（整本都练过）→ 用剩下的练过的词补
   if (ordered.length < total) {
-    for (const w of shuffle(mastered)) {
+    for (const entry of sorted) {
       if (ordered.length >= total) break;
-      if (used.has(w.id)) continue;
-      used.add(w.id);
-      ordered.push(w);
+      push(entry.w);
     }
   }
+
   return ordered.slice(0, Math.min(total, ordered.length));
 }
 
@@ -482,12 +505,31 @@ function pickQuestionMode(item, store, opts = {}) {
   const sc = store?.getSched ? store.getSched(item.id) : null;
   const box = sc ? Number(sc.box) || 0 : 0;
   const isMistake = store?.isMistake ? store.isMistake(item.id) : false;
-  if (isMistake || box <= 1) return 'word_zh';
-  if (box >= 4 && !item.phrase && /^[a-zA-Z]{4,14}$/.test(item.word)) {
+  if (isMistake) return 'word_zh';
+
+  // 难度把「进阶题型」的门槛整体前移/后移。
+  //
+  // 关键：最低难度必须**连熟词也只出看词识义**。否则 box≥3 的熟词
+  // 会被分到听音题，越简单的档反而越难 —— 准确率会卡在 87% 上不去。
+  //
+  //   d=0    → 听音门槛 6、拼写门槛 6（全部看词识义）
+  //   d=0.45 → 听音 box≥2、拼写 box≥4（原来的标称节奏）
+  //   d=1    → 听音 box≥1、拼写 box≥2（能听就听、能拼就拼）
+  const d = Math.max(0, Math.min(1, Number(opts.difficulty ?? 0.45) || 0));
+  const ramp = (easy, mid, hard) => {
+    if (d <= 0.45) return Math.round(easy + (mid - easy) * (d / 0.45));
+    return Math.round(mid + (hard - mid) * ((d - 0.45) / 0.55));
+  };
+  const listenMinBox = ramp(6, 2, 1);
+  const spellMinBox = ramp(6, 4, 2);
+
+  if (box <= 0) return 'word_zh';
+  if (box >= spellMinBox && !item.phrase && /^[a-zA-Z]{4,14}$/.test(item.word)) {
     return 'spell_gap';
   }
   const voiceOn = store?.volumes ? Number(store.volumes.voice) > 0 : true;
-  return item.audio && voiceOn ? 'listen_zh' : 'word_zh';
+  if (box >= listenMinBox && item.audio && voiceOn) return 'listen_zh';
+  return 'word_zh';
 }
 
 /**
@@ -516,7 +558,7 @@ export function buildQuestion(item, pool, store = null, opts = {}) {
     }
   }
 
-  const distractors = pickDistractors(item, distractPool, 3);
+  const distractors = pickDistractors(item, distractPool, 3, opts.difficulty);
   const correct = displayZh(item.zh);
   const options = shuffle([
     { label: correct, isCorrect: true, style: 'zh' },
@@ -559,8 +601,9 @@ export function buildQuestion(item, pool, store = null, opts = {}) {
 export function generateRoundQuestions(words, store, count = 15, opts = {}) {
   if (!words || words.length === 0) return [];
 
-  const chosen = pickStudyWords(words, store, count, 3);
-  return generateRoundQuestionsFromWords(chosen, words, store, count, opts);
+  const difficulty = Math.max(0, Math.min(1, Number(opts.difficulty ?? 0.45) || 0));
+  const chosen = pickStudyWords(words, store, count, 3, difficulty);
+  return generateRoundQuestionsFromWords(chosen, words, store, count, { ...opts, difficulty });
 }
 
 /**
