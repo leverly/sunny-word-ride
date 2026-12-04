@@ -305,7 +305,7 @@ function gateFadeAlpha(z) {
 
 // ── Rainbow Word Gate: one option card per lane (supports Boss Golden Treasure Gate + Magic Wand!) ──
 export class WordGate {
-  constructor(question, z, isBoss = false, curveX = 0, curveY = 0) {
+  constructor(question, z, isBoss = false, travel = 0) {
     this.question = question;
     this.z = z;
     this.isBoss = isBoss;
@@ -321,8 +321,10 @@ export class WordGate {
     this.group = new THREE.Group();
     // 构造时立刻摆到目标位置：新题常在 world3d.update 之后、render 之前生成，
     // 否则首帧会留在世界原点 (0,0,0)——栏板正好贴在镜头前形成一帧白闪。
-    const initOff = getCurveOffset(z, curveX, curveY);
+    const initOff = getCurveOffset(z, travel);
     this.group.position.set(initOff.x, initOff.y, z);
+    // 整道栏跟着路面切线转：栏板、立柱和画在地上的车道线保持同一个方向
+    this.group.rotation.y = initOff.yaw;
     this.panels = [];
 
     const pillarMat = toonMat(isBoss ? 0xffd166 : 0xffffff, isBoss ? { emissive: 0xffaa00, emissiveIntensity: 0.25 } : {});
@@ -588,7 +590,7 @@ export class WordGate {
     });
   }
 
-  update(dt, time, speed, curveX, curveY) {
+  update(dt, time, speed, travel = 0) {
     // 撞栏后平滑退回停靠线（见 RideEngine._crashGate）。
     // 这一步必须在累加 speed 之前做：世界在 await 阶段是冻结的，
     // 全靠这里把栏送回玩家能看清的位置。
@@ -602,8 +604,9 @@ export class WordGate {
     }
 
     this.z += speed * dt;
-    const off = getCurveOffset(this.z, curveX, curveY);
+    const off = getCurveOffset(this.z, travel);
     this.group.position.set(off.x, off.y, this.z);
+    this.group.rotation.y = off.yaw;
 
     if (this.bossChest) {
       this.bossChest.rotation.y = time * 2.1;
@@ -743,9 +746,9 @@ function makeHeartGeo() {
 }
 
 export class TrackExtras {
-  constructor(scene, getCurve = () => ({ x: 0, y: 0 })) {
+  constructor(scene, getTravel = () => 0) {
     this.scene = scene;
-    this.getCurve = getCurve;
+    this.getTravel = getTravel;
     this.stars = [];
     this.ramps = [];
     this.boostPads = [];
@@ -769,8 +772,7 @@ export class TrackExtras {
   }
 
   _place(obj, x, y, z) {
-    const { x: cx, y: cy } = this.getCurve();
-    const off = getCurveOffset(z, cx, cy);
+    const off = getCurveOffset(z, this.getTravel());
     obj.position.set(x + off.x, y + off.y, z);
   }
 
@@ -953,7 +955,7 @@ export class TrackExtras {
     return false;
   }
 
-  update(dt, time, speed, curveX, curveY, riderX, riderY, opts) {
+  update(dt, time, speed, travel, riderX, riderY, opts) {
     const {
       targetLane = 1,
       onStar = () => {},
@@ -972,7 +974,7 @@ export class TrackExtras {
       const s = this.stars[i];
       s.z += dz;
 
-      const off = getCurveOffset(s.z, curveX, curveY);
+      const off = getCurveOffset(s.z, travel);
       s.mesh.position.set(s.x + off.x, s.y + off.y + Math.sin(time * 5 + i) * 0.16, s.z);
       s.mesh.rotation.y = time * 3.2 + i * 0.5;
 
@@ -997,7 +999,7 @@ export class TrackExtras {
       const h = this.hearts[i];
       h.z += dz;
 
-      const off = getCurveOffset(h.z, curveX, curveY);
+      const off = getCurveOffset(h.z, travel);
       h.mesh.position.set(h.x + off.x, h.y + off.y + Math.sin(time * 4 + i) * 0.2, h.z);
       h.mesh.rotation.y = time * 2.4 + i * 0.4;
 
@@ -1019,7 +1021,7 @@ export class TrackExtras {
     for (let i = this.ramps.length - 1; i >= 0; i--) {
       const r = this.ramps[i];
       r.z += dz;
-      const off = getCurveOffset(r.z, curveX, curveY);
+      const off = getCurveOffset(r.z, travel);
       r.mesh.position.set(r.baseX + off.x, off.y, r.z);
 
       if (!r.triggered && Math.abs(r.z) < 1.6 && Math.abs(r.baseX - riderX) < 1.35 && riderY < 0.7) {
@@ -1036,7 +1038,7 @@ export class TrackExtras {
     for (let i = this.boostPads.length - 1; i >= 0; i--) {
       const b = this.boostPads[i];
       b.z += dz;
-      const off = getCurveOffset(b.z, curveX, curveY);
+      const off = getCurveOffset(b.z, travel);
       b.mesh.position.set(b.baseX + off.x, off.y, b.z);
 
       if (!b.triggered && Math.abs(b.z) < 2.1 && Math.abs(b.baseX - riderX) < 1.35 && riderY < 0.6) {
@@ -1070,7 +1072,7 @@ export class TrackExtras {
         c.blocking = false;
       }
 
-      const off = getCurveOffset(c.z, curveX, curveY);
+      const off = getCurveOffset(c.z, travel);
       c.mesh.position.set(c.baseX + off.x, off.y, c.z);
 
       if (c.z > 3.5) {
@@ -1101,7 +1103,7 @@ export class TrackExtras {
         b.blocking = false;
       }
 
-      const off = getCurveOffset(b.z, curveX, curveY);
+      const off = getCurveOffset(b.z, travel);
       b.mesh.position.set(b.baseX + off.x, off.y, b.z);
 
       if (b.z > 3.5) {

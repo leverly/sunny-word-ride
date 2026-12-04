@@ -1,9 +1,169 @@
 import * as THREE from 'three';
 import { toonMat, glossMat, makeCanvasTexture, ROAD_WIDTH, LANE_X, getCurveOffset } from './toon.js';
-import { pickProp, rerollPropSize, PROP_BANDS } from './props.js';
+import { makeProp, rerollPropSize, PROP_BANDS } from './props.js';
 
 // 分隔线画在相邻车道中心的中点：n 条车道 → n-1 条线
 const LANE_DIVIDERS = LANE_X.slice(1).map((x, i) => (LANE_X[i] + x) / 2);
+
+// ── 蜿蜒路面 / 风景分段 ─────────────────────────────────────────
+//
+// 赛道是一个 235 米长的循环。切 4 段，每段 58.75 米，各有自己的道具组合
+// 和疏密 —— 骑过去时路边从松林、蘑菇谷换到小屋村、风车坡。
+export const TRACK_LEN = 235;
+export const ZONE_COUNT = 4;
+export const ZONE_LEN = TRACK_LEN / ZONE_COUNT;
+const ROAD_STRIPE_LEN = 7.5;   // 车道虚线 / 路缘条纹一个重复的长度
+
+const hexCss = (hex) => `#${hex.toString(16).padStart(6, '0')}`;
+
+/** 沥青贴图：底色 + 三条车道虚线 + 两侧实线。一个重复 = 7.5 米。 */
+function createRoadTexture(theme) {
+  const tex = makeCanvasTexture(512, 1024, (ctx, w, h) => {
+    ctx.fillStyle = hexCss(theme.roadColor);
+    ctx.fillRect(0, 0, w, h);
+    // 轻微斑驳：整片纯色像塑料，加点随机深浅才像柏油
+    for (let i = 0; i < 46; i++) {
+      ctx.fillStyle = `rgba(0,0,0,${0.02 + Math.random() * 0.045})`;
+      ctx.beginPath();
+      ctx.ellipse(
+        Math.random() * w, Math.random() * h,
+        6 + Math.random() * 26, 3 + Math.random() * 12,
+        Math.random() * Math.PI, 0, Math.PI * 2,
+      );
+      ctx.fill();
+    }
+    const dashH = h * (3.2 / ROAD_STRIPE_LEN);
+    const lineW = w * (0.18 / ROAD_WIDTH);
+    ctx.fillStyle = 'rgba(255,255,255,0.92)';
+    for (const laneX of LANE_DIVIDERS) {
+      const cx = ((laneX + ROAD_WIDTH / 2) / ROAD_WIDTH) * w;
+      ctx.fillRect(cx - lineW / 2, 0, lineW, dashH);
+    }
+    // 路肩内侧的白色边线（实线）
+    const edgeW = w * (0.12 / ROAD_WIDTH);
+    const inset = w * (0.38 / ROAD_WIDTH);
+    ctx.fillStyle = 'rgba(255,255,255,0.78)';
+    ctx.fillRect(inset, 0, edgeW, h);
+    ctx.fillRect(w - inset - edgeW, 0, edgeW, h);
+  });
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+/** 两色交替的条带贴图（草地深浅 / 路缘糖果条）。一个重复 = 7.5 米。 */
+function createStripeTexture(a, b) {
+  const tex = makeCanvasTexture(2, 64, (ctx, w, h) => {
+    ctx.fillStyle = a;
+    ctx.fillRect(0, 0, w, h / 2);
+    ctx.fillStyle = b;
+    ctx.fillRect(0, h / 2, w, h / 2);
+  });
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+/** 一条 n 个采样点的带状网格：左右两列顶点 + 索引。 */
+function makeRibbonGeometry(sampleCount) {
+  const geo = new THREE.BufferGeometry();
+  const pos = new Float32Array(sampleCount * 2 * 3);
+  const uv = new Float32Array(sampleCount * 2 * 2);
+  const idx = [];
+  for (let i = 0; i < sampleCount - 1; i++) {
+    const a = i * 2;
+    idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+  }
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  // toon 材质是带光照的：没有法线就整片黑。路面基本是水平的，
+  // 用一个固定的向上法线就够（纵向起伏很小，不值得每帧重算）。
+  const nrm = new Float32Array(sampleCount * 2 * 3);
+  for (let i = 0; i < sampleCount * 2; i++) nrm[i * 3 + 1] = 1;
+  geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+  geo.setIndex(idx);
+  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, -120), 320);
+  return geo;
+}
+
+// 每段风景的道具组合（权重）+ 疏密 + 路肩花色。
+// band 只放该尺寸档存在的类型，否则远处的道具会被当成近处的尺寸。
+const THEME_ZONES = {
+  forest: [
+    {
+      name: '松林深处', density: 1.15, flowers: [0xff6b8b, 0xffe66d, 0xffffff],
+      pools: { near: [['pine', 1.2], ['mushroom', 1]], mid: [['pine', 4], ['mushroom', 0.3]], far: [['pine', 1]] },
+    },
+    {
+      name: '蘑菇草甸', density: 1.3, flowers: [0xc084fc, 0xffffff, 0xffe66d],
+      pools: { near: [['mushroom', 3.4]], mid: [['mushroom', 1.5], ['pine', 1]], far: [['pine', 0.7]] },
+    },
+    {
+      name: '小屋村', density: 1.0, flowers: [0xff6b8b, 0x72efdd, 0xffe66d],
+      pools: { near: [['mushroom', 1], ['pine', 0.7]], mid: [['cottage', 2.4], ['pine', 1]], far: [['pine', 1], ['windmill', 0.35]] },
+    },
+    {
+      name: '风车坡', density: 0.8, flowers: [0xffe66d, 0xff9f1c, 0xffffff],
+      pools: { near: [['mushroom', 2], ['pine', 0.4]], mid: [['pine', 2.4], ['cottage', 0.6]], far: [['windmill', 1.4], ['pine', 0.5]] },
+    },
+  ],
+  candy: [
+    {
+      name: '棒棒糖道', density: 1.15, flowers: [0xff6b8b, 0xfff3b0, 0xffffff],
+      pools: { near: [['wrappedCandy', 3]], mid: [['lollipop', 3]], far: [['lollipop', 0.8], ['candyTree', 0.6]] },
+    },
+    {
+      name: '糖果树林', density: 1.1, flowers: [0xff85a1, 0xffe66d, 0x72efdd],
+      pools: { near: [['wrappedCandy', 2]], mid: [['candyTree', 3.4], ['lollipop', 0.8]], far: [['candyTree', 1.8]] },
+    },
+    {
+      name: '姜饼村', density: 0.95, flowers: [0xfff3b0, 0xff6b8b, 0xffffff],
+      pools: { near: [['wrappedCandy', 1.2], ['mushroom', 1]], mid: [['cottage', 2.6]], far: [['candyTree', 0.8], ['pine', 0.4]] },
+    },
+    {
+      name: '糖霜草甸', density: 0.85, flowers: [0xffe66d, 0xff85a1, 0x72efdd],
+      pools: { near: [['mushroom', 3]], mid: [['mushroom', 2], ['candyTree', 1]], far: [['candyTree', 0.7]] },
+    },
+  ],
+  town: [
+    {
+      name: '积木街区', density: 1.1, flowers: [0x38b6ff, 0xffe66d, 0xffffff],
+      pools: { near: [['pine', 1], ['mushroom', 0.7]], mid: [['cottage', 2.6]], far: [['windmill', 0.6], ['pine', 0.9]] },
+    },
+    {
+      name: '风车田野', density: 0.95, flowers: [0xffd166, 0xff9f1c, 0xffffff],
+      pools: { near: [['mushroom', 1]], mid: [['pine', 2], ['windmill', 0.8]], far: [['windmill', 1.6]] },
+    },
+    {
+      name: '阳光公园', density: 1.2, flowers: [0xff6b8b, 0xffe66d, 0x72efdd],
+      pools: { near: [['mushroom', 2.6], ['pine', 1]], mid: [['pine', 3]], far: [['pine', 1.2]] },
+    },
+    {
+      name: '集市广场', density: 1.0, flowers: [0x38b6ff, 0xff6b8b, 0xffffff],
+      pools: { near: [['pine', 0.8], ['mushroom', 1.2]], mid: [['cottage', 2], ['pine', 1.2]], far: [['windmill', 0.5], ['pine', 0.8]] },
+    },
+  ],
+  space: [
+    {
+      name: '水晶原野', density: 1.1, flowers: [0x5ef2ff, 0xc084fc, 0xffffff],
+      pools: { near: [['crystal', 2.4]], mid: [['crystal', 2]], far: [['crystal', 0.8]] },
+    },
+    {
+      name: '雪松林', density: 1.15, flowers: [0x5ef2ff, 0xffffff, 0xdfe8ff],
+      pools: { near: [['pineSnow', 1.4]], mid: [['pineSnow', 3]], far: [['pineSnow', 1.5]] },
+    },
+    {
+      name: '星环高地', density: 0.9, flowers: [0xc084fc, 0x5ef2ff, 0xffd166],
+      pools: { near: [['crystal', 1.4]], mid: [['pineSnow', 1.2], ['crystal', 1]], far: [['planet', 1.5], ['pineSnow', 0.5]] },
+    },
+    {
+      name: '冻湖', density: 0.95, flowers: [0xdfe8ff, 0x5ef2ff, 0xc084fc],
+      pools: { near: [['crystal', 1.8], ['pineSnow', 0.5]], mid: [['crystal', 1.6]], far: [['crystal', 0.6]] },
+    },
+  ],
+};
 
 let _softDotTex = null;
 function getSoftDotTexture() {
@@ -382,10 +542,7 @@ function makeRoadsideAccent(style, side) {
   return g;
 }
 
-// ── 主题道具：建模与尺寸全部交给 props.js，这里只负责「摆在哪、多大」──
-function buildProp(style, band) {
-  return pickProp(style, band).group;
-}
+// ── 主题道具：建模交给 props.js，这里只负责「这一段路放什么、摆在哪」──
 
 export class SceneryManager {
   constructor(scene, theme) {
@@ -394,9 +551,12 @@ export class SceneryManager {
     this.scene.add(this.group);
 
     this.props = [];
-    this.roadSlices = [];
-    this.dashStripes = [];
+    this.accents = [];
+    this.ribbons = [];
+    this.ribbonMats = [];
+    this.zoneMats = [];
     this.backdropAnims = [];
+    this.curveTravel = 0;
     this.scrollZ = 0;
 
     this.buildTheme(theme);
@@ -411,8 +571,7 @@ export class SceneryManager {
     });
     while (this.group.children.length) this.group.remove(this.group.children[0]);
     this.props = [];
-    this.roadSlices = [];
-    this.dashStripes = [];
+    this.accents = [];
     this.backdropAnims = [];
 
     // 1. Sky dome + Sun/Moon with layered warm glow
@@ -449,119 +608,148 @@ export class SceneryManager {
     this.clouds = createClouds(theme.propStyle);
     this.group.add(this.clouds);
 
-    // 3. Segmented Curved Road + Grass Terrain Slices (smoothly bend with curveX / curveY!)
-    const SLICE_LEN = 7.5;
-    const SLICE_COUNT = 34; // covers z = +18 to -237
-    this.sliceLen = SLICE_LEN;
-    this.sliceCount = SLICE_COUNT;
+    // 3. 连续路面带：每 3.2 米采样一次中心线，路面 / 草地 / 路缘全部贴着
+    //    同一条曲线走。上一版是 34 块矩形各自平移、不旋转，弯道就是台阶；
+    //    现在是一整条带子，切线连续，远看就是一条真正会拐弯的路。
+    this.trackLen = TRACK_LEN;
+    this.zoneLen = ZONE_LEN;
+    this.sampleBack = 18;
+    this.sampleAhead = 252;
+    this.sampleStep = 3.2;
+    this.sampleCount = Math.ceil((this.sampleBack + this.sampleAhead) / this.sampleStep) + 1;
 
-    const roadMat = toonMat(theme.roadColor);
-    const grassMatA = toonMat(theme.groundColor);
-    // 让相邻草带色彩过渡更柔和自然，消除刺眼斑马条纹感
-    const softGrassB = new THREE.Color(theme.groundColor).lerp(new THREE.Color(theme.groundAccent), 0.36);
-    const grassMatB = toonMat(softGrassB);
-    const curbMatA = toonMat(theme.roadShoulderA);
-    const curbMatB = toonMat(theme.roadShoulderB);
-    const dashMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    const flowerCols = theme.propStyle === 'space'
-      ? [0x5ef2ff, 0xc084fc, 0xffffff]
-      : [0xff6b8b, 0xffe66d, 0xffffff, 0x72efdd];
-    const flowerMats = flowerCols.map((c) => toonMat(c, { emissive: c, emissiveIntensity: theme.propStyle === 'space' ? 0.35 : 0.1 }));
+    // 旧主题的贴图 / 几何必须显式释放，否则来回切几轮就吃满显存
+    if (this.roadTex) this.roadTex.dispose();
+    if (this.groundTex) this.groundTex.dispose();
+    if (this.curbTex) this.curbTex.dispose();
+    this.ribbonMats?.forEach((m) => m.dispose());
+    this.zoneMats?.forEach((m) => m.dispose());
+    this.ribbons.forEach((r) => r.geo.dispose());
+    this.ribbons = [];
 
-    for (let i = 0; i < SLICE_COUNT; i++) {
-      const slice = new THREE.Group();
-      const baseZ = 16 - i * SLICE_LEN;
+    this.roadTex = createRoadTexture(theme);
+    const grassB = new THREE.Color(theme.groundColor).lerp(new THREE.Color(theme.groundAccent), 0.42);
+    this.groundTex = createStripeTexture(hexCss(theme.groundColor), hexCss(grassB.getHex()));
+    this.curbTex = createStripeTexture(hexCss(theme.roadShoulderA), hexCss(theme.roadShoulderB));
 
-      // Ground strip
-      const grass = new THREE.Mesh(
-        new THREE.BoxGeometry(220, 0.5, SLICE_LEN + 0.25),
-        i % 2 === 0 ? grassMatA : grassMatB,
-      );
-      grass.position.y = -0.32;
-      grass.receiveShadow = true;
-      slice.add(grass);
+    const roadMat = toonMat(0xffffff, { side: THREE.DoubleSide });
+    roadMat.map = this.roadTex;
+    roadMat.needsUpdate = true;
+    const groundMat = toonMat(0xffffff, { side: THREE.DoubleSide });
+    groundMat.map = this.groundTex;
+    groundMat.needsUpdate = true;
+    const curbMat = toonMat(0xffffff, { side: THREE.DoubleSide });
+    curbMat.map = this.curbTex;
+    curbMat.needsUpdate = true;
+    this.ribbonMats = [roadMat, groundMat, curbMat];
 
-      // Asphalt road strip
-      const road = new THREE.Mesh(
-        new THREE.BoxGeometry(ROAD_WIDTH, 0.16, SLICE_LEN + 0.15),
-        roadMat,
-      );
-      road.position.y = -0.06;
-      road.receiveShadow = true;
-      slice.add(road);
+    const addRibbon = (width, center, yOffset, material, receiveShadow) => {
+      const geo = makeRibbonGeometry(this.sampleCount);
+      const mesh = new THREE.Mesh(geo, material);
+      mesh.receiveShadow = receiveShadow;
+      mesh.frustumCulled = false;
+      this.group.add(mesh);
+      this.ribbons.push({ geo, mesh, width, center, yOffset });
+    };
 
-      // Candy / racing alternating curbs on left & right
-      const curbMat = i % 2 === 0 ? curbMatA : curbMatB;
+    addRibbon(240, 0, -0.09, groundMat, true);                        // 草地
+    addRibbon(ROAD_WIDTH, 0, 0.02, roadMat, true);                    // 沥青 + 车道虚线
+    addRibbon(0.7, -(ROAD_WIDTH / 2 + 0.35), 0.055, curbMat, true);   // 左路缘
+    addRibbon(0.7, ROAD_WIDTH / 2 + 0.35, 0.055, curbMat, true);      // 右路缘
+
+    // 4. 路边风景：把 235 米赛道切成 4 个风景段，每段一套道具组合
+    //    （松林 / 蘑菇谷 / 小屋村 / 风车坡 …）。骑过去时路边会换景，
+    //    而不是整条路只有同一种树。密度也按段区分，有疏有密才像自然风景。
+    this.accents = [];
+    const zones = THEME_ZONES[theme.propStyle] || THEME_ZONES.forest;
+
+    // 4a. 童话路灯：每 26 米一对，跟着切线一起转
+    for (let i = 0; i * 26 < TRACK_LEN; i++) {
+      const u = i * 26 + 4;
       [-1, 1].forEach((side) => {
-        const curb = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.24, SLICE_LEN + 0.1), curbMat);
-        curb.position.set(side * (ROAD_WIDTH / 2 + 0.32), 0.04, 0);
-        slice.add(curb);
-
-        // 路肩小花点缀（奇数片）
-        if (i % 2 === 1) {
-          const fl = new THREE.Mesh(new THREE.SphereGeometry(0.22, 7, 6), flowerMats[(i + (side > 0 ? 1 : 0)) % flowerMats.length]);
-          fl.position.set(side * (ROAD_WIDTH / 2 + 1.35 + (i % 3) * 0.35), 0.09, (side * 1.4));
-          fl.scale.set(1.2, 0.7, 1.2);
-          slice.add(fl);
-        }
+        const lamp = makeRoadsideAccent(theme.propStyle, side);
+        this.group.add(lamp);
+        this.accents.push({ group: lamp, u, lateral: side * (ROAD_WIDTH / 2 + 1.15), kind: 'lamp' });
       });
-
-      // 每 5 片一对童话路灯（极佳的速度感和层次感）
-      if (i % 5 === 0) {
-        [-1, 1].forEach((side) => {
-          const lamp = makeRoadsideAccent(theme.propStyle, side);
-          lamp.position.set(side * (ROAD_WIDTH / 2 + 1.1), 0, 0);
-          slice.add(lamp);
-        });
-      }
-
-      // Lane dividers: n lanes => n-1 divider lines, at each gap between lane centres
-      if (i % 2 === 0) {
-        LANE_DIVIDERS.forEach((lx) => {
-          const dash = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.04, 3.2), dashMat);
-          dash.position.set(lx, 0.03, 0);
-          slice.add(dash);
-        });
-      }
-
-      slice.userData.baseZ = baseZ;
-      slice.position.set(0, 0, baseZ);
-      this.group.add(slice);
-      this.roadSlices.push(slice);
     }
 
-    // 4. Roadside fairy-tale props — 分三档距离带摆放
-    const TRACK_LEN = 235;
-    const PLAN = [
-      { band: 'near', count: 32 },
-      { band: 'mid', count: 26 },
-      { band: 'far', count: 18 },
-    ];
+    // 4b. 路肩花丛：每段路有自己的配色，换景时颜色也跟着换
+    this.zoneMats = [];
+    const flowerMats = zones.map((z) => (z.flowers || []).map((c) => {
+      const m = toonMat(c, { emissive: c, emissiveIntensity: theme.propStyle === 'space' ? 0.35 : 0.1 });
+      this.zoneMats.push(m);
+      return m;
+    }));
+    const FLOWER_COUNT = 34;
+    for (let i = 0; i < FLOWER_COUNT; i++) {
+      const u = (i / FLOWER_COUNT) * TRACK_LEN + Math.random() * 3;
+      const zi = Math.min(ZONE_COUNT - 1, Math.floor(u / ZONE_LEN));
+      const mats = flowerMats[zi]?.length ? flowerMats[zi] : flowerMats[0];
+      const side = i % 2 ? 1 : -1;
+      const g = new THREE.Group();
+      for (let k = 0; k < 2; k++) {
+        const fl = new THREE.Mesh(new THREE.SphereGeometry(0.2, 7, 6), mats[(i + k) % mats.length]);
+        fl.position.set((k - 0.5) * 0.65, 0.06, (k % 2 ? 0.3 : -0.2));
+        fl.scale.set(1.2, 0.7, 1.2);
+        g.add(fl);
+      }
+      this.group.add(g);
+      this.accents.push({
+        group: g,
+        u,
+        lateral: side * (ROAD_WIDTH / 2 + 1.45 + Math.random() * 0.5),
+        kind: 'flower',
+      });
+    }
+
+    // 4c. 风景段道具：每段一条独立的距离带 + 自己的权重表
     let sideRun = 0;
     let lastSide = 1;
+    const PLAN = [
+      { band: 'near', count: 34 },
+      { band: 'mid', count: 28 },
+      { band: 'far', count: 20 },
+    ];
+    const zoneWeights = zones.map((z) => z.density ?? 1);
+    const weightSum = zoneWeights.reduce((a, b) => a + b, 0);
+
+    const pickFromPool = (pool) => {
+      const total = pool.reduce((s, e) => s + e[1], 0);
+      let r = Math.random() * total;
+      let type = pool[0][0];
+      for (const [t, w] of pool) {
+        if ((r -= w) <= 0) { type = t; break; }
+      }
+      return type;
+    };
 
     for (const { band, count } of PLAN) {
       const [d0, d1] = PROP_BANDS[band];
-      for (let i = 0; i < count; i++) {
-        const prop = buildProp(theme.propStyle, band);
-        const u0 = (i / count) * TRACK_LEN;
-        const u = u0 + Math.random() * (TRACK_LEN / count) * 0.86;
-        const z = 14 - u;
+      for (let zi = 0; zi < ZONE_COUNT; zi++) {
+        const zone = zones[zi];
+        const n = Math.max(0, Math.round((count * zoneWeights[zi]) / weightSum));
+        for (let i = 0; i < n; i++) {
+          const u = zi * ZONE_LEN + ((i + Math.random() * 0.9) / Math.max(1, n)) * ZONE_LEN;
+          const type = pickFromPool(zone.pools[band] || zone.pools.near);
+          const prop = makeProp(type);
+          if (!prop) continue;
+          prop.userData.band = band;
 
-        let side;
-        if (sideRun >= 3) side = -lastSide;
-        else side = Math.random() < 0.5 ? -1 : 1;
-        sideRun = side === lastSide ? sideRun + 1 : 1;
-        lastSide = side;
+          let side;
+          if (sideRun >= 3) side = -lastSide;
+          else side = Math.random() < 0.5 ? -1 : 1;
+          sideRun = side === lastSide ? sideRun + 1 : 1;
+          lastSide = side;
 
-        rerollPropSize(prop);
-        prop.userData.sideX = side * (ROAD_WIDTH / 2 + d0 + Math.random() * (d1 - d0));
-        prop.userData.z = z;
-        prop.userData.side = side;
-        prop.userData.farShadow = band !== 'far';
-        prop.position.set(prop.userData.sideX, prop.userData.lift || 0, z);
-        this.group.add(prop);
-        this.props.push(prop);
+          rerollPropSize(prop);
+          prop.userData.sideX = side * (ROAD_WIDTH / 2 + d0 + Math.random() * (d1 - d0));
+          prop.userData.z = 14 - u;
+          prop.userData.side = side;
+          prop.userData.farShadow = band !== 'far';
+          prop.userData.baseRot = prop.rotation.y;
+          this.group.add(prop);
+          this.props.push(prop);
+        }
       }
     }
 
@@ -603,38 +791,70 @@ export class SceneryManager {
     });
     this.ambientPoints = new THREE.Points(pGeo, pMat);
     this.group.add(this.ambientPoints);
+
+    // 构造后不一定马上有人调 update：先把所有东西摆到首帧该在的位置，
+    // 否则道具会在原点闪一帧。
+    this.update(0, 0, 0, this.curveTravel || 0);
   }
 
-  update(dt, time, speed, curveX, curveY) {
+  /**
+   * 按当前弯道相位重算四条路面带（草地 / 沥青 / 左右路缘）。
+   *
+   * 每个采样点都取中心线 + 法线方向，所以带子会跟着弯道整体旋转；
+   * UV 的 v 用绝对里程（travel + d），贴图里的车道虚线和路缘条纹
+   * 就会像真实路面一样朝玩家滚过来。
+   */
+  _updateRibbons(travel) {
+    for (const r of this.ribbons) {
+      const pos = r.geo.attributes.position;
+      const uv = r.geo.attributes.uv;
+      const half = r.width / 2;
+      for (let i = 0; i < this.sampleCount; i++) {
+        const d = -this.sampleBack + i * this.sampleStep;
+        const off = getCurveOffset(-d, travel);
+        const y = off.y + r.yOffset;
+        const cL = r.center - half;
+        const cR = r.center + half;
+        pos.setXYZ(i * 2, off.x + cL * off.nx, y, -d + cL * off.nz);
+        pos.setXYZ(i * 2 + 1, off.x + cR * off.nx, y, -d + cR * off.nz);
+        const v = (travel + d) / ROAD_STRIPE_LEN;
+        uv.setXY(i * 2, 0, v);
+        uv.setXY(i * 2 + 1, 1, v);
+      }
+      pos.needsUpdate = true;
+      uv.needsUpdate = true;
+    }
+  }
+
+  update(dt, time, speed, travel = 0) {
     const dz = speed * dt;
-    const totalLen = this.sliceLen * this.sliceCount;
 
     for (const fn of this.backdropAnims) fn(time, dt);
 
-    // Recycle & curve road slices
-    for (const slice of this.roadSlices) {
-      slice.userData.baseZ += dz;
-      if (slice.userData.baseZ > 22) {
-        slice.userData.baseZ -= totalLen;
-      }
-      const z = slice.userData.baseZ;
-      const off = getCurveOffset(z, curveX, curveY);
-      slice.position.set(off.x, off.y, z);
-    }
+    // 路面带：整条带子按当前弯道相位重算，切线连续，没有接缝
+    this._updateRibbons(travel);
 
     // Recycle & animate roadside props
     for (const prop of this.props) {
       prop.userData.z += dz;
       if (prop.userData.z > 18) {
-        prop.userData.z -= 235;
+        prop.userData.z -= TRACK_LEN;
         rerollPropSize(prop);
       }
       const z = prop.userData.z;
-      const off = getCurveOffset(z, curveX, curveY);
+      const off = getCurveOffset(z, travel);
 
       const lift = prop.userData.lift || 0;
       const bob = lift ? Math.sin(time * 0.9 + (prop.userData.phase || 0)) * 0.7 : 0;
-      prop.position.set(prop.userData.sideX + off.x, off.y + lift + bob, z);
+      const side = prop.userData.sideX;
+      // 侧向距离沿曲线的法线方向摆，而不是直接用世界 x —— 否则弯道外侧
+      // 的道具会一步步偏离路肩。
+      prop.position.set(
+        off.x + side * off.nx,
+        off.y + lift + bob,
+        z + side * off.nz,
+      );
+      prop.rotation.y = (prop.userData.baseRot || 0) + off.yaw;
 
       const wantShadow = prop.userData.farShadow && z > -70;
       if (prop.userData.shadowOn !== wantShadow) {
@@ -643,6 +863,19 @@ export class SceneryManager {
       }
 
       if (prop.userData.animate) prop.userData.animate(time, dt);
+    }
+
+    // 路灯 / 花丛沿弯道滚动
+    for (const acc of this.accents) {
+      acc.u -= dz;
+      if (acc.u < -20) acc.u += TRACK_LEN;
+      const off = getCurveOffset(-acc.u, travel);
+      acc.group.position.set(
+        off.x + acc.lateral * off.nx,
+        off.y,
+        -acc.u + acc.lateral * off.nz,
+      );
+      if (acc.kind === 'lamp') acc.group.rotation.y = off.yaw;
     }
 
     // Drift clouds gently

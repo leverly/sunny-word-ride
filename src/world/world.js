@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { RiderRig } from './rider.js';
 import { SceneryManager } from './scenery.js';
 import { WordGate, TrackExtras, VfxSystem } from './entities.js';
-import { LANE_X, LANE_COLORS, damp, getCurveOffset } from './toon.js';
+import { LANE_X, LANE_COLORS, damp, getCurveOffset, makeCanvasTexture } from './toon.js';
 import { WORLDS } from '../data/worlds.js';
 import { viewport } from '../ui/viewport.js';
 
@@ -57,17 +57,32 @@ export class World3D {
     this.rider = new RiderRig(equipped);
     this.scene.add(this.rider.group);
 
-    this.extras = new TrackExtras(this.scene, () => ({ x: this.curveX, y: this.curveY }));
+    this.extras = new TrackExtras(this.scene, () => this.curveTravel);
     this.vfx = new VfxSystem(this.scene);
     this.gates = [];
 
     // Glowing 3D Lane Guide Beam (so kids always see exact gate alignment!)
+    // 两条发光的车道边线，而不是一整块色板 —— 色板铺在沥青上像一摊泥。
     this.laneGuideSegs = [];
+    const guideTex = makeCanvasTexture(64, 64, (ctx, w, h) => {
+      ctx.clearRect(0, 0, w, h);
+      for (const x of [7, w - 7]) {
+        const g = ctx.createLinearGradient(x - 5, 0, x + 5, 0);
+        g.addColorStop(0, 'rgba(255,255,255,0)');
+        g.addColorStop(0.5, 'rgba(255,255,255,1)');
+        g.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(x - 5, 0, 10, h);
+      }
+    });
     this.laneGuideMat = new THREE.MeshBasicMaterial({
       color: LANE_COLORS[1],
+      map: guideTex,
       transparent: true,
       opacity: 0.28,
       depthWrite: false,
+      // 加色混合：铺在深色沥青上是「发光」，不会像一层泥
+      blending: THREE.AdditiveBlending,
     });
     const segGeo = new THREE.PlaneGeometry(2.0, 3.6);
     segGeo.rotateX(-Math.PI / 2);
@@ -93,8 +108,9 @@ export class World3D {
     this.shakeDur = 0.2;
     this.shakeRoll = 0;
     this.shakeEnv = 0;
-    this.curveX = 0;
-    this.curveY = 0;
+    // 赛道弯道的「相位」= 累计骑行距离。中心线是它的函数：
+    // 相前一米，弯道就往前流一米（见 toon.getCurveOffset）。
+    this.curveTravel = 0;
 
     window.addEventListener('resize', () => this.resize());
   }
@@ -145,7 +161,7 @@ export class World3D {
   }
 
   spawnGate(question, z = -96, isBoss = false) {
-    const gate = new WordGate(question, z, isBoss, this.curveX, this.curveY);
+    const gate = new WordGate(question, z, isBoss, this.curveTravel);
     this.scene.add(gate.group);
     this.gates.push(gate);
     return gate;
@@ -195,12 +211,6 @@ export class World3D {
     const isRide = this.mode === 'ride';
     const isGarage = this.mode === 'garage';
 
-    // Gentle fairy-tale curving path during riding
-    const targetCurveX = isRide ? Math.sin(time * 0.28) * 1.15 : 0.35;
-    const targetCurveY = isRide ? Math.sin(time * 0.42) * 0.28 : 0.1;
-    this.curveX = damp(this.curveX, targetCurveX, 1.5, dt);
-    this.curveY = damp(this.curveY, targetCurveY, 1.5, dt);
-
     // Rider lateral position (snappy & responsive!)
     // 首页骑手顺着右侧中车道（LANE_X[2]）正向骑行，不压中线、不与道路交叉
     const targetX = isRide ? LANE_X[targetLane] : isGarage ? 0 : LANE_X[2];
@@ -221,6 +231,9 @@ export class World3D {
 
     // Update rider, scenery, gates, extras, VFX
     const visualSpeed = isGarage ? 0 : isRide ? speed : 8.5;
+    // 弯道相位跟着世界前进同样的距离：临走一米，弯道也往身前流一米，
+    // 道具、路面贴图、中心线三者才不会互相打滑。
+    this.curveTravel += visualSpeed * Math.max(0, dt);
     this.rider.update(dt, time, {
       speed: visualSpeed,
       lateralVel: isRide ? lateralVel : 0,
@@ -229,17 +242,23 @@ export class World3D {
       dashing,
     });
 
-    this.scenery.update(dt, time, visualSpeed, this.curveX, this.curveY);
+    this.scenery.update(dt, time, visualSpeed, this.curveTravel);
 
     // Update glowing lane guide beam on road
     if (isRide) {
       this.laneGuideMat.color.setHex(dashing ? 0xffd166 : LANE_COLORS[targetLane] ?? 0xffb703);
-      this.laneGuideMat.opacity = dashing ? 0.42 : 0.24 + Math.sin(time * 7) * 0.05;
+      this.laneGuideMat.opacity = dashing ? 0.7 : 0.42 + Math.sin(time * 7) * 0.08;
       for (let i = 0; i < this.laneGuideSegs.length; i++) {
         const seg = this.laneGuideSegs[i];
-        const z = -2.2 - i * 4.2 + ((time * visualSpeed) % 4.2);
-        const off = getCurveOffset(z, this.curveX, this.curveY);
-        seg.position.set(this.riderX + off.x, 0.045 + off.y, z);
+        const z = -2.2 - i * 4.2 + (this.curveTravel % 4.2);
+        const off = getCurveOffset(z, this.curveTravel);
+        // 侧向位置沿路面法线走，弯道上的光带才压在本车道里
+        seg.position.set(
+          off.x + this.riderX * off.nx,
+          0.045 + off.y,
+          z + this.riderX * off.nz,
+        );
+        seg.rotation.y = off.yaw;
         seg.visible = true;
       }
     } else {
@@ -248,10 +267,10 @@ export class World3D {
 
     if (isRide) {
       for (const gate of this.gates) {
-        gate.update(dt, time, speed, this.curveX, this.curveY);
+        gate.update(dt, time, speed, this.curveTravel);
       }
       this.extras.update(
-        dt, time, speed, this.curveX, this.curveY,
+        dt, time, speed, this.curveTravel,
         this.riderX, this.rider.jumpY,
         {
           targetLane, onStar, onHeart, onRamp, onBoostPad, onConeJump, onConeBump, onBarrierHit, onBarrierJump,
@@ -334,8 +353,12 @@ export class World3D {
         (this.camY + ins * lift + sy) * frameZoom,
         camZ,
       );
+      // 镜头看前方 22 米的路：弯道一甩，视线跟着甩过去，
+      // 而不是死盯着正前方 0（那样弯道会从画面边上跑掉）。
+      // 停在栏前作答时（ins）视线收回中间，四块栏板始终居中。
+      const ahead = getCurveOffset(-22, this.curveTravel);
       this.camera.lookAt(
-        (this.riderX * 0.55 + this.curveX * 1.1) * frameZoom,
+        (this.riderX * 0.55 + ahead.x * 0.75) * (1 - ins) * frameZoom,
         ((1.55 + this.rider.jumpY * 0.25) * (1 - ins) + 0.75 * ins) * frameZoom,
         -16 * frameZoom,
       );

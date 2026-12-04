@@ -719,51 +719,21 @@ export const PROP_TYPES = {
   },
 };
 
-// 每个主题、每个距离带里能出现哪些道具，权重决定疏密比例。
-const THEME_POOLS = {
-  forest: {
-    near: [['mushroom', 3], ['pine', 1]],
-    mid: [['pine', 4], ['mushroom', 1]],
-    far: [['pine', 1]],
-  },
-  candy: {
-    near: [['wrappedCandy', 3], ['mushroom', 1.4]],
-    mid: [['lollipop', 2.2], ['candyTree', 2.2], ['wrappedCandy', 0.6]],
-    far: [['candyTree', 1.4], ['lollipop', 0.6]],
-  },
-  town: {
-    near: [['pine', 2], ['mushroom', 0.6]],
-    mid: [['cottage', 2.4], ['pine', 1.2]],
-    far: [['windmill', 1.1], ['cottage', 1], ['pine', 0.9]],
-  },
-  space: {
-    near: [['crystal', 2], ['pineSnow', 0.5]],
-    mid: [['crystal', 2], ['pineSnow', 1.6]],
-    far: [['pineSnow', 1], ['crystal', 0.8], ['planet', 1.1]],
-  },
-};
-
 /**
- * 抽一个道具并建好（已合批）。
- * 返回 { type, group }；group.userData 上带 height / animate / airborne。
+ * 按指定类型造一个道具（已合批）。
+ *
+ * 风景分段（scenery.js 的 THEME_ZONES）需要「这一段路只放小屋、下一段只放蘑菇」，
+ * 所以类型由调用方决定，这里只负责把模型造好。
  */
-export function pickProp(style, band) {
-  const pool = THEME_POOLS[style]?.[band] || THEME_POOLS.forest[band];
-  const total = pool.reduce((s, e) => s + e[1], 0);
-  let r = Math.random() * total;
-  let type = pool[0][0];
-  for (const [t, w] of pool) {
-    if ((r -= w) <= 0) { type = t; break; }
-  }
-
+export function makeProp(type) {
   const spec = PROP_TYPES[type];
+  if (!spec) return null;
   const group = spec.build();
   group.userData.type = type;
-  group.userData.band = band;
   group.userData.height = group.userData.height || 1;
   group.userData.airborne = !!spec.airborne;
   bakeStatic(group);
-  return { type, group };
+  return group;
 }
 
 /**
@@ -790,5 +760,7 @@ export function rerollPropSize(prop) {
     prop.userData.lift = 0;
   }
   prop.rotation.y = Math.random() * Math.PI * 2;
+  // 路面会转弯：每帧再叠加赛道切线角，所以基础朝向单独存一份
+  prop.userData.baseRot = prop.rotation.y;
   prop.userData.phase = Math.random() * Math.PI * 2;
 }

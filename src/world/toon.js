@@ -75,13 +75,93 @@ export function makeCanvasTexture(w, h, drawFn) {
   return tex;
 }
 
-// Track gentle visual curve (creates an exciting fairy-tale road illusion)
-export function getCurveOffset(z, curveX, curveY) {
+// ── 蜿蜒赛道中心线 ────────────────────────────────────────────
+//
+// 之前路面是一块块矩形沿 Z 轴平移，偏移量 = d² * 0.00055 * ±1.15，
+// 在 100 米外才偏 5.8 个单位、而且整块平移不旋转 —— 看起来就是一条直路
+// 稍微扭了一下。现在改成真正的蜿蜒中心线：
+//
+//   x(d) = ramp(u) * Σ Ai · [cos(ai) - cos(ai + ki·u)]
+//
+// u = d - CURVE_ANCHOR 是「停靠线再往前」的距离。ramp 是 24 米长的
+// smoothstep，保证 u ≤ 0 时路面完全笔直 —— 这是玩法硬约束：
+// 停到栏前换道时，四块栏板必须压在本车道上。四条不同波长的正弦叠加
+// （160 / 92 / 58 / 40 米）既给大甩弯也给近处的小 S 弯；ai 里带 travel
+// （骑行距离），所以弯道会像真实道路一样朝玩家流过来，不会在 235 米
+// 循环里复读。振幅再经过 tanh 软削顶，避免同相时甩出画面。
+//
+// 同时提供切线角 yaw，路面带/车道线/路灯都按这个角度旋转，
+// 不再出现「一块块平移的台阶」。
+const CURVE_ANCHOR = 11;      // 停靠线 -9.5/-10.6 都在这条线以内 → 笔直
+const CURVE_RAMP = 24;
+const CURVE_CAP = 9.5;        // 侧向偏移软上限（tanh 削顶），避免几条波叠出大甩弯
+const CURVE_WAVES = [
+  { len: 160, amp: 3.8, phase: 0.6 },
+  { len: 92, amp: 2.2, phase: 2.2 },
+  { len: 58, amp: 1.7, phase: 4.3 },
+  { len: 40, amp: 1.0, phase: 1.1 },
+];
+// 纵向起伏（上坡/下坡）：比横向弯小得多，避免栏板和路肩脱节
+const CURVE_LIFT = [
+  { len: 132, amp: 0.55, phase: 1.3 },
+  { len: 74, amp: 0.22, phase: 3.7 },
+];
+
+const TAU = Math.PI * 2;
+
+function smoothstep01(t) {
+  const k = Math.min(1, Math.max(0, t));
+  return k * k * (3 - 2 * k);
+}
+
+/**
+ * 采样路面中心线。
+ *
+ * @param {number} z       世界 z（负数 = 前方）
+ * @param {number} travel  累计骑行距离（相位），决定弯道走到哪一段
+ * @returns {{x:number, y:number, yaw:number, nx:number, nz:number}}
+ *          x/y 是相对玩家脚下中心线的偏移；yaw 是切线角；
+ *          (nx,nz) 是横向单位向量（把侧向距离换算成世界 x/z）。
+ */
+export function getCurveOffset(z, travel = 0) {
   const d = Math.max(0, -z);
-  const f = (d * d) * 0.00055;
+  const u = Math.max(0, d - CURVE_ANCHOR);
+  const t = Math.min(1, u / CURVE_RAMP);
+  const ramp = smoothstep01(t);
+  const rampSlope = t >= 1 || t <= 0 ? 0 : (6 * t * (1 - t)) / CURVE_RAMP;
+
+  let sum = 0;
+  let sumSlope = 0;   // Σ 对 u 的导数
+  for (const w of CURVE_WAVES) {
+    const k = TAU / w.len;
+    const a = k * travel + w.phase;
+    const b = a + k * u;
+    sum += w.amp * (Math.cos(a) - Math.cos(b));
+    sumSlope += w.amp * k * Math.sin(b);
+  }
+  const rawX = ramp * sum;
+  const rawDx = rampSlope * sum + ramp * sumSlope;
+  // 软削顶：几条正弦偶尔同相叠加时，别让路面甩出视野
+  const th = Math.tanh(rawX / CURVE_CAP);
+  const x = CURVE_CAP * th;
+  const dx = rawDx * (1 - th * th);
+
+  let y = 0;
+  for (const w of CURVE_LIFT) {
+    const k = TAU / w.len;
+    const a = k * travel + w.phase;
+    const b = a + k * u;
+    y += w.amp * (Math.cos(a) - Math.cos(b));
+  }
+  y = ramp * y;
+
+  const yaw = -Math.atan(dx);
   return {
-    x: f * curveX,
-    y: f * curveY,
+    x,
+    y,
+    yaw,
+    nx: Math.cos(yaw),
+    nz: -Math.sin(yaw),
   };
 }
 
