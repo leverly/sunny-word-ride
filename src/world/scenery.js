@@ -804,7 +804,7 @@ export class SceneryManager {
    * UV 的 v 用绝对里程（travel + d），贴图里的车道虚线和路缘条纹
    * 就会像真实路面一样朝玩家滚过来。
    */
-  _updateRibbons(travel) {
+  _updateRibbons(travel, scroll = travel) {
     for (const r of this.ribbons) {
       const pos = r.geo.attributes.position;
       const uv = r.geo.attributes.uv;
@@ -817,7 +817,9 @@ export class SceneryManager {
         const cR = r.center + half;
         pos.setXYZ(i * 2, off.x + cL * off.nx, y, -d + cL * off.nz);
         pos.setXYZ(i * 2 + 1, off.x + cR * off.nx, y, -d + cR * off.nz);
-        const v = (travel + d) / ROAD_STRIPE_LEN;
+        // UV 用「累计滚动里程」而不是弯道相位：首页弯道形状不动，
+        // 但车道虚线 / 草地条纹仍要持续滚动，才有速度感。
+        const v = (scroll + d) / ROAD_STRIPE_LEN;
         uv.setXY(i * 2, 0, v);
         uv.setXY(i * 2 + 1, 1, v);
       }
@@ -826,13 +828,13 @@ export class SceneryManager {
     }
   }
 
-  update(dt, time, speed, travel = 0) {
+  update(dt, time, speed, travel = 0, scroll = travel) {
     const dz = speed * dt;
 
     for (const fn of this.backdropAnims) fn(time, dt);
 
     // 路面带：整条带子按当前弯道相位重算，切线连续，没有接缝
-    this._updateRibbons(travel);
+    this._updateRibbons(travel, scroll);
 
     // Recycle & animate roadside props
     for (const prop of this.props) {

@@ -109,8 +109,12 @@ export class World3D {
     this.shakeRoll = 0;
     this.shakeEnv = 0;
     // 赛道弯道的「相位」= 累计骑行距离。中心线是它的函数：
-    // 相前一米，弯道就往前流一米（见 toon.getCurveOffset）。
+    // 前进一米，玩家在绝对路径上就前进一米（见 toon.getCurveOffset）。
     this.curveTravel = 0;
+    // 路面贴图 / 条纹的滚动里程：首页只滚贴图、不走弯道形状
+    this.scrollDist = 0;
+    // 镜头切线角（对骑手转向有一点点滞后，转弯时车身才会相对镜头偏出来）
+    this.camYaw = 0;
 
     window.addEventListener('resize', () => this.resize());
   }
@@ -216,33 +220,49 @@ export class World3D {
     const targetX = isRide ? LANE_X[targetLane] : isGarage ? 0 : LANE_X[2];
     this.prevRiderX = this.riderX;
     this.riderX = damp(this.riderX, targetX, 15, dt);
-    const lateralVel = (this.riderX - this.prevRiderX) / Math.max(dt, 0.001);
+    const laneVel = (this.riderX - this.prevRiderX) / Math.max(dt, 0.001);
 
-    this.rider.group.position.set(this.riderX, 0, 0);
-    // 首页与骑行都朝向 -Z（顺着赛道正向骑行），仅 3D 车库允许旋转展示
-    const wantYaw = isGarage ? this.garageYaw : 0;
-    this._riderYaw = this._riderYaw ?? wantYaw;
+    // Update rider, scenery, gates, extras, VFX
+    const visualSpeed = isGarage ? 0 : isRide ? speed : 8.5;
+    // 路面贴图 / 条纹的滚动永远跟着世界速度；但弯道形状只在骑行时前进。
+    // 首页定格在上一局的弯道相位，否则背景路会随着时间左右甩，UI 也跟着晃。
+    this.scrollDist += visualSpeed * Math.max(0, dt);
+    if (isRide) this.curveTravel += visualSpeed * Math.max(0, dt);
+
+    // 玩家脚下的路面切线：骑手、镜头都按它转向
+    const tangent = getCurveOffset(0, this.curveTravel).yaw;
+
+    // 首页与骑行都朝向赛道前进方向（顺着弯道），仅 3D 车库允许旋转展示
+    const wantYaw = isGarage ? this.garageYaw : tangent;
+    const prevYaw = this._riderYaw ?? wantYaw;
+    this._riderYaw = prevYaw;
     // 最短路径插值：走 -π..π 里更近的那一侧，避免整车掉头旋转一圈
     let dYaw = wantYaw - this._riderYaw;
     dYaw = ((dYaw + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
     const maxStep = Math.min(1, Math.max(0, dt) * 6);
     this._riderYaw += dYaw * maxStep;
-    this.rider.group.rotation.y = this._riderYaw;
+    const bikeYaw = this._riderYaw;
 
-    // Update rider, scenery, gates, extras, VFX
-    const visualSpeed = isGarage ? 0 : isRide ? speed : 8.5;
-    // 弯道相位跟着世界前进同样的距离：临走一米，弯道也往身前流一米，
-    // 道具、路面贴图、中心线三者才不会互相打滑。
-    this.curveTravel += visualSpeed * Math.max(0, dt);
+    // 转向角速度换成一个等效横向速度，喂给骑手做压弯和车把转动
+    const turnVel = (bikeYaw - prevYaw) / Math.max(dt, 0.001);
+    const steerVel = isRide ? -turnVel * 16 : 0;
+    const totalVel = (isRide ? laneVel : 0) + steerVel;
+
+    // 骑手站在「本车道 × 路面法线」上，不是世界 x 轴上 —— 弯道时才贴得住车道
+    const rnx = Math.cos(bikeYaw);
+    const rnz = -Math.sin(bikeYaw);
+    this.rider.group.position.set(this.riderX * rnx, 0, this.riderX * rnz);
+    this.rider.group.rotation.y = bikeYaw;
+
     this.rider.update(dt, time, {
       speed: visualSpeed,
-      lateralVel: isRide ? lateralVel : 0,
+      lateralVel: totalVel,
       fever: fever || dashing,
       showcase: isGarage,
       dashing,
     });
 
-    this.scenery.update(dt, time, visualSpeed, this.curveTravel);
+    this.scenery.update(dt, time, visualSpeed, this.curveTravel, this.scrollDist);
 
     // Update glowing lane guide beam on road
     if (isRide) {
@@ -295,6 +315,12 @@ export class World3D {
     const sy = (Math.random() - 0.5) * this.shakeAmp * 0.7 * this.shakeEnv;
     const shakeRoll = Math.sin(time * 42) * this.shakeRoll * this.shakeEnv;
 
+    // 非骑行模式不让镜头角 / 横向位置滞后，回到骑行时不会从旧角度甩一下
+    if (!isRide) {
+      this.camYaw = bikeYaw;
+      this.camX = this.riderX;
+    }
+
     if (isGarage) {
       // Hero close-up showcase in 3D Garage (shifted left so right panel stays clear)
       this.camera.fov = damp(this.camera.fov, 44, 6, dt);
@@ -342,25 +368,39 @@ export class World3D {
       this.camera.fov = damp(this.camera.fov, targetFov + ins * 3, 7, dt);
       this.camera.updateProjectionMatrix();
 
-      this.camX = damp(this.camX, this.riderX * 0.78, 8.5, dt);
+      this.camX = damp(this.camX, this.riderX, 7, dt);
       this.camY = damp(this.camY, 3.15 + this.rider.jumpY * 0.45, 7, dt);
-      const targetRoll = THREE.MathUtils.clamp(-lateralVel * 0.0042, -0.052, 0.052);
+      const targetRoll = THREE.MathUtils.clamp(-totalVel * 0.0042, -0.052, 0.052);
       this.camRoll = damp(this.camRoll, targetRoll, 9, dt);
 
-      const camZ = (5.85 + ins * back) * frameZoom;
+      // 镜头切线角对骑手有一点点滞后：转弯时车身会相对画面偏出来一点，
+      // 否则镜头和车身同角度转，看起来像整条路在转、骑手原地没动。
+      this.camYaw = damp(this.camYaw, bikeYaw, 4.2, dt);
+      const cosY = Math.cos(this.camYaw);
+      const sinY = Math.sin(this.camYaw);
+      const nx = cosY;
+      const nz = -sinY;
+
+      // 镜头沿「弯道切线」后退，而不是永远在世界 z 轴上 —— 路拐弯时镜头跟着拐
+      const rideX = this.rider.group.position.x;
+      const rideZ = this.rider.group.position.z;
+      // 镜头横向位置对骑手有一点滞后（不是固定偏 0.78 倍）：稳态时镜头
+      // 正对车尾，栏板和骑手才在同一车道线上；换道时车身会短暂偏出来。
+      const localX = (this.camX - this.riderX + sx) * frameZoom;
+      const localZ = (5.85 + ins * back) * frameZoom;
       this.camera.position.set(
-        (this.camX + sx) * frameZoom,
+        rideX + localX * cosY + localZ * sinY,
         (this.camY + ins * lift + sy) * frameZoom,
-        camZ,
+        rideZ - localX * sinY + localZ * cosY,
       );
-      // 镜头看前方 22 米的路：弯道一甩，视线跟着甩过去，
-      // 而不是死盯着正前方 0（那样弯道会从画面边上跑掉）。
-      // 停在栏前作答时（ins）视线收回中间，四块栏板始终居中。
-      const ahead = getCurveOffset(-22, this.curveTravel);
+
+      // 视线沿本车道的前方（-本地 Z）；作答时收回到道路中心，四块栏板居中
+      const lookDist = (ins ? 12 : 16) * frameZoom;
+      const laneShift = ins ? -this.riderX : 0;
       this.camera.lookAt(
-        (this.riderX * 0.55 + ahead.x * 0.75) * (1 - ins) * frameZoom,
+        rideX - sinY * lookDist + nx * laneShift,
         ((1.55 + this.rider.jumpY * 0.25) * (1 - ins) + 0.75 * ins) * frameZoom,
-        -16 * frameZoom,
+        rideZ - cosY * lookDist + nz * laneShift,
       );
       this.camera.rotation.z += this.camRoll + shakeRoll;
     }

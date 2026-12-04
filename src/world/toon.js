@@ -75,31 +75,27 @@ export function makeCanvasTexture(w, h, drawFn) {
   return tex;
 }
 
-// ── 蜿蜒赛道中心线 ────────────────────────────────────────────
+// ── 蜿蜒赛道中心线：骑手跟着弯道走 ────────────────────────────
 //
-// 之前路面是一块块矩形沿 Z 轴平移，偏移量 = d² * 0.00055 * ±1.15，
-// 在 100 米外才偏 5.8 个单位、而且整块平移不旋转 —— 看起来就是一条直路
-// 稍微扭了一下。现在改成真正的蜿蜒中心线：
+// 上一版把路面偏移锚死在骑手脚下（x(0)=0、斜率=0），于是骑手永远直行，
+// 弯道只是「路在左右滑」，看起来像骑手被钉在屏幕中间。
 //
-//   x(d) = ramp(u) * Σ Ai · [cos(ai) - cos(ai + ki·u)]
+// 现在中心线是一条按「绝对里程 s」定义的路径 X(s)：玩家在 s = travel，
+// 前方 d 米处的偏移 = X(travel+d) - X(travel)。玩家脚下的切线就是弯道的
+// 切线，所以骑手、镜头都跟着弯道转 —— 真正的「跟着路面走」。
 //
-// u = d - CURVE_ANCHOR 是「停靠线再往前」的距离。ramp 是 24 米长的
-// smoothstep，保证 u ≤ 0 时路面完全笔直 —— 这是玩法硬约束：
-// 停到栏前换道时，四块栏板必须压在本车道上。四条不同波长的正弦叠加
-// （160 / 92 / 58 / 40 米）既给大甩弯也给近处的小 S 弯；ai 里带 travel
-// （骑行距离），所以弯道会像真实道路一样朝玩家流过来，不会在 235 米
-// 循环里复读。振幅再经过 tanh 软削顶，避免同相时甩出画面。
-//
-// 同时提供切线角 yaw，路面带/车道线/路灯都按这个角度旋转，
-// 不再出现「一块块平移的台阶」。
-const CURVE_ANCHOR = 11;      // 停靠线 -9.5/-10.6 都在这条线以内 → 笔直
-const CURVE_RAMP = 24;
-const CURVE_CAP = 9.5;        // 侧向偏移软上限（tanh 削顶），避免几条波叠出大甩弯
+// 但答题停靠区必须是直线：停到栏前换道时，四块栏板要压在本车道上。
+// 所以前 CURVE_STRAIGHT 米用玩家脚下的切线直线延伸，再用 CURVE_BLEND 米
+// 平滑过渡到真实路径；停靠线 -9.5/-10.6 都落在这段直线里，
+// 栏板与骑手、车道线严格对齐（数学上是精确的，见 world.js 的镜头）。
+const CURVE_STRAIGHT = 14;
+const CURVE_BLEND = 18;
+const CURVE_CAP = 11;         // 相对偏移软上限（tanh 削顶）
 const CURVE_WAVES = [
-  { len: 160, amp: 3.8, phase: 0.6 },
-  { len: 92, amp: 2.2, phase: 2.2 },
-  { len: 58, amp: 1.7, phase: 4.3 },
-  { len: 40, amp: 1.0, phase: 1.1 },
+  { len: 168, amp: 3.2, phase: 0.6 },
+  { len: 96, amp: 1.8, phase: 2.2 },
+  { len: 60, amp: 1.0, phase: 4.3 },
+  { len: 42, amp: 0.45, phase: 1.1 },
 ];
 // 纵向起伏（上坡/下坡）：比横向弯小得多，避免栏板和路肩脱节
 const CURVE_LIFT = [
@@ -114,46 +110,54 @@ function smoothstep01(t) {
   return k * k * (3 - 2 * k);
 }
 
+/** 绝对路径的横向中心（s = 累计里程） */
+function centerX(s) {
+  let v = 0;
+  for (const w of CURVE_WAVES) v += w.amp * Math.sin((TAU / w.len) * s + w.phase);
+  return v;
+}
+
+/** 绝对路径横向中心对 s 的导数（= 切线斜率） */
+function centerXd(s) {
+  let v = 0;
+  for (const w of CURVE_WAVES) v += w.amp * (TAU / w.len) * Math.cos((TAU / w.len) * s + w.phase);
+  return v;
+}
+
+function centerY(s) {
+  let v = 0;
+  for (const w of CURVE_LIFT) v += w.amp * Math.sin((TAU / w.len) * s + w.phase);
+  return v;
+}
+
 /**
- * 采样路面中心线。
+ * 采样路面中心线（相对玩家脚下）。
  *
- * @param {number} z       世界 z（负数 = 前方）
- * @param {number} travel  累计骑行距离（相位），决定弯道走到哪一段
+ * @param {number} z       世界 z（负数 = 前方，正数 = 身后，可延伸）
+ * @param {number} travel  玩家在绝对路径上的里程 s
  * @returns {{x:number, y:number, yaw:number, nx:number, nz:number}}
  *          x/y 是相对玩家脚下中心线的偏移；yaw 是切线角；
  *          (nx,nz) 是横向单位向量（把侧向距离换算成世界 x/z）。
  */
 export function getCurveOffset(z, travel = 0) {
-  const d = Math.max(0, -z);
-  const u = Math.max(0, d - CURVE_ANCHOR);
-  const t = Math.min(1, u / CURVE_RAMP);
-  const ramp = smoothstep01(t);
-  const rampSlope = t >= 1 || t <= 0 ? 0 : (6 * t * (1 - t)) / CURVE_RAMP;
+  // d 可以为负（身后的路面 = 切线向后延伸），这样路面前后无缝
+  const d = -z;
+  const s = travel + d;
+  const slope0 = centerXd(travel);          // 玩家脚下的切线
+  const line = slope0 * d;                  // 停靠区的直线延伸
+  const abs = centerX(s) - centerX(travel); // 真实路径的偏移
+  const t = (d - CURVE_STRAIGHT) / CURVE_BLEND;
+  const w = smoothstep01(t);
+  const wp = t <= 0 || t >= 1 ? 0 : (6 * t * (1 - t)) / CURVE_BLEND;
 
-  let sum = 0;
-  let sumSlope = 0;   // Σ 对 u 的导数
-  for (const w of CURVE_WAVES) {
-    const k = TAU / w.len;
-    const a = k * travel + w.phase;
-    const b = a + k * u;
-    sum += w.amp * (Math.cos(a) - Math.cos(b));
-    sumSlope += w.amp * k * Math.sin(b);
-  }
-  const rawX = ramp * sum;
-  const rawDx = rampSlope * sum + ramp * sumSlope;
-  // 软削顶：几条正弦偶尔同相叠加时，别让路面甩出视野
+  const rawX = line + (abs - line) * w;
+  const rawDx = slope0 + (centerXd(s) - slope0) * w + (abs - line) * wp;
+  // 软削顶：几条正弦偶尔同相叠加时，别让远处路面甩出视野
   const th = Math.tanh(rawX / CURVE_CAP);
   const x = CURVE_CAP * th;
   const dx = rawDx * (1 - th * th);
 
-  let y = 0;
-  for (const w of CURVE_LIFT) {
-    const k = TAU / w.len;
-    const a = k * travel + w.phase;
-    const b = a + k * u;
-    y += w.amp * (Math.cos(a) - Math.cos(b));
-  }
-  y = ramp * y;
+  const y = centerY(s) - centerY(travel);
 
   const yaw = -Math.atan(dx);
   return {

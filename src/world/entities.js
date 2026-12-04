@@ -773,7 +773,8 @@ export class TrackExtras {
 
   _place(obj, x, y, z) {
     const off = getCurveOffset(z, this.getTravel());
-    obj.position.set(x + off.x, y + off.y, z);
+    obj.position.set(off.x + x * off.nx, y + off.y, z + x * off.nz);
+    obj.rotation.y = off.yaw;
   }
 
   clear() {
@@ -975,7 +976,11 @@ export class TrackExtras {
       s.z += dz;
 
       const off = getCurveOffset(s.z, travel);
-      s.mesh.position.set(s.x + off.x, s.y + off.y + Math.sin(time * 5 + i) * 0.16, s.z);
+      s.mesh.position.set(
+        off.x + s.x * off.nx,
+        s.y + off.y + Math.sin(time * 5 + i) * 0.16,
+        s.z + s.x * off.nz,
+      );
       s.mesh.rotation.y = time * 3.2 + i * 0.5;
 
       const pickupRange = 1.45;
@@ -1000,7 +1005,11 @@ export class TrackExtras {
       h.z += dz;
 
       const off = getCurveOffset(h.z, travel);
-      h.mesh.position.set(h.x + off.x, h.y + off.y + Math.sin(time * 4 + i) * 0.2, h.z);
+      h.mesh.position.set(
+        off.x + h.x * off.nx,
+        h.y + off.y + Math.sin(time * 4 + i) * 0.2,
+        h.z + h.x * off.nz,
+      );
       h.mesh.rotation.y = time * 2.4 + i * 0.4;
 
       if (!h.collected && Math.abs(h.z) < 1.9 && Math.abs(h.x - riderX) < 1.55 && Math.abs(h.y - (riderY + 0.9)) < 2.4) {
@@ -1022,7 +1031,8 @@ export class TrackExtras {
       const r = this.ramps[i];
       r.z += dz;
       const off = getCurveOffset(r.z, travel);
-      r.mesh.position.set(r.baseX + off.x, off.y, r.z);
+      r.mesh.position.set(off.x + r.baseX * off.nx, off.y, r.z + r.baseX * off.nz);
+      r.mesh.rotation.y = off.yaw;
 
       if (!r.triggered && Math.abs(r.z) < 1.6 && Math.abs(r.baseX - riderX) < 1.35 && riderY < 0.7) {
         r.triggered = true;
@@ -1039,7 +1049,8 @@ export class TrackExtras {
       const b = this.boostPads[i];
       b.z += dz;
       const off = getCurveOffset(b.z, travel);
-      b.mesh.position.set(b.baseX + off.x, off.y, b.z);
+      b.mesh.position.set(off.x + b.baseX * off.nx, off.y, b.z + b.baseX * off.nz);
+      b.mesh.rotation.y = off.yaw;
 
       if (!b.triggered && Math.abs(b.z) < 2.1 && Math.abs(b.baseX - riderX) < 1.35 && riderY < 0.6) {
         b.triggered = true;
@@ -1073,7 +1084,8 @@ export class TrackExtras {
       }
 
       const off = getCurveOffset(c.z, travel);
-      c.mesh.position.set(c.baseX + off.x, off.y, c.z);
+      c.mesh.position.set(off.x + c.baseX * off.nx, off.y, c.z + c.baseX * off.nz);
+      c.mesh.rotation.y = off.yaw;
 
       if (c.z > 3.5) {
         this.scene.remove(c.mesh);
@@ -1104,7 +1116,8 @@ export class TrackExtras {
       }
 
       const off = getCurveOffset(b.z, travel);
-      b.mesh.position.set(b.baseX + off.x, off.y, b.z);
+      b.mesh.position.set(off.x + b.baseX * off.nx, off.y, b.z + b.baseX * off.nz);
+      b.mesh.rotation.y = off.yaw;
 
       if (b.z > 3.5) {
         this.scene.remove(b.mesh);
