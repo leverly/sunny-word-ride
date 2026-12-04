@@ -166,7 +166,7 @@ export class UIController {
       this.startSelectedRide({ duel: true });
     });
 
-    // 无限模式：一条命、答错扣命、题目不设总量（见 engine 的 endless）
+    // 无限模式：初始 3 条命、答错扣命、题目不设总量（见 engine 的 endless）
     document.getElementById('btn-endless').addEventListener('click', () => {
       this.startSelectedRide({ endless: true });
     });
@@ -589,7 +589,7 @@ export class UIController {
     const el = document.getElementById('endless-best');
     if (!el) return;
     const best = this.store.getEndlessBest?.() || 0;
-    el.textContent = best > 0 ? `最佳纪录 ${best} 题` : '初始 1 条命 · 路上捡生命';
+    el.textContent = best > 0 ? `最佳纪录 ${best} 题` : '初始 3 条命 · 路上捡生命';
   }
 
   /**

@@ -101,10 +101,10 @@ export const ROUND_SIZE = 15;
 
 // ── 无限模式 ──
 //
-// 只有一条命：答错一次扣一条，命耗尽这局就结束。路面偶尔摆一颗心，
+// 默认 3 条命：答错一次扣一条，命耗尽这局就结束。路面偶尔摆一颗心，
 // 捡到 +1 条命（有上限，避免无限续命）。题目不设总量 —— 从整本词库
 // 连续出题，只排除最近出过的词，所以「单词题目无限、覆盖全部单词」。
-export const ENDLESS_START_LIVES = 1;
+export const ENDLESS_START_LIVES = 3;
 const ENDLESS_MAX_LIVES = 9;
 const ENDLESS_BATCH = 40;             // 一次补多长的出题队列
 const ENDLESS_RECENT = 40;            // 最近多少题不重复
@@ -318,7 +318,7 @@ export class RideEngine {
     this.history = [];
     this.nextGateDelay = 0;
 
-    // 无限模式：生命从 1 条重新开始，等待结算的计时也要清掉
+    // 无限模式：生命从 ENDLESS_START_LIVES 条重新开始，等待结算的计时也要清掉
     this.lives = ENDLESS_START_LIVES;
     this.endlessEndTimer = 0;
     this.endlessFatal = false;
@@ -1166,7 +1166,7 @@ export class RideEngine {
       ? this.qIndex + (this.endlessFatal ? 1 : 0)
       : this.questions.length;
     // 星级：普通局按正确率换算；无限局按「坚持到第几题」，
-    // 因为 1 条命模式下正确率天然很高，按比例算人人 3 星就没有意义了。
+    // 因为无限局有生命兜底，正确率天然很高，按比例算人人 3 星就没有意义了。
     const ratingStars = this.endless
       ? (total >= 30 ? 3 : total >= 15 ? 2 : 1)
       : (this.correctCount >= Math.ceil(total * 0.9) ? 3
