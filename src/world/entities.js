@@ -763,11 +763,11 @@ export class TrackExtras {
   }
 
   /**
-   * 路障：横在整条道上、跳不过去的长挡板。
+   * 路障：比锥桶更高的挡板。
    *
-   * 与锥桶的分工要说清：锥桶能跳过（躲开就是奖励），路障跳不过 ——
-   * 唯一躲法是换道。这样「障碍」就有两种，孩子读到形状就知道该怎么应对。
-   * 跳不过靠 height + 碰撞判定实现：水平撞上就减速，垂直位置再高也躲不掉。
+   * 两种障碍现在都有两条解法：换道躲开，或者提前按跳越过去。
+   * 路障更高，判定高度也更严（见 update 里的 riderY 门槛），
+   * 跳得太晚仍会撞上 —— 形状仍然告诉孩子「这个更沉」。
    */
   spawnBarrier(laneIdx, z) {
     const group = new THREE.Group();
@@ -801,6 +801,23 @@ export class TrackExtras {
     this.barriers.push({ mesh: group, laneIdx, baseX: LANE_X[laneIdx], z, resolved: false });
   }
 
+  /**
+   * 正前方是否有可跳过的障碍（判定窗口见 engine.jump）。
+   *
+   * 太远跳了会提前落地（慢速 15m/s 时，从 -16 起跳要 0.95 秒才碰到，
+   * 而滞空只有 0.88 秒），太近又来不及离地，所以只报 [-12, -4.5] 这一段。
+   * 已被撞停 / 已 resolved 的不算 —— 那种情况只能换道。
+   */
+  hasObstacleAhead(laneIdx, minZ = -12, maxZ = -4.5) {
+    for (const c of this.cones) {
+      if (!c.resolved && !c.blocking && c.laneIdx === laneIdx && c.z >= minZ && c.z <= maxZ) return true;
+    }
+    for (const b of this.barriers) {
+      if (!b.resolved && !b.blocking && b.laneIdx === laneIdx && b.z >= minZ && b.z <= maxZ) return true;
+    }
+    return false;
+  }
+
   update(dt, time, speed, curveX, curveY, riderX, riderY, opts) {
     const {
       targetLane = 1,
@@ -810,6 +827,7 @@ export class TrackExtras {
       onConeJump = () => {},
       onConeBump = () => {},
       onBarrierHit = () => {},
+      onBarrierJump = () => {},
     } = opts;
     const dz = speed * dt;
 
@@ -901,7 +919,7 @@ export class TrackExtras {
       }
     }
 
-    // 6. Roadblocks: 跳不过去，撞上后挡路无法通行，必须换道绕开
+    // 6. Roadblocks: 更高，但跳得够高照样过得去；换道同样能绕开
     for (let i = this.barriers.length - 1; i >= 0; i--) {
       const b = this.barriers[i];
       b.z += dz;
@@ -909,9 +927,16 @@ export class TrackExtras {
       const inContact = !b.resolved && b.z >= -1.8 && b.z <= 0.8 && Math.abs(b.baseX - riderX) < 1.45;
       const escaping = b.blocking && b.laneIdx !== targetLane;
       if (inContact && !escaping) {
-        b.blocking = true;
-        b.z = Math.min(b.z, -1.45);
-        onBarrierHit(b.baseX, b.laneIdx);
+        // 路障比锥桶高：离地不够就撞上，逼玩家更早决定「跳还是换道」
+        if (riderY > 1.0) {
+          b.resolved = true;
+          b.blocking = false;
+          onBarrierJump(b.baseX);
+        } else {
+          b.blocking = true;
+          b.z = Math.min(b.z, -1.45);
+          onBarrierHit(b.baseX, b.laneIdx);
+        }
       } else if (!inContact) {
         b.blocking = false;
       }

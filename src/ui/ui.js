@@ -872,7 +872,7 @@ export class UIController {
   showRideTip() {
     const tip = document.getElementById('ride-tip');
     if (!tip) return;
-    tip.textContent = '← → 换道 · 空格/上滑跳过对的那道栏 · 不用等停稳，骑到跟前按也来得及 · R 重听';
+    tip.textContent = '← → 换道 · 空格/上滑跳过栏与障碍 · 障碍也能换道绕开 · R 重听';
     tip.classList.remove('hidden');
     clearTimeout(this.rideTipTimer);
     this.rideTipTimer = setTimeout(() => tip.classList.add('hidden'), 5000);

@@ -53,6 +53,11 @@ const RIDE_OUT = 1.25;
 // 这里 g = 30（rider.js），取 v = 12.4 得 h ≈ 2.56 —— 刚好高过栏顶。
 const GATE_CLEAR_POWER = 12.4;
 
+// 越过路上障碍（锥桶 / 路障）的起跳力度。
+// 比栏高：h = v²/(2g)，v = 13.2、g = 30 → 约 2.9 米，路障顶才 1.36 米，
+// 只要在窗口内起跳就能干净地飞过去；跳晚了仍然会撞上。
+const OBSTACLE_JUMP_POWER = 13.2;
+
 // 选错道时的起跳力度：跳得起来、但**跳不过栏**。
 //
 // 这是「撞栏」这件事的视觉来源。以前不论对错都用满力跳，人实实在在从栏上
@@ -558,6 +563,17 @@ export class RideEngine {
     // 停稳了：立刻跳
     if (this.phase === 'await') return this._launchJump();
 
+    // 障碍在正前方：按跳直接起跳越过它（不是给栏排预跳）。
+    // 换道同样能躲开 —— 「跳过」和「躲避」两条路都留给玩家当场选。
+    if (this.phase === 'approach' && this.world3d.extras?.hasObstacleAhead?.(this.lane)) {
+      if (this.world3d.rider.triggerJump(OBSTACLE_JUMP_POWER)) {
+        this.sound.playJump();
+        this.cb.onFloatingText('跳过障碍！', '#5ef2ff');
+        return true;
+      }
+      return false;
+    }
+
     // 还在驶来：只有进到预跳窗口才收，排进队，到起跳线自动起跳
     if (this.phase === 'approach') {
       if (this.activeGate.z < PREJUMP_MAX_Z) return false;
@@ -686,9 +702,8 @@ export class RideEngine {
     }
 
     // Spawn rich track elements along the approach (tighter & livelier!)
-    // 路上道具：星星是辅助奖励，锥桶可跳过，路障跳不过只能换道。
+    // 路上道具：星线只占一条道，障碍落在其它道 —— 跳过 / 换道躲开都由玩家选。
     const starLane = Math.floor(Math.random() * LANE_COUNT);
-    const otherLane = (starLane + 1 + Math.floor(Math.random() * (LANE_COUNT - 1))) % LANE_COUNT;
 
     const roll = Math.random();
     // 每条星线 2 颗（原来 3 颗）：一局赛道星满额 30 颗，取值 ×5 后约 150 星，
@@ -701,9 +716,24 @@ export class RideEngine {
       this.world3d.extras.spawnStarLine(starLane, -27, 2, false);
     } else {
       this.world3d.extras.spawnStarLine(starLane, -22, 2, false);
-      // 风险道：跳得过就白拿一颗星，跳不过（或路障）就减速
-      if (roll < 0.84) this.world3d.extras.spawnCone(otherLane, -28);
-      else this.world3d.extras.spawnBarrier(otherLane, -28);
+    }
+
+    // 障碍：80% 的路牌前有 1 个，其中 22% 再补 1 个（两条不同的道）。
+    // 一律避开星线所在道：抢星和躲障碍各占一条路，不互相抢注意力。
+    // 锥桶 / 路障按 55 / 45 出，两种都能跳过，也都能换道躲开。
+    if (Math.random() < 0.8) {
+      const lanes = [0, 1, 2, 3].filter((l) => l !== starLane);
+      const first = lanes[Math.floor(Math.random() * lanes.length)];
+      const picks = [first];
+      if (Math.random() < 0.22) {
+        const rest = lanes.filter((l) => l !== first);
+        picks.push(rest[Math.floor(Math.random() * rest.length)]);
+      }
+      picks.forEach((lane, i) => {
+        const z = i === 0 ? -28 : -37;
+        if (Math.random() < 0.55) this.world3d.extras.spawnCone(lane, z);
+        else this.world3d.extras.spawnBarrier(lane, z);
+      });
     }
 
     // 分屏对战不放道具箱与规则播报：两侧各有一套 HUD，画面已经很满。
@@ -1112,6 +1142,14 @@ export class RideEngine {
             if (cx != null) this.world3d.vfx.burst(cx, 1.1, 0, 14, [0xffc02a, 0x2b2d42]);
             this.cb.onFloatingText('路障挡路！请换道绕开', '#ffc02a');
           }
+        },
+        onBarrierJump: (cx) => {
+          // 与锥桶同价：跳过去是玩家的操作奖励，不只是「没被撞」
+          this.roadStars += 5;
+          this.roundStars += 5;
+          this.sound.playConeJump();
+          this.world3d.vfx.burst(cx, 1.4, 0, 18, [0xffc02a, 0x5ef2ff]);
+          this.cb.onFloatingText('越过路障！+5 ⭐', '#5ef2ff');
         },
       });
 
