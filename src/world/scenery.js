@@ -88,6 +88,44 @@ function makeRibbonGeometry(sampleCount) {
   return geo;
 }
 
+// 草地横向分列：路两侧 24 米内每 2 米一列，远处放宽到 12 米。
+//
+// 旧的草地是一整条 240 米宽、每断面只有左右两个顶点的带子。弯道上
+// 法线会把 ±120 米的顶点纵向甩出几十米，那一整片三角形就会横跨到
+// 几十米外的路面上方 —— 沥青上出现一道草绿色的缝（加速时最明显）。
+// 横向切成短格子后每块四边形几乎是平的，草地再也压不穿沥青；
+// 同时只有靠路两边的短格子可能投影到路面，远处的宽格子够不着。
+const GROUND_COLS = (() => {
+  const cols = [];
+  for (let c = -120; c <= -36; c += 12) cols.push(c);
+  for (let c = -24; c <= 24; c += 2) cols.push(c);
+  for (let c = 36; c <= 120; c += 12) cols.push(c);
+  return cols;
+})();
+
+/** 草地网格：sampleCount 行 × colCount 列顶点，列之间连成四边形。 */
+function makeGroundGeometry(sampleCount, colCount) {
+  const geo = new THREE.BufferGeometry();
+  const vertexCount = sampleCount * colCount;
+  const pos = new Float32Array(vertexCount * 3);
+  const uv = new Float32Array(vertexCount * 2);
+  const idx = [];
+  for (let i = 0; i < sampleCount - 1; i++) {
+    for (let c = 0; c < colCount - 1; c++) {
+      const a = i * colCount + c;
+      idx.push(a, a + 1, a + colCount, a + 1, a + colCount + 1, a + colCount);
+    }
+  }
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  const nrm = new Float32Array(vertexCount * 3);
+  for (let i = 0; i < vertexCount; i++) nrm[i * 3 + 1] = 1;
+  geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+  geo.setIndex(idx);
+  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, -120), 320);
+  return geo;
+}
+
 // 每段风景的道具组合（权重）+ 疏密 + 路肩花色。
 // band 只放该尺寸档存在的类型，否则远处的道具会被当成近处的尺寸。
 const THEME_ZONES = {
@@ -652,7 +690,16 @@ export class SceneryManager {
       this.ribbons.push({ geo, mesh, width, center, yOffset });
     };
 
-    addRibbon(240, 0, -0.09, groundMat, true);                        // 草地
+    const addGround = (cols, yOffset, material, receiveShadow) => {
+      const geo = makeGroundGeometry(this.sampleCount, cols.length);
+      const mesh = new THREE.Mesh(geo, material);
+      mesh.receiveShadow = receiveShadow;
+      mesh.frustumCulled = false;
+      this.group.add(mesh);
+      this.ribbons.push({ geo, mesh, cols, yOffset });
+    };
+
+    addGround(GROUND_COLS, -0.09, groundMat, true);                    // 草地
     addRibbon(ROAD_WIDTH, 0, 0.02, roadMat, true);                    // 沥青 + 车道虚线
     addRibbon(0.7, -(ROAD_WIDTH / 2 + 0.35), 0.055, curbMat, true);   // 左路缘
     addRibbon(0.7, ROAD_WIDTH / 2 + 0.35, 0.055, curbMat, true);      // 右路缘
@@ -808,20 +855,39 @@ export class SceneryManager {
     for (const r of this.ribbons) {
       const pos = r.geo.attributes.position;
       const uv = r.geo.attributes.uv;
-      const half = r.width / 2;
-      for (let i = 0; i < this.sampleCount; i++) {
-        const d = -this.sampleBack + i * this.sampleStep;
-        const off = getCurveOffset(-d, travel);
-        const y = off.y + r.yOffset;
-        const cL = r.center - half;
-        const cR = r.center + half;
-        pos.setXYZ(i * 2, off.x + cL * off.nx, y, -d + cL * off.nz);
-        pos.setXYZ(i * 2 + 1, off.x + cR * off.nx, y, -d + cR * off.nz);
-        // UV 用「累计滚动里程」而不是弯道相位：首页弯道形状不动，
-        // 但车道虚线 / 草地条纹仍要持续滚动，才有速度感。
-        const v = (scroll + d) / ROAD_STRIPE_LEN;
-        uv.setXY(i * 2, 0, v);
-        uv.setXY(i * 2 + 1, 1, v);
+      if (r.cols) {
+        // 草地：逐列更新，格子短，弯道上不会跨到路面
+        const cols = r.cols;
+        const nc = cols.length;
+        for (let i = 0; i < this.sampleCount; i++) {
+          const d = -this.sampleBack + i * this.sampleStep;
+          const off = getCurveOffset(-d, travel);
+          const y = off.y + r.yOffset;
+          const v = (scroll + d) / ROAD_STRIPE_LEN;
+          for (let k = 0; k < nc; k++) {
+            const c = cols[k];
+            const vi = i * nc + k;
+            pos.setXYZ(vi, off.x + c * off.nx, y, -d + c * off.nz);
+            uv.setXY(vi, k / (nc - 1), v);
+          }
+        }
+      } else {
+        // 沥青 / 路缘：左右两列顶点
+        const half = r.width / 2;
+        for (let i = 0; i < this.sampleCount; i++) {
+          const d = -this.sampleBack + i * this.sampleStep;
+          const off = getCurveOffset(-d, travel);
+          const y = off.y + r.yOffset;
+          const cL = r.center - half;
+          const cR = r.center + half;
+          pos.setXYZ(i * 2, off.x + cL * off.nx, y, -d + cL * off.nz);
+          pos.setXYZ(i * 2 + 1, off.x + cR * off.nx, y, -d + cR * off.nz);
+          // UV 用「累计滚动里程」而不是弯道相位：首页弯道形状不动，
+          // 但车道虚线 / 草地条纹仍要持续滚动，才有速度感。
+          const v = (scroll + d) / ROAD_STRIPE_LEN;
+          uv.setXY(i * 2, 0, v);
+          uv.setXY(i * 2 + 1, 1, v);
+        }
       }
       pos.needsUpdate = true;
       uv.needsUpdate = true;
