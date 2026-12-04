@@ -94,6 +94,7 @@ export class UIController {
       promptSub: byId('prompt-sub'),
       countdownOverlay: byId('countdown-overlay'),
       countdownText: byId('countdown-text'),
+      countdownHint: byId('countdown-hint'),
       pauseOverlay: byId('pause-overlay'),
       resultStarsRow: byId('result-stars-row'),
       resultTitle: byId('result-title'),
@@ -743,12 +744,17 @@ export class UIController {
 
   showCountdown(text) {
     const ov = this.el.countdownOverlay;
+    const hint = this.el.countdownHint;
     if (!text) {
-      ov.classList.add('hidden');
+      ov?.classList.add('hidden');
+      hint?.classList.add('hidden');
       return;
     }
-    ov.classList.remove('hidden');
-    this.el.countdownText.textContent = text;
+    ov?.classList.remove('hidden');
+    if (this.el.countdownText) this.el.countdownText.textContent = text;
+    // 单人倒计时在数字下补一句操作说明；对战用的是 DuelUI 自己的倒计时，
+    // 不经过这里，所以不会出现这行。
+    hint?.classList.remove('hidden');
   }
 
   setQuestion(q, num, total, isBoss = false) {

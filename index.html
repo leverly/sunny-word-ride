@@ -434,7 +434,11 @@
 
     <!-- 4. Countdown Overlay -->
     <div id="countdown-overlay" class="overlay hidden">
-      <div id="countdown-text" class="countdown-text">3</div>
+      <div class="countdown-wrap">
+        <div id="countdown-text" class="countdown-text">3</div>
+        <!-- 单人倒计时的一句话说明；对战有自己的键位卡，这行默认隐藏 -->
+        <div id="countdown-hint" class="countdown-hint hidden">← → 换道 · 空格 / ↑ 跳过 · R 重听</div>
+      </div>
     </div>
 
     <!-- 5. Pause Overlay -->

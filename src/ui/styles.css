@@ -1009,6 +1009,16 @@ html, body {
 
 .overlay.hidden { display: none; }
 
+/* 倒计时：大数字 + 下方一句操作说明（说明只在单人局出现） */
+.countdown-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  text-align: center;
+  padding: 0 24px;
+}
+
 .countdown-text {
   font-size: 120px;
   font-weight: 900;
@@ -1016,6 +1026,23 @@ html, body {
   text-shadow: 0 8px 0 #e85d04, 0 18px 34px rgba(0, 0, 0, 0.35);
   animation: popIn 0.25s ease;
 }
+
+.countdown-hint {
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  color: #ffffff;
+  padding: 7px 18px;
+  border-radius: 999px;
+  background: rgba(18, 25, 56, 0.52);
+  border: 2px solid rgba(255, 255, 255, 0.72);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
+  white-space: nowrap;
+}
+
+.countdown-hint.hidden { display: none; }
+
+.compact-ui .countdown-hint { font-size: 13px; padding: 5px 14px; }
 
 /* ── 暂停弹窗：与游戏一致的糖果立体风 ── */
 .pause-card {
