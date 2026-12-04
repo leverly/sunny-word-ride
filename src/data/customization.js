@@ -330,6 +330,41 @@ export const PETS = [
   },
 ];
 
+// ── 加速道具（可重复兑换的消耗品）──
+//
+// 与上面的「永久装扮」不同：道具买一张用一张，激活后按真实时间计时 15 分钟，
+// 期间骑行速度乘以 mul，到点自动失效（存档里只留一个 activeBoost）。
+// 没用掉的张数留在库存里，下次打开商店还能继续用 —— 所以可以反复兑换。
+//
+// 定价按「局」算：1 局 ≈ 300 星。15 分钟的加速大约覆盖好几局骑行，
+// 1.5 倍定 2 局、2 倍定 3 局出头，属于「想冲一次好名次就买一张」的价格。
+export const SPEED_BOOSTS = [
+  {
+    id: 'boost15',
+    name: '1.5 倍速加速',
+    short: '1.5×',
+    breed: '骑行速度 ×1.5',
+    desc: '15 分钟内骑行速度 ×1.5，到点自动失效',
+    cost: 600,
+    mul: 1.5,
+    minutes: 15,
+    bg: 0xdffaf5,
+    color: '#00b39b',
+  },
+  {
+    id: 'boost2',
+    name: '2 倍速加速',
+    short: '2×',
+    breed: '骑行速度 ×2',
+    desc: '15 分钟内骑行速度 ×2，到点自动失效',
+    cost: 1000,
+    mul: 2,
+    minutes: 15,
+    bg: 0xffe7db,
+    color: '#ff5d3b',
+  },
+];
+
 export function getRiderCfg(id) {
   return RIDERS.find((r) => r.id === id) || RIDERS[0];
 }
@@ -338,4 +373,7 @@ export function getBikeCfg(id) {
 }
 export function getPetCfg(id) {
   return PETS.find((p) => p.id === id) || PETS[0];
+}
+export function getBoostCfg(id) {
+  return SPEED_BOOSTS.find((b) => b.id === id) || SPEED_BOOSTS[0];
 }

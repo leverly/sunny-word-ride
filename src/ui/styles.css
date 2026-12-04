@@ -219,6 +219,11 @@ html, body {
   background: linear-gradient(160deg, #c084fc 0%, #8338ec 100%);
 }
 
+/* 加速道具的图标底色：青绿 = 「更快」，和商店的紫色区分开 */
+.ic-badge.teal {
+  background: linear-gradient(160deg, #5ef2d6 0%, #00b39b 100%);
+}
+
 /* ── Common Pills & Buttons ── */
 .pill-badge {
   display: inline-flex;
@@ -331,6 +336,7 @@ html, body {
 }
 
 .home-top-bar {
+  position: relative; /* 限时加速徽章浮在顶栏下方，不占这一行宽度 */
   display: flex;
   justify-content: flex-end;
   align-items: center;
@@ -727,6 +733,35 @@ html, body {
   50% { transform: scale(1.16); }
 }
 
+/* 限时加速 chip：青绿底色，闪电轻微呼吸；只在生效时出现。
+   它脱离 HUD 的左栏流，浮在顶栏下方 —— 左栏本来就挤（进度 / 计时 / 星星），
+   再塞一颗 147px 的 chip 会把题卡推到屏幕外。 */
+.boost-chip {
+  position: absolute;
+  left: calc(18px + var(--safe-l));
+  top: calc(14px + var(--safe-t) + 48px);
+  z-index: 30;
+  background: linear-gradient(135deg, #e6fffb, #c7fff0);
+  color: #0f766e;
+  border-color: #d5fff7;
+}
+
+#hud-boost {
+  display: inline-block;
+  min-width: 5.6ch;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-chip .bolt-ic {
+  color: #00b39b;
+  animation: boost-bolt-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes boost-bolt-pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.14); }
+}
+
 .hud-chip .star-ic {
   color: #ffb703;
   filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.14));
@@ -749,6 +784,10 @@ html, body {
   border-color: #ffb3c7;
   animation: life-low-pulse 1s ease-in-out infinite;
 }
+
+/* 非无限模式：这颗生命 chip 必须真的消失。.hidden 不是全局工具类，
+   漏掉这一条会让它在单人局里一直占着 HUD 左栏的宽度。 */
+.life-chip.hidden { display: none; }
 
 @keyframes life-low-pulse {
   0%, 100% { transform: scale(1); }
@@ -1881,6 +1920,9 @@ html, body {
 .compact-ui .home-section { margin-top: clamp(8px, calc(var(--vp-h, 390px) * 0.11), 60px); }
   /* 竖屏时画面被旋转，vw 对应的是旋转前的物理宽度，必须用 --vp-w 才是逻辑宽度 */
 .compact-ui .btn-xl { font-size: 20px; padding: 10px 30px; }.compact-ui .pill-badge { font-size: 14px; padding: 5px 12px; }.compact-ui .icon-btn { width: 38px; height: 38px; font-size: 17px; }
+/* 矮屏的加速徽章再小一档：它浮在顶栏下方，不能压到标题 */
+.compact-ui .boost-bank { font-size: 12.5px; padding: 4px 10px 4px 8px; gap: 5px; }
+.compact-ui .boost-bank .ic-badge { width: 1.45em; height: 1.45em; }
   /* 考试切换在矮横屏下收窄：顶栏还要并排放星星 / 词量 / 错题三个徽章 */
 .compact-ui .exam-switch { padding: 3px; border-width: 2px; }.compact-ui .exam-pill { font-size: 12.5px; padding: 5px 10px; gap: 4px; }.compact-ui .exam-pill-tag { font-size: 9px; }
   /* 窄屏（逻辑宽 < 640）：顶栏一行放不下「KET A2 Key / PET B1 Preliminary」这种全称，
@@ -2019,6 +2061,23 @@ html, body {
   0%, 100% { transform: scale(1); }
   50% { transform: scale(1.06); }
 }
+
+/* 限时加速徽章：只在生效时出现，倒计时等宽，过期整颗消失。
+   顶栏在窄屏已经挤满（再加一颗会把最左的统计徽章推出屏幕），
+   所以它脱离 flex 流，浮在顶栏右端下方 —— 不参与这一行的宽度计算。 */
+.boost-bank {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 5;
+  background: linear-gradient(180deg, #e9fffb, #c9fff2);
+  color: #0f766e;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.boost-bank.hidden,
+.boost-chip.hidden { display: none; }
 
 /* ── 正向反馈动效：数字变化脉冲 + 结算页逐项入场 ── */
 
@@ -2651,6 +2710,128 @@ html, body {
 
 .shop-owned-text { font-size: 12px; }
 
+/* ── 加速道具卡 ──
+   消耗品没有「已解锁 / 换上」这一套，卡片里直接放兑换与使用两颗按钮。
+   比普通商品高一点（多一行库存 / 倒计时），否则两颗按钮会挤到名字上。 */
+.shop-card-item.boost-card {
+  height: 226px;
+  cursor: default;
+}
+
+.shop-card-item.boost-card:hover,
+.shop-card-item.boost-card:active {
+  transform: none;
+  box-shadow: 0 5px 14px rgba(24, 32, 68, 0.13);
+}
+
+.shop-thumb.is-boost {
+  height: 112px;
+  color: var(--boost-color, #00b39b);
+}
+
+/* 速度线背景：白斜纹，只做气氛，不抢中心的大倍率 */
+.shop-thumb.is-boost::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(115deg, transparent 0 14px, rgba(255, 255, 255, 0.5) 14px 16px);
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+.boost-art {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  transform: rotate(-2deg);
+}
+
+.boost-art .boost-bolt {
+  width: 34px;
+  height: 34px;
+  color: var(--boost-color, #00b39b);
+  filter: drop-shadow(0 3px 0 rgba(0, 0, 0, 0.12));
+}
+
+.boost-art b {
+  font-size: 27px;
+  font-weight: 900;
+  line-height: 1.02;
+  letter-spacing: -0.02em;
+  color: var(--boost-color, #00b39b);
+  text-shadow: 0 2px 0 rgba(255, 255, 255, 0.85);
+}
+
+.boost-meta {
+  margin-top: 3px;
+  max-width: 100%;
+  font-size: 11px;
+  font-weight: 900;
+  color: #0f766e;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.boost-actions {
+  margin-top: auto;
+  width: 100%;
+  display: flex;
+  gap: 6px;
+}
+
+.boost-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 30px;
+  padding: 0 4px;
+  border: none;
+  border-radius: 999px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  cursor: pointer;
+  transition: transform 0.12s ease, filter 0.12s ease;
+}
+
+.boost-btn:active:not(:disabled) { transform: scale(0.94); }
+
+.boost-btn.buy {
+  background: #fff3d0;
+  color: #a86200;
+  box-shadow: inset 0 -2px 0 rgba(255, 159, 28, 0.25);
+}
+
+.boost-btn.buy .ic { width: 1em; height: 1em; color: #ff9f1c; }
+.boost-btn.buy b { font-weight: 900; }
+
+.boost-btn.buy:disabled {
+  background: #eef1f6;
+  color: #98a2b3;
+  box-shadow: none;
+  cursor: default;
+}
+
+.boost-btn.use {
+  background: linear-gradient(180deg, #5ef2d6, #00b39b);
+  color: #ffffff;
+  box-shadow: 0 2px 0 #008b78;
+}
+
+.boost-btn.use:disabled {
+  background: #eef1f6;
+  color: #98a2b3;
+  box-shadow: none;
+  cursor: default;
+}
+
 /* Done 按钮：卡片是 flex 纵向布局，默认会被拉成整条，保持居中胶囊宽度 */
 .shop-card > .pause-btn {
   align-self: center;
@@ -2753,6 +2934,35 @@ html, body {
 .compact-ui .shop-lock { width: 19px; height: 19px; top: 4px; right: 4px; }
 .compact-ui .shop-hint { display: none; }
 .compact-ui .shop-card > .pause-btn { min-width: 130px; padding: 7px 20px; font-size: 13.5px; margin-top: 2px; }
+
+/* 矮屏的加速卡：商店主体在这里只有 ~80px 高，竖排卡片的按钮会被裁掉。
+   改成横排小卡（左图右文），76px 内两颗按钮都在，不用滚动也能兑换/使用。 */
+.compact-ui .shop-card-item.boost-card {
+  height: 76px;
+  padding: 5px 7px;
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr);
+  grid-template-rows: auto auto auto;
+  grid-template-areas:
+    "thumb name"
+    "thumb meta"
+    "thumb actions";
+  column-gap: 7px;
+  row-gap: 1px;
+  align-content: center;
+}
+.compact-ui .boost-card .shop-thumb {
+  grid-area: thumb;
+  width: 58px;
+  height: 58px;
+  border-radius: 11px;
+}
+.compact-ui .boost-card .shop-name { grid-area: name; margin: 0; font-size: 11.5px; align-self: end; }
+.compact-ui .boost-card .boost-meta { grid-area: meta; margin: 0; font-size: 9px; }
+.compact-ui .boost-card .boost-actions { grid-area: actions; margin: 0; gap: 4px; align-self: end; }
+.compact-ui .boost-art .boost-bolt { width: 15px; height: 15px; }
+.compact-ui .boost-art b { font-size: 15px; }
+.compact-ui .boost-btn { height: 20px; font-size: 9.5px; border-radius: 999px; }
 
 /* 窄屏：入口只留图标，避免顶栏放不下 */
 .narrow-ui .shop-entry { padding: 5px 10px; }

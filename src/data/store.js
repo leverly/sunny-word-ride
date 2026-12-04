@@ -20,6 +20,9 @@ const MAX_RUNS = 60;
 // 结算页展示的前 N 名
 const TOP_RUNS = 5;
 
+// 加速道具一次最多囤几张：再往上就只是数字，卡片上也不好读
+export const BOOST_MAX_STOCK = 9;
+
 function defaultState() {
   return {
     // 新手赠送 1500 颗星：按新经济（1 局 ≈ 300 星）刚好兑换一件起手档商品
@@ -46,6 +49,11 @@ function defaultState() {
       bikes: ['sunny'],
       pets: ['star'],
     },
+    // 加速道具库存：{ [boostId]: 张数 }，可反复兑换、用一张少一张
+    boostStock: {},
+    // 正在生效的加速：{ id, mul, until }；until 是真实时间戳，
+    // 到点自动清空（见 getActiveBoost）。同一时间只允许一张生效。
+    activeBoost: null,
     worldBestStars: {
       forest: 0,
       candy: 0,
@@ -212,6 +220,26 @@ function sanitizeRuns(list) {
     : [];
 }
 
+/** 加速库存清洗：只留 0..上限的整数，0 张的条目直接丢掉 */
+function sanitizeBoostStock(map) {
+  const out = {};
+  for (const [id, n] of Object.entries(map || {})) {
+    const v = Math.max(0, Math.min(BOOST_MAX_STOCK, Math.round(Number(n) || 0)));
+    if (v > 0) out[id] = v;
+  }
+  return out;
+}
+
+/** 生效中的加速清洗：字段不对或已经过期都当作没有 */
+function sanitizeActiveBoost(b) {
+  if (!b || typeof b !== 'object') return null;
+  const mul = Number(b.mul);
+  const until = Number(b.until);
+  if (!Number.isFinite(mul) || mul <= 1 || mul > 4) return null;
+  if (!Number.isFinite(until) || until <= Date.now()) return null;
+  return { id: String(b.id || ''), mul, until };
+}
+
 export class GameStore {
   constructor() {
     this.data = this._load();
@@ -265,6 +293,9 @@ export class GameStore {
         wordSched: migrateWordKeys(parsed.wordSched),
         mistakes: migrateWordKeys(parsed.mistakes),
         difficultyByMode: sanitizeDifficultyMap(parsed.difficultyByMode),
+        // 加速道具：库存清洗一次；生效区间过期就由 sanitizeActiveBoost 丢掉
+        boostStock: sanitizeBoostStock(parsed.boostStock),
+        activeBoost: sanitizeActiveBoost(parsed.activeBoost),
         // 老存档没有无限模式记录，用默认空表补齐；已存的记录原样保留
         endlessBest: { ...base.endlessBest, ...(parsed.endlessBest || {}) },
         runsByExam,
@@ -390,6 +421,81 @@ export class GameStore {
   addStars(n) {
     this.data.stars = Math.max(0, this.data.stars + n);
     this.save();
+  }
+
+  // ── 加速道具（可重复兑换的消耗品）──────────────────────────
+  //
+  // 模型：库存按 id 计数，用一张少一张；生效中的加速单独一条 activeBoost，
+  // 同一时间只允许一张（1.5 倍和 2 倍不会叠加）。
+  // 计时走真实时间（Date.now），所以暂停、退出、关掉页面都照常流逝，
+  // 到点后 getActiveBoost 自动把 activeBoost 清掉 —— 这就是「过期自动消失」。
+
+  get boostMaxStock() { return BOOST_MAX_STOCK; }
+
+  getBoostStock(id) {
+    return Math.max(0, Math.round(Number(this.data.boostStock?.[id]) || 0));
+  }
+
+  /** 所有加速道具的库存总数（商店标签上的「×N」） */
+  getBoostStockTotal() {
+    let total = 0;
+    for (const n of Object.values(this.data.boostStock || {})) {
+      total += Math.max(0, Math.round(Number(n) || 0));
+    }
+    return total;
+  }
+
+  /**
+   * 当前生效的加速；没有或已过期返回 null。
+   * 过期时会顺手清掉并存盘，保证下次读档不会再看到它。
+   */
+  getActiveBoost(now = Date.now()) {
+    const b = this.data.activeBoost;
+    if (!b) return null;
+    const until = Number(b.until);
+    if (!Number.isFinite(until) || now >= until) {
+      this.data.activeBoost = null;
+      this.save();
+      return null;
+    }
+    return {
+      id: b.id,
+      mul: Number(b.mul) || 1,
+      until,
+      remainMs: until - now,
+    };
+  }
+
+  /** 兑换一张：扣星、库存 +1。item 形如 SPEED_BOOSTS 的一项。 */
+  buyBoost(item) {
+    if (!item || !item.id) return { ok: false, reason: 'invalid' };
+    const cost = Number(item.cost);
+    if (!Number.isFinite(cost) || cost < 0) return { ok: false, reason: 'invalid' };
+    if (this.data.stars < cost) return { ok: false, reason: 'not_enough_stars' };
+    const stock = this.getBoostStock(item.id);
+    if (stock >= BOOST_MAX_STOCK) return { ok: false, reason: 'full' };
+    this.data.stars -= cost;
+    this.data.boostStock = { ...(this.data.boostStock || {}), [item.id]: stock + 1 };
+    this.save();
+    return { ok: true, stock: stock + 1 };
+  }
+
+  /**
+   * 使用一张：库存 -1，开始 15 分钟生效（可跨局）。
+   * 已有加速在生效时拒绝 —— 两种倍率不叠加，也避免误烧第二张。
+   */
+  useBoost(item) {
+    if (!item || !item.id) return { ok: false, reason: 'invalid' };
+    const stock = this.getBoostStock(item.id);
+    if (stock <= 0) return { ok: false, reason: 'no_stock' };
+    const active = this.getActiveBoost();
+    if (active) return { ok: false, reason: 'active', active };
+    const minutes = Math.max(1, Number(item.minutes) || 15);
+    const until = Date.now() + minutes * 60 * 1000;
+    this.data.boostStock = { ...(this.data.boostStock || {}), [item.id]: stock - 1 };
+    this.data.activeBoost = { id: item.id, mul: Number(item.mul) || 1, until };
+    this.save();
+    return { ok: true, until };
   }
 
   // ── 记忆曲线（Leitner 间隔重复）────────────────────────────────

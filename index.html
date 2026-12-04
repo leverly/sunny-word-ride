@@ -230,7 +230,12 @@
           <span class="pill-icon ic-badge gold"><svg class="ic"><use href="#ic-star"/></svg></span>
           <span id="home-stars">0</span>
         </div>
-        <button id="btn-shop" class="pill-badge shop-entry" title="星星商店：兑换明星骑手、单车与飞行伙伴" aria-label="打开星星商店">
+        <!-- 限时加速：只在生效时出现，倒计时每秒刷新（见 ui.js 的 refreshBoostUI） -->
+        <div id="home-boost" class="pill-badge boost-bank hidden" title="加速生效中，到点自动消失">
+          <span class="pill-icon ic-badge teal"><svg class="ic"><use href="#ic-bolt"/></svg></span>
+          <span id="home-boost-text">1.5× 15:00</span>
+        </div>
+        <button id="btn-shop" class="pill-badge shop-entry" title="星星商店：兑换明星骑手、单车、飞行伙伴与加速道具" aria-label="打开星星商店">
           <span class="pill-icon ic-badge purple"><svg class="ic"><use href="#ic-shop"/></svg></span>
           <span class="shop-entry-name">商店</span>
           <span id="shop-entry-dot" class="shop-entry-dot hidden" aria-hidden="true"></span>
@@ -293,6 +298,11 @@
           <div class="hud-chip clock-chip" id="clock-chip">
             <svg class="ic chip-ic clock-ic"><use href="#ic-stopwatch"/></svg>
             <span id="hud-clock">0:00.0</span>
+          </div>
+          <!-- 限时加速：只在生效时出现（由 refreshBoostUI 每秒刷新剩余时间） -->
+          <div class="hud-chip boost-chip hidden" id="boost-chip" title="限时加速生效中，到点自动消失">
+            <svg class="ic chip-ic bolt-ic"><use href="#ic-bolt"/></svg>
+            <span id="hud-boost">1.5× 15:00</span>
           </div>
           <!-- 无限模式的生命：其它模式隐藏（由 updateHud 按 hud.endless 切换） -->
           <div class="hud-chip life-chip hidden" id="life-chip" title="生命：答错扣 1 条，捡到心 +1">
@@ -608,7 +618,7 @@
       <canvas id="fireworks-canvas" class="fireworks-canvas" aria-hidden="true"></canvas>
     </section>
 
-    <!-- 7. Star Shop（星星商店：明星骑手 / 酷炫单车 / 飞行伙伴） -->
+    <!-- 7. Star Shop（星星商店：明星骑手 / 酷炫单车 / 飞行伙伴 / 加速道具） -->
     <div id="shop-overlay" class="overlay hidden">
       <div class="shop-card">
         <div class="pause-badge">星星商店</div>
@@ -628,7 +638,7 @@
         </div>
 
         <div class="shop-foot">
-          <p id="shop-hint" class="shop-hint">一次答对单词和赛道拾取都能赚星星，快换上喜欢的伙伴与单车！</p>
+          <p id="shop-hint" class="shop-hint">一次答对单词和赛道拾取都能赚星星；加速道具可反复兑换，用一张就立刻生效 15 分钟。</p>
           <div id="shop-toast" class="shop-toast" role="status" aria-live="polite"></div>
         </div>
 

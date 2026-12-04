@@ -1,6 +1,6 @@
 import { WORLDS } from '../data/worlds.js';
 import { EXAMS } from '../data/wordbanks.js';
-import { RIDERS, BIKES, PETS } from '../data/customization.js';
+import { RIDERS, BIKES, PETS, SPEED_BOOSTS } from '../data/customization.js';
 import { FireworksShow } from './fireworks.js';
 import { PetThumbRenderer, petFallbackSVG } from './petThumbs.js';
 
@@ -23,6 +23,22 @@ function formatClock(sec) {
 /** 毫秒 → 比赛计时串（排行榜存的是 ms） */
 function formatClockMs(ms) {
   return formatClock((Number(ms) || 0) / 1000);
+}
+
+/**
+ * 加速道具的剩余时间：m:ss（向上取整到秒）。
+ * 不用 formatClock 的十分位 —— 15 分钟的道具看「还剩几分」就够了。
+ */
+function formatBoostClock(ms) {
+  const total = Math.max(0, Math.ceil((Number(ms) || 0) / 1000));
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+/** 倍率显示：1.5 保留小数，2 不补 ".0" */
+function formatMul(mul) {
+  return `${Math.round((Number(mul) || 1) * 10) / 10}`;
 }
 
 export class UIController {
@@ -54,6 +70,10 @@ export class UIController {
     // 商店缩略图渲染器：懒初始化（打开商店才建 WebGL 上下文）
     this.thumbs = new PetThumbRenderer();
     this.shopTab = 'hero';
+    // 限时加速的倒计时：首页徽章、HUD chip 和商店卡片每秒刷一次。
+    // 生效状态（有 → 无）切换时记一下，好让商店卡片整格重画。
+    this._lastBoostId = null;
+    this._boostTicker = setInterval(() => this.refreshBoostUI(), 1000);
 
     this._bindEvents();
     this._applyAccessibility();
@@ -76,6 +96,11 @@ export class UIController {
       hudStars: byId('hud-stars'),
       hudLives: byId('hud-lives'),
       lifeChip: byId('life-chip'),
+      // 限时加速：首页徽章 + 骑行中的 HUD chip
+      homeBoost: byId('home-boost'),
+      homeBoostText: byId('home-boost-text'),
+      boostChip: byId('boost-chip'),
+      hudBoost: byId('hud-boost'),
       hudCombo: byId('hud-combo'),
       hudClock: byId('hud-clock'),
       clockChip: byId('clock-chip'),
@@ -337,20 +362,23 @@ export class UIController {
   renderShopTabs() {
     const wrap = document.getElementById('shop-tabs');
     if (!wrap) return;
-    // 四栏：兔子家族 / 动物骑手 / 明星骑手 / 飞行伙伴。
+    // 四栏：明星骑手 / 酷炫单车 / 飞行伙伴 / 加速道具。
     //
-    // 「动物骑手」这一栏装的是开局三只元老（元气小兔、熊猫、恐龙）+ 6 只猫。
-    // 不叫「猫咪家族」是因为元气小兔本身就是兔子、熊猫和恐龙也不是猫 ——
-    // 标签必须和里面的东西对得上，否则孩子会以为进错了分类。
+    // 前三栏是永久装扮，标签上的「已解锁 / 总数」告诉孩子还差多少可收集；
+    // 最后一栏是可重复兑换的消耗品，数字改显示库存总数（×N）。
     const tabs = [
       { id: 'hero', label: '明星骑手', icon: 'ic-star', list: RIDERS, cat: 'riders' },
       { id: 'bike', label: '酷炫单车', icon: 'ic-flag', list: BIKES, cat: 'bikes' },
       { id: 'pal', label: '飞行伙伴', icon: 'ic-sparkle', list: PETS, cat: 'pets' },
+      { id: 'prop', label: '加速道具', icon: 'ic-bolt', list: SPEED_BOOSTS, cat: null },
     ];
     wrap.innerHTML = '';
     tabs.forEach((t) => {
       // 已解锁数 / 总数：让孩子知道这一栏还剩多少可收集
-      const owned = t.list.filter((p) => this.store.isUnlocked(t.cat, p.id)).length;
+      const owned = t.cat
+        ? t.list.filter((p) => this.store.isUnlocked(t.cat, p.id)).length
+        : this.store.getBoostStockTotal();
+      const countText = t.cat ? `${owned}/${t.list.length}` : `×${owned}`;
       const btn = document.createElement('button');
       btn.className = `shop-tab${this.shopTab === t.id ? ' active' : ''}`;
       btn.setAttribute('role', 'tab');
@@ -358,7 +386,7 @@ export class UIController {
       btn.innerHTML = `
         <svg class="ic"><use href="#${t.icon}"/></svg>
         <span>${t.label}</span>
-        <small>${owned}/${t.list.length}</small>
+        <small>${countText}</small>
       `;
       btn.addEventListener('click', () => {
         if (this.shopTab === t.id) return;
@@ -373,6 +401,9 @@ export class UIController {
 
   /** 当前分栏对应的：物品列表 / 存档分类 / 装备槽 / 缩略图类型 */
   _shopSection() {
+    if (this.shopTab === 'prop') {
+      return { list: SPEED_BOOSTS, kind: 'boost' };
+    }
     if (this.shopTab === 'pal') {
       return { list: PETS, category: 'pets', slot: 'pet', thumbKind: 'pet' };
     }
@@ -392,8 +423,6 @@ export class UIController {
 
     const section = this._shopSection();
     const list = section.list;
-    const equippedId = this.store.equipped[section.slot];
-    const stars = this.store.stars;
 
     // 列数按数量算，目标是「最多两排」：
     //   3 只 → 2 列   4 只 → 2 列   6 只 → 3 列
@@ -420,6 +449,17 @@ export class UIController {
     const cardW = Math.max(96, Math.min(184, Math.floor((avail - (cols - 1) * GAP) / cols)));
     grid.style.setProperty('--shop-cols', String(cols));
     grid.style.setProperty('--shop-card-w', `${cardW}px`);
+
+    // 加速道具是「消耗品」：不穿戴、可重复兑换，卡片里要放「兑换 / 使用」
+    // 两颗按钮，所以单独构建（普通商品整张卡就是一个按钮）。
+    if (section.kind === 'boost') {
+      list.forEach((item, i) => grid.appendChild(this._buildBoostCard(item, i)));
+      this._shopFresh = false;
+      return;
+    }
+
+    const equippedId = this.store.equipped[section.slot];
+    const stars = this.store.stars;
 
     list.forEach((item, i) => {
       const owned = this.store.isUnlocked(section.category, item.id);
@@ -476,6 +516,173 @@ export class UIController {
     if (owned) return `${item.name} — 已拥有，点击换上`;
     if (!affordable) return `${item.name} — 需要 ${item.cost} 颗星星，星星还不够`;
     return `${item.name} — 花费 ${item.cost} 颗星星解锁`;
+  }
+
+  /**
+   * 加速道具卡片：消耗品不走「解锁 → 换上」那一套，卡片里直接放两颗按钮。
+   *   · 兑换：扣星 + 库存 +1（可反复点，攒着以后用）
+   *   · 使用：库存 -1，开始 15 分钟生效（同一时间只允许一张）
+   */
+  _buildBoostCard(item, i) {
+    const active = this.store.getActiveBoost();
+    const stock = this.store.getBoostStock(item.id);
+    const maxed = stock >= this.store.boostMaxStock;
+    const affordable = this.store.stars >= item.cost;
+    const activeThis = Boolean(active && active.id === item.id);
+    const otherActive = Boolean(active && !activeThis);
+    const usable = !active && stock > 0;
+
+    const card = document.createElement('div');
+    card.className = [
+      'shop-card-item',
+      'boost-card',
+      activeThis ? 'is-equipped' : '',
+      affordable ? '' : 'is-poor',
+    ].filter(Boolean).join(' ');
+    card.dataset.item = item.id;
+    card.style.setProperty('--i', String(i));
+    card.style.setProperty('--boost-color', item.color);
+    if (item.bg != null) card.style.setProperty('--pet-bg', `#${item.bg.toString(16).padStart(6, '0')}`);
+    card.setAttribute('role', 'group');
+    card.setAttribute('aria-label', `${item.name}：${item.desc}`);
+    card.title = item.desc || item.name;
+
+    card.innerHTML = `
+      <span class="shop-thumb is-boost">
+        <span class="boost-art">
+          <svg class="ic boost-bolt"><use href="#ic-bolt"/></svg>
+          <b>${item.short}</b>
+        </span>
+        ${activeThis ? '<span class="shop-flag">生效中</span>' : ''}
+      </span>
+      <span class="shop-name">${item.name}</span>
+      <span class="shop-breed">${item.breed} · ${item.minutes} 分钟</span>
+      <span class="boost-meta">${this._boostMetaText(item, active, stock)}</span>
+      <span class="boost-actions">
+        <button type="button" class="boost-btn buy" aria-label="兑换一张${item.name}">
+          <span class="buy-label">兑换</span>
+          <svg class="ic"><use href="#ic-star"/></svg><b class="buy-cost">${item.cost}</b>
+        </button>
+        <button type="button" class="boost-btn use" aria-label="使用一张${item.name}">使用</button>
+      </span>
+    `;
+
+    const buyBtn = card.querySelector('.buy');
+    const useBtn = card.querySelector('.use');
+    buyBtn.disabled = !affordable || maxed;
+    if (maxed) buyBtn.innerHTML = '<span>已满</span>';
+    useBtn.disabled = !usable;
+    if (activeThis) useBtn.textContent = '生效中';
+    else if (otherActive) useBtn.textContent = '等它结束';
+    else if (stock <= 0) useBtn.textContent = '先兑换';
+
+    buyBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this._buyBoost(item, card);
+    });
+    useBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this._useBoost(item, card);
+    });
+
+    return card;
+  }
+
+  /** 卡片中间那行状态：库存 / 正在生效的倒计时 */
+  _boostMetaText(item, active, stock) {
+    if (active && active.id === item.id) {
+      return `生效中 · 剩余 ${formatBoostClock(active.remainMs)}`;
+    }
+    if (active) return `持有 ×${stock} · 另一种加速中`;
+    if (stock >= this.store.boostMaxStock) return `持有 ×${stock}（已满）`;
+    if (stock > 0) return `持有 ×${stock} 张`;
+    return '还没有库存，先兑换一张';
+  }
+
+  _buyBoost(item, card) {
+    const before = this.store.stars;
+    const res = this.store.buyBoost(item);
+    if (!res.ok) {
+      this.sound.playWrong();
+      if (res.reason === 'not_enough_stars') {
+        this._shopToast(`还差 ${Math.max(0, item.cost - before)} 颗星星`, null);
+      } else if (res.reason === 'full') {
+        this._shopToast(`最多囤 ${this.store.boostMaxStock} 张，先用一张吧`, null);
+      }
+      this._nope(card);
+      return;
+    }
+
+    this.sound.playCorrect(2);
+    this._shopToast(`兑到 1 张${item.name}！`, null, 'pet', 'win');
+    this.renderShopGrid();
+    this.renderShopWallet();
+    this.renderShopTabs();
+    this.animateStat('home-stars', this.store.stars, 'star-bank');
+    this.refreshBoostUI();
+  }
+
+  _useBoost(item, card) {
+    const res = this.store.useBoost(item);
+    if (!res.ok) {
+      this.sound.playWrong();
+      this._shopToast(
+        res.reason === 'active' ? '另一种加速还在生效，等它结束再用' : '还没有库存，先兑换一张',
+        null,
+      );
+      this._nope(card);
+      return;
+    }
+
+    // 加速启动用「疾风加速」的同一段音效 —— 孩子已经知道那代表「要变快了」
+    this.sound.playBoostPad();
+    this._shopToast(`${item.name} 生效！${item.minutes} 分钟后自动消失`, null, 'pet', 'win');
+    // 生效状态变了，refreshBoostUI 会把整格重画（按钮/标记一起更新）
+    this.refreshBoostUI();
+    this.renderShopTabs();
+    this.renderShopWallet();
+  }
+
+  _nope(el) {
+    if (!el) return;
+    el.classList.remove('nope');
+    void el.offsetWidth;
+    el.classList.add('nope');
+  }
+
+  /**
+   * 限时加速每秒一次的轻量刷新：首页徽章、HUD chip、商店卡片倒计时。
+   * 不重建整架商店 —— 只改正在生效那一张的剩余时间；
+   * 生效状态切换（开始 / 过期）时才重画一次，让按钮和标记跟上。
+   */
+  refreshBoostUI() {
+    const active = this.store.getActiveBoost();
+    const id = active ? active.id : null;
+    const text = active ? `${formatMul(active.mul)}× ${formatBoostClock(active.remainMs)}` : '';
+    const changed = id !== this._lastBoostId;
+    this._lastBoostId = id;
+
+    if (this.el.homeBoost) {
+      this.el.homeBoost.classList.toggle('hidden', !active);
+      if (active && this.el.homeBoostText) this.el.homeBoostText.textContent = text;
+    }
+    if (this.el.boostChip) {
+      this.el.boostChip.classList.toggle('hidden', !active);
+      if (active && this.el.hudBoost) this.el.hudBoost.textContent = text;
+    }
+
+    const shopOpen = !document.getElementById('shop-overlay')?.classList.contains('hidden');
+    if (shopOpen && this.shopTab === 'prop') {
+      if (changed) {
+        this.renderShopGrid();
+      } else if (active) {
+        document.querySelectorAll('.boost-card').forEach((card) => {
+          if (card.dataset.item !== id) return;
+          const meta = card.querySelector('.boost-meta');
+          if (meta) meta.textContent = `生效中 · 剩余 ${formatBoostClock(active.remainMs)}`;
+        });
+      }
+    }
   }
 
   /**
@@ -580,6 +787,7 @@ export class UIController {
     this.animateStat('home-mastered', this.store.getMasteredCount(), 'word-bank');
     this.refreshMistakePill();
     this.refreshEndlessBest();
+    this.refreshBoostUI(); // 首页顶栏的限时加速徽章
     this.renderBankPills(); // 内含考试切换器 + 档位药丸
     this.renderWorldPills();
   }
