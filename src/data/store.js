@@ -67,7 +67,17 @@ function defaultState() {
     //   目标区间 85%–95%：高于区间就加难，低于就降难，区间内不动。
     //   键是 `${examId}:${mode}`，mode = solo | duel —— 分屏对战只有看词识义，
     //   和单人对局不是一个难度尺度，混用会让一边的表现把另一边调歪。
-    difficultyByMode: { 'ket:solo': 0.45, 'ket:duel': 0.45, 'pet:solo': 0.45, 'pet:duel': 0.45 },
+    //   无限模式单独一档：它没有固定题量，一局出错就结束，准确率尺度和普通局不同。
+    difficultyByMode: {
+      'ket:solo': 0.45, 'ket:duel': 0.45, 'ket:endless': 0.45,
+      'pet:solo': 0.45, 'pet:duel': 0.45, 'pet:endless': 0.45,
+    },
+    // 无限模式最佳纪录：按考试各存一份，记「这一局坚持到第几题」。
+    // 无限局的题量不固定，没法和固定 15 题的耗时排行榜混排，所以单独存。
+    endlessBest: {
+      ket: { questions: 0, correct: 0 },
+      pet: { questions: 0, correct: 0 },
+    },
     // 个人排行榜：按考试各一张榜，每局结束记一条 { at, timeMs, correct, total, stars, worldId, bankId }
     //   本局成绩 = 完成整局的耗时 timeMs，越短越强，排名按它从小到大算
     //   stars 是本局路上捡到的星星数（只做货币，不参与排名）
@@ -175,7 +185,9 @@ function migrateCatSlots(parsed) {
 const DEFAULT_DIFFICULTY = 0.45;
 function sanitizeDifficultyMap(map) {
   const out = {};
-  for (const key of ['ket:solo', 'ket:duel', 'pet:solo', 'pet:duel']) {
+  const modes = ['solo', 'duel', 'endless'];
+  for (const exam of ['ket', 'pet']) for (const mode of modes) {
+    const key = `${exam}:${mode}`;
     const v = Number(map?.[key]);
     out[key] = Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : DEFAULT_DIFFICULTY;
     const b = Number(map?.[`${key}:bias`]);
@@ -253,6 +265,8 @@ export class GameStore {
         wordSched: migrateWordKeys(parsed.wordSched),
         mistakes: migrateWordKeys(parsed.mistakes),
         difficultyByMode: sanitizeDifficultyMap(parsed.difficultyByMode),
+        // 老存档没有无限模式记录，用默认空表补齐；已存的记录原样保留
+        endlessBest: { ...base.endlessBest, ...(parsed.endlessBest || {}) },
         runsByExam,
         examId,
         worldId: parsed.worldId || base.worldId,
@@ -465,11 +479,55 @@ export class GameStore {
   // 为什么要跨局而不是局内改题：题单在开局时就定好了，局内换题会破坏
   // 「同一套题」的公平性（双人模式尤其），也会让孩子觉得题目在跳。
 
-  /** 出题难度（0..1）。mode = 'solo' | 'duel'，默认单人。 */
+  /** 出题难度（0..1）。mode = 'solo' | 'duel' | 'endless'，默认单人。 */
   getDifficulty(mode = 'solo') {
     const key = `${this.data.examId}:${mode}`;
     const v = Number(this.data.difficultyByMode?.[key]);
     return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : DEFAULT_DIFFICULTY;
+  }
+
+  // ── 无限模式纪录（按考试各一份）────────────────────────────
+  //
+  // 无限局没有「完成」这个终点：生命耗尽才结束。题量随机，不能和固定
+  // 题量的耗时榜一起排，所以单独记「坚持到第几题」，只和自己比。
+
+  /** 当前考试（或指定考试）无限模式的最佳坚持题数；没有纪录时返回 0 */
+  getEndlessBest(examId = this.data.examId) {
+    const rec = this.data.endlessBest?.[examId];
+    return Math.max(0, Math.round(Number(rec?.questions) || 0));
+  }
+
+  /** 这一局的最佳答对数（仅用于展示纪录细节） */
+  getEndlessBestDetail(examId = this.data.examId) {
+    const rec = this.data.endlessBest?.[examId];
+    return {
+      questions: Math.max(0, Math.round(Number(rec?.questions) || 0)),
+      correct: Math.max(0, Math.round(Number(rec?.correct) || 0)),
+    };
+  }
+
+  /**
+   * 记一局无限模式成绩。只有「比旧纪录坚持得更久」才写入。
+   * @returns {{prevBest:number, best:number, isBest:boolean, bestCorrect:number}}
+   */
+  recordEndlessRun({ questions = 0, correct = 0 } = {}) {
+    const examId = this.data.examId;
+    const q = Math.max(0, Math.round(Number(questions) || 0));
+    const c = Math.max(0, Math.round(Number(correct) || 0));
+    const rec = this.data.endlessBest?.[examId];
+    const prevBest = Math.max(0, Math.round(Number(rec?.questions) || 0));
+    const isBest = q > prevBest;
+    if (isBest) {
+      this.data.endlessBest = { ...(this.data.endlessBest || {}) };
+      this.data.endlessBest[examId] = { questions: q, correct: c };
+      this.save();
+    }
+    return {
+      prevBest,
+      best: isBest ? q : prevBest,
+      isBest,
+      bestCorrect: isBest ? c : Math.max(0, Math.round(Number(rec?.correct) || 0)),
+    };
   }
 
   /**

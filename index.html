@@ -16,6 +16,14 @@
       <path d="M12 3.1l2.66 5.39 5.95.86-4.3 4.2 1.01 5.93L12 16.68l-5.32 2.8 1.01-5.93-4.3-4.2 5.95-.86z"
             fill="currentColor" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
     </symbol>
+    <!-- 无限模式：生命 + 无限符号。心形只用一个整块路径，不要拆成两个圆瓣拼 -->
+    <symbol id="ic-heart" viewBox="0 0 24 24">
+      <path d="M12 20.6c-.3 0-.6-.1-.83-.3C7.7 17.1 3 13.6 3 8.8 3 6 5.2 3.8 7.9 3.8c1.7 0 3.2.8 4.1 2.1C13 4.6 14.4 3.8 16.1 3.8 18.8 3.8 21 6 21 8.8c0 4.8-4.7 8.3-8.17 11.5-.23.2-.53.3-.83.3Z" fill="currentColor"/>
+    </symbol>
+    <symbol id="ic-infinity" viewBox="0 0 24 24">
+      <ellipse cx="7.7" cy="12" rx="4.3" ry="4.1" fill="none" stroke="currentColor" stroke-width="2.2" transform="rotate(-16 7.7 12)"/>
+      <ellipse cx="16.3" cy="12" rx="4.3" ry="4.1" fill="none" stroke="currentColor" stroke-width="2.2" transform="rotate(16 16.3 12)"/>
+    </symbol>
     <symbol id="ic-book-open" viewBox="0 0 24 24">
       <!-- 两页之间留出明显书脊缝，小尺寸下才不会看成「暂停键」 -->
       <path d="M10.7 6.4C8.9 5 6.5 4.4 4.2 5A1.5 1.5 0 0 0 3 6.45v10.4c0 1 .92 1.7 1.86 1.5 1.8-.4 3.5-.05 4.9 1.05a.6.6 0 0 0 .94-.48V7a.6.6 0 0 0-.2-.6Z" fill="currentColor"/>
@@ -247,6 +255,13 @@
         </div>
 
         <div class="home-cta-row">
+          <button id="btn-endless" class="btn-duel btn-endless" aria-label="无限模式：初始 1 条命，答错扣命，在生命耗尽前坚持更多题">
+            <span class="btn-duel-ic"><svg class="ic"><use href="#ic-infinity"/></svg></span>
+            <span class="btn-duel-text">
+              <b>无限模式</b>
+              <small id="endless-best">初始 1 条命 · 路上捡生命</small>
+            </span>
+          </button>
           <button id="btn-duel" class="btn-duel" aria-label="双人对战：15 题，左右分屏，先完成者胜">
             <span class="btn-duel-ic"><svg class="ic"><use href="#ic-rocket"/></svg></span>
             <span class="btn-duel-text">
@@ -264,6 +279,8 @@
     <!-- 3. Riding HUD -->
     <section id="screen-hud" class="screen">
       <div id="speed-lines" class="speed-lines"></div>
+      <!-- 撞击时的屏幕边缘脉冲：先让画面「疼」一下，文字只管说明 -->
+      <div id="impact-flash" class="impact-flash" aria-hidden="true"></div>
       <div class="hud-top">
         <div class="hud-left">
           <button id="btn-pause" class="icon-btn sm" title="暂停" aria-label="暂停">
@@ -276,6 +293,11 @@
           <div class="hud-chip clock-chip" id="clock-chip">
             <svg class="ic chip-ic clock-ic"><use href="#ic-stopwatch"/></svg>
             <span id="hud-clock">0:00.0</span>
+          </div>
+          <!-- 无限模式的生命：其它模式隐藏（由 updateHud 按 hud.endless 切换） -->
+          <div class="hud-chip life-chip hidden" id="life-chip" title="生命：答错扣 1 条，捡到心 +1">
+            <svg class="ic chip-ic heart-ic"><use href="#ic-heart"/></svg>
+            <span id="hud-lives">1</span>
           </div>
           <div class="hud-chip star-chip">
             <svg class="ic chip-ic star-ic"><use href="#ic-star"/></svg>
@@ -509,6 +531,22 @@
           <span class="result-dot">·</span>
           <span class="result-time-inline"><svg class="ic time-ic"><use href="#ic-stopwatch"/></svg><span id="res-time">0:00.0</span></span>
         </p>
+
+        <!-- 无限模式结算：这一局坚持了多少题 / 答对多少 / 个人最佳 -->
+        <div id="result-endless" class="result-endless hidden" role="status" aria-live="polite">
+          <div class="re-cell">
+            <b id="re-survived">0</b>
+            <span>坚持题数</span>
+          </div>
+          <div class="re-cell">
+            <b id="re-correct">0</b>
+            <span>答对</span>
+          </div>
+          <div class="re-cell re-best">
+            <b id="re-best">0</b>
+            <span>最佳纪录</span>
+          </div>
+        </div>
 
         <!-- 双人对战结算：两边各自的完成情况 -->
         <div id="result-duel" class="result-duel hidden" role="status" aria-live="polite">

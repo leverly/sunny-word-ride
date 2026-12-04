@@ -115,7 +115,10 @@ function main() {
       // 单人局：从对战里退出（如果刚才是对战），回到单人 3D 舞台
       if (duel?.active) exitDuel();
       ui.showScreen('hud');
-      ui.showRideTip();
+      // 无限模式的规则要在开局就说清楚：一条命、答错扣命、路上捡生命
+      ui.showRideTip(opts.endless
+        ? '无限模式：初始 1 条命 · 答错扣 1 条 · 路上捡到心 +1 条 · ← → 换道 · 空格/上滑跳过 · R 重听'
+        : undefined);
       engine.startWorld(worldCfg, opts);
     },
     onLanePick: (laneIdx) => engine.setLane(laneIdx, true),

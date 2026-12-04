@@ -74,6 +74,8 @@ export class UIController {
     return {
       hudProgress: byId('hud-progress'),
       hudStars: byId('hud-stars'),
+      hudLives: byId('hud-lives'),
+      lifeChip: byId('life-chip'),
       hudCombo: byId('hud-combo'),
       hudClock: byId('hud-clock'),
       clockChip: byId('clock-chip'),
@@ -88,6 +90,7 @@ export class UIController {
       feedbackMark: byId('feedback-mark'),
       feedbackTitle: byId('feedback-title'),
       feedbackDetail: byId('feedback-detail'),
+      impactFlash: byId('impact-flash'),
       promptCard: byId('prompt-card'),
       promptModeTag: byId('prompt-mode-tag'),
       promptMain: byId('prompt-main'),
@@ -114,6 +117,11 @@ export class UIController {
       rmCount: byId('rm-count'),
       btnDrill: byId('btn-drill-mistakes'),
       breakTip: byId('result-break-tip'),
+      // 无限模式结算
+      resultEndless: byId('result-endless'),
+      reSurvived: byId('re-survived'),
+      reCorrect: byId('re-correct'),
+      reBest: byId('re-best'),
       // 双人对战结算
       resultDuel: byId('result-duel'),
       duelResultBody: byId('duel-result-body'),
@@ -156,6 +164,11 @@ export class UIController {
     // 双人对战：同屏左右分屏，同一套题、两边顺序不同，先完成者胜
     document.getElementById('btn-duel').addEventListener('click', () => {
       this.startSelectedRide({ duel: true });
+    });
+
+    // 无限模式：一条命、答错扣命、题目不设总量（见 engine 的 endless）
+    document.getElementById('btn-endless').addEventListener('click', () => {
+      this.startSelectedRide({ endless: true });
     });
 
     // 设置面板（词库档位 + 三路音量 + 动效偏好）
@@ -566,8 +579,17 @@ export class UIController {
     this.refreshShopDot();
     this.animateStat('home-mastered', this.store.getMasteredCount(), 'word-bank');
     this.refreshMistakePill();
+    this.refreshEndlessBest();
     this.renderBankPills(); // 内含考试切换器 + 档位药丸
     this.renderWorldPills();
+  }
+
+  /** 无限模式入口的副标题：有纪录显示最佳题数，否则说明规则 */
+  refreshEndlessBest() {
+    const el = document.getElementById('endless-best');
+    if (!el) return;
+    const best = this.store.getEndlessBest?.() || 0;
+    el.textContent = best > 0 ? `最佳纪录 ${best} 题` : '初始 1 条命 · 路上捡生命';
   }
 
   /**
@@ -691,6 +713,8 @@ export class UIController {
     document.getElementById('home-total').textContent = String(this.store.examWords.length);
     this.animateStat('home-mastered', this.store.getMasteredCount(), 'word-bank');
     this.refreshMistakePill();
+    // 无限纪录也是按考试分开的：切考试后「最佳纪录」要跟着换
+    this.refreshEndlessBest();
   }
 
   /**
@@ -766,7 +790,8 @@ export class UIController {
     if (isListen) card.classList.add('mode-listen');
     if (q.mode === 'spell_gap') card.classList.add('mode-spell');
 
-    this.el.hudProgress.textContent = `${num} / ${total}`;
+    // 无限模式没有总量（total = 0）：只显示「第几题」
+    this.el.hudProgress.textContent = total > 0 ? `${num} / ${total}` : `${num} 题`;
 
     // 听音题：卡片里不出现任何说明文字，只留一个会呼吸的耳机图标。
     // 「听发音，选中文」这类提示对已经看到喇叭的孩子是废话，
@@ -869,22 +894,35 @@ export class UIController {
     }
   }
 
-  showRideTip() {
+  showRideTip(text) {
     const tip = document.getElementById('ride-tip');
     if (!tip) return;
-    tip.textContent = '← → 换道 · 空格/上滑跳过栏与障碍 · 障碍也能换道绕开 · R 重听';
+    const custom = typeof text === 'string' && text.length > 0;
+    tip.textContent = custom
+      ? text
+      : '← → 换道 · 空格/上滑跳过栏与障碍 · 障碍也能换道绕开 · R 重听';
     tip.classList.remove('hidden');
     clearTimeout(this.rideTipTimer);
-    this.rideTipTimer = setTimeout(() => tip.classList.add('hidden'), 5000);
+    // 无限模式的提示多一句规则，多留一会儿让人读完
+    this.rideTipTimer = setTimeout(() => tip.classList.add('hidden'), custom ? 6500 : 5000);
   }
 
   updateHud(hud) {
     // 进度只在题号变化时写 DOM（每帧写会打断滚动动画、也浪费排版）
-    const progText = `${hud.qNum} / ${hud.qTotal}`;
+    // 无限模式（qTotal = 0）只显示「N 题」，不写分母
+    const progText = hud.endless ? `${hud.qNum} 题` : `${hud.qNum} / ${hud.qTotal}`;
     if (this._lastProg !== progText) {
       this._lastProg = progText;
       this.el.hudProgress.textContent = progText;
     }
+
+    // 无限模式的生命 chip：只在 endless 模式出现；数字变化时红/金闪一下
+    const endless = Boolean(hud.endless);
+    if (this._lastEndless !== endless) {
+      this._lastEndless = endless;
+      this.el.lifeChip?.classList.toggle('hidden', !endless);
+    }
+    if (endless) this._updateLives(hud.lives);
 
     // 星星 / 连击：只在数值增加时闪一下，避免每帧重播动画
     this._pulseOnIncrease(this.el.hudStars, hud.stars, { duration: 420, showDelta: true });
@@ -948,6 +986,29 @@ export class UIController {
       this.el.speedLines.classList.toggle('active', Boolean(hud.boosted));
     }
 
+  }
+
+  /**
+   * 无限模式的生命数字：变化时整颗 chip 变色闪一下。
+   * 下降（撞掉一条命）和上升（捡到心）方向相反，不能共用同一种庆祝。
+   */
+  _updateLives(value) {
+    const el = this.el.hudLives;
+    if (!el) return;
+    const next = Math.max(0, Number(value) || 0);
+    const prev = el.dataset.val === undefined ? null : Number(el.dataset.val);
+    el.dataset.val = String(next);
+    const chip = this.el.lifeChip;
+    // 只剩 1 条命时让心形呼吸：这是「再错一次就结束」的唯一提示
+    chip?.classList.toggle('is-low', next <= 1);
+    if (prev === next) return;
+    el.textContent = String(next);
+    if (prev === null || !chip) return;
+    chip.classList.remove('is-up', 'is-down');
+    void chip.offsetWidth;
+    chip.classList.add(next > prev ? 'is-up' : 'is-down');
+    clearTimeout(chip._lifeTimer);
+    chip._lifeTimer = setTimeout(() => chip.classList.remove('is-up', 'is-down'), 700);
   }
 
   /**
@@ -1033,13 +1094,28 @@ export class UIController {
     el._rollRaf = requestAnimationFrame(step);
   }
 
-  showFeedback({ correct, title, detail }) {
+  /**
+   * 答题/撞击反馈胶囊。
+   *
+   * 撞栏、撞障碍、超时都走这里（飘字只留给加分）：一条短句 + 图标 + 一句
+   * 可选的操作提示。以前「错」有三种外观（飘长句 / 另一套横幅 / 无），
+   * 玩家得重新学一次才知道是什么意思。
+   *
+   * @param {object} fb
+   * @param {boolean} fb.correct
+   * @param {'hit'|'time'} [fb.tone]  撞（暗红 + 屏幕边缘闪）/ 超时（琥珀）
+   * @param {string} [fb.icon]        主题图标（bolt 撞、stopwatch 超时）
+   * @param {string} fb.title         短句，≤6 个字
+   * @param {string} [fb.detail]      第二行说明，空则收起
+   */
+  showFeedback({ correct, title, detail = '', tone = '', icon = '' }) {
     const banner = this.el.feedbackBanner;
-    banner.classList.remove('hidden', 'wrong', 'right');
+    banner.classList.remove('hidden', 'wrong', 'right', 'tone-hit', 'tone-time');
     banner.classList.add(correct ? 'right' : 'wrong');
+    if (tone) banner.classList.add(`tone-${tone}`);
     // 色觉障碍友好：保留有魅力的庆祝表情（Appeal），同时叠加 ✓/✗ 图标，
     // 使「对/错」在灰度或色盲下依然可辨——不依赖颜色单一通道。
-    const fbIcon = correct ? 'ic-star' : 'ic-leaf';
+    const fbIcon = correct ? 'ic-star' : (icon || 'ic-bolt');
     this.el.feedbackEmoji.innerHTML = `<svg class="ic"><use href="#${fbIcon}"/></svg>`;
     // ✓/✗ 用矢量图标（与全站图标系统一致），不依赖 emoji 字体渲染
     const mark = correct ? 'ic-check' : 'ic-cross';
@@ -1047,11 +1123,41 @@ export class UIController {
     this.el.feedbackMark.className = `feedback-mark ${correct ? 'ok' : 'no'}`;
     this.el.feedbackTitle.textContent = title;
     this.el.feedbackDetail.textContent = detail;
+    this.el.feedbackDetail.classList.toggle('is-none', !detail);
+
+    // 撞击的第二通道：屏幕边缘闪一下。只用文字说「撞了」太慢，
+    // 孩子先看到画面红了，再读到字。
+    if (!correct && tone === 'hit') this.showImpactFlash();
+
+    // 撞击会把本题计时清零（可以重新想）：让计时条亮一下，
+    // 孩子才看得出「时间回来了」，而不是以为进度条出了 bug。
+    if (!correct && this.el.gateFill) {
+      const fill = this.el.gateFill;
+      fill.classList.remove('refill');
+      void fill.offsetWidth;
+      fill.classList.add('refill');
+    }
 
     clearTimeout(this.feedbackTimer);
     this.feedbackTimer = setTimeout(() => {
       banner.classList.add('hidden');
-    }, correct ? 1400 : 2100);
+    }, correct ? 1400 : (detail ? 1800 : 1300));
+  }
+
+  /** 撞击时屏幕边缘的一次暗红脉冲（solo 专用：对战分屏下两边会互相干扰） */
+  showImpactFlash() {
+    const flash = this.el.impactFlash;
+    if (!flash) return;
+    // 防连闪（WCAG 2.3.1）：连续撞栏时最多 1.6 次/秒。
+    // 不加冷却的话，快速连撞会让边缘红脉冲变成频闪。
+    const now = performance.now();
+    if (now - (this._lastFlash || 0) < 650) return;
+    this._lastFlash = now;
+    flash.classList.remove('is-on');
+    void flash.offsetWidth;
+    flash.classList.add('is-on');
+    clearTimeout(this.impactFlashTimer);
+    this.impactFlashTimer = setTimeout(() => flash.classList.remove('is-on'), 420);
   }
 
   showFloatingText(text, color = '#ffd166') {
@@ -1069,18 +1175,33 @@ export class UIController {
 
   showResult(res) {
     this.lastPlayedWorld = res.worldCfg;
+    const endless = Boolean(res.endless);
 
-    this.el.resultTitle.textContent = res.ratingStars === 3
-      ? '太棒啦！满星通关！'
-      : res.ratingStars === 2 ? '表现超赞！' : '顺利完成！';
+    document.querySelector('.result-card')?.classList.remove('is-duel');
+    this.renderDuelResult(null);
+
+    if (endless) {
+      // 无限模式的主指标不是星级，而是「命耗尽之前坚持到第几题」
+      const answered = res.totalQuestions ?? 0;
+      const best = res.endlessBest || {};
+      const newRecord = Boolean(best.isBest && best.prevBest > 0);
+      this.el.resultTitle.textContent = newRecord
+        ? `新纪录！坚持了 ${answered} 题`
+        : `坚持了 ${answered} 题`;
+      this.el.resultEndless?.classList.remove('hidden');
+      this.renderEndless(res);
+    } else {
+      this.el.resultTitle.textContent = res.ratingStars === 3
+        ? '太棒啦！满星通关！'
+        : res.ratingStars === 2 ? '表现超赞！' : '顺利完成！';
+      this.el.resultEndless?.classList.add('hidden');
+    }
 
     if (this.el.resStarBreakdown) {
       this.el.resStarBreakdown.textContent = `答题 +${res.answerStars ?? 0} ⭐ · 赛道 +${res.roadStars ?? 0} ⭐`;
     }
 
-    document.querySelector('.result-card')?.classList.remove('is-duel');
-    this.renderDuelResult(null);
-    this.renderRank(res.rank);
+    this.renderRank(endless ? null : res.rank);
     this.renderMistakes(res.history || []);
 
     if (this.el.resTime) {
@@ -1091,9 +1212,22 @@ export class UIController {
     this.playResultAnimations(res);
 
     // 破纪录才放烟花（首局不放：人人都是第一的时候烟花就不值钱了）
-    const celebrate = res.rank && res.rank.isBest && res.rank.total > 1;
+    const celebrate = endless
+      ? Boolean(res.endlessBest?.isBest && res.endlessBest?.prevBest > 0)
+      : Boolean(res.rank && res.rank.isBest && res.rank.total > 1);
     if (celebrate) this.fireworks.play();
     else this.fireworks.stop();
+  }
+
+  /** 无限模式结算三格：坚持题数 / 答对 / 最佳纪录 */
+  renderEndless(res) {
+    const best = res.endlessBest || {};
+    if (this.el.reSurvived) this.el.reSurvived.textContent = String(res.totalQuestions ?? 0);
+    if (this.el.reCorrect) this.el.reCorrect.textContent = String(res.correctCount ?? 0);
+    if (this.el.reBest) {
+      this.el.reBest.textContent = String(best.best ?? res.totalQuestions ?? 0);
+      this.el.reBest.classList.toggle('is-new', Boolean(best.isBest && best.prevBest > 0));
+    }
   }
 
   /**
@@ -1105,6 +1239,7 @@ export class UIController {
     const winner = players[result?.winner] || players[0];
 
     document.querySelector('.result-card')?.classList.add('is-duel');
+    this.el.resultEndless?.classList.add('hidden');
     this.el.resultTitle.textContent = `${winner?.name || '玩家 1'} 获胜！`;
     this.el.resultStarsRow.innerHTML = '';
     if (this.el.resCorrect) this.el.resCorrect.textContent = `${winner?.correct ?? 0} / ${winner?.total ?? 0}`;

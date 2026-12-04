@@ -196,7 +196,7 @@ export class DuelUI {
   showFeedback(side, fb) {
     if (!fb) return;
     const detail = fb.detail ? ` ${fb.detail}` : '';
-    this.showFloating(side, `${fb.title || ''}${detail}`, fb.correct ? '#2ec46a' : '#e11d48');
+    this.showFloating(side, `${fb.title}${detail}`, fb.correct ? '#2ec46a' : '#e11d48');
   }
 
   /**

@@ -732,6 +732,42 @@ html, body {
   filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.14));
 }
 
+/* ── 无限模式的生命 chip ── */
+.hud-chip .heart-ic {
+  color: #ff4d79;
+  filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.12));
+}
+
+.life-chip {
+  background: linear-gradient(135deg, #fff1f6, #ffd9e4);
+  color: #be123c;
+  border-color: #ffd6e2;
+}
+
+/* 只剩最后一条命：轻微呼吸，提醒「再错一次就结束」 */
+.life-chip.is-low {
+  border-color: #ffb3c7;
+  animation: life-low-pulse 1s ease-in-out infinite;
+}
+
+@keyframes life-low-pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.06); }
+}
+
+/* 捡到心 / 撞掉一条命：一升一降用两种底色，不靠数字变化才看得出来 */
+.life-chip.is-up {
+  background: linear-gradient(135deg, #fff8d9, #ffe28a);
+  color: #a16207;
+  border-color: #ffe28a;
+}
+
+.life-chip.is-down {
+  background: linear-gradient(135deg, #ffe2e8, #ffadc0);
+  color: #9f1239;
+  border-color: #ff9fb3;
+}
+
 .hud-chip .flame-ic {
   color: #ff6b35;
 }
@@ -835,6 +871,16 @@ html, body {
   width: 0%;
   background: linear-gradient(90deg, #2ec46a, #ffb703, #ff595e);
   border-radius: 999px;
+}
+
+/* 撞栏后计时清零：计时条亮一下，说明「时间回来了」 */
+.gate-dist-fill.refill {
+  animation: refillFlash 0.45s ease-out;
+}
+
+@keyframes refillFlash {
+  0% { filter: brightness(2.1) saturate(1.2); }
+  100% { filter: brightness(1) saturate(1); }
 }
 
 .speaker-btn {
@@ -1657,6 +1703,31 @@ html, body {
   z-index: 1;
 }
 
+/* 撞击脉冲：四边压暗红、中间透明。
+   它是「撞了」的第一通道 —— 画面先疼一下，胶囊再说明怎么回事。
+   只在单人局挂载（对战分屏下两边各自撞会互相干扰）。 */
+.impact-flash {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  opacity: 0;
+  background:
+    radial-gradient(ellipse at 50% 46%,
+      rgba(120, 16, 10, 0) 40%,
+      rgba(120, 16, 10, 0.62) 100%);
+}
+
+.impact-flash.is-on {
+  animation: impactFlash 0.34s ease-out;
+}
+
+@keyframes impactFlash {
+  0% { opacity: 0.85; }
+  45% { opacity: 0.45; }
+  100% { opacity: 0; }
+}
+
 .speed-lines.active {
   opacity: 0.85;
   /* 防光敏（WCAG 2.3.1）：原 0.16s alternate 等于 6.25Hz，远超 3 次/秒上限。
@@ -2046,6 +2117,34 @@ html, body {
 .feedback-banner.right { background: #d8f8e1; color: #134e2a; }
 .feedback-banner.wrong { background: #fff1d6; color: #7c3a00; }
 
+/* 撞击 = 暗红胶囊：白字 + 金色主题图标 + 白圈红叉。
+   短句只写发生了什么，操作提示退到第二行（见 detail）。 */
+.feedback-banner.tone-hit {
+  background: linear-gradient(180deg, #c8453a, #8e2b23);
+  color: #fff7f3;
+  border-color: #ffe4dc;
+  box-shadow: 0 10px 26px rgba(110, 24, 18, 0.42);
+}
+.feedback-banner.tone-hit .feedback-emoji { color: #ffd166; }
+.feedback-banner.tone-hit .feedback-mark { background: #ffffff; color: #8e2b23; }
+.feedback-banner.tone-hit .feedback-detail { color: #ffe4dc; }
+
+/* 超时 = 琥珀：不是物理撞击，所以不抖屏幕，只靠秒表图标和颜色说事 */
+.feedback-banner.tone-time {
+  background: #fff1d6;
+  color: #7c3a00;
+}
+.feedback-banner.tone-time .feedback-emoji { color: #b45309; }
+
+/* 没有第二行时收起详情，胶囊只留一句短话 */
+.feedback-detail.is-none { display: none; }
+
+@keyframes feedbackHit {
+  0% { opacity: 0; transform: translateX(-50%) scale(1.14); }
+  55% { opacity: 1; }
+  100% { opacity: 1; transform: translateX(-50%) scale(1); }
+}
+
 /* 对错标记：形状 + 文字符号，色盲/灰度下依然可辨（WCAG 1.4.1） */
 .feedback-mark {
   width: 22px;
@@ -2069,6 +2168,10 @@ html, body {
 .feedback-mark.no { background: #c2410c; }
 .feedback-banner.wrong {
   animation: wrongShake 0.18s ease-out;
+}
+/* 撞击胶囊的入场压过通用的左右横抖：撞是「砸下来」不是「发抖」 */
+.feedback-banner.tone-hit {
+  animation: feedbackHit 0.24s cubic-bezier(0.2, 1.5, 0.4, 1);
 }
 @keyframes wrongShake {
   0%, 100% { transform: translateX(-50%); }
@@ -2821,6 +2924,9 @@ html, body {
   animation: none !important;
 }
 
+/* 撞击脉冲属于「屏幕闪动」，减弱动效下直接关掉；胶囊文字仍然保留 */
+.reduce-motion .impact-flash { display: none; }
+
 .reduce-motion .speed-lines.active { opacity: 0.4; }
 
 /* 浮动文字/飘分在 reduce 模式下改为静态淡入，避免大幅位移 */
@@ -2968,6 +3074,57 @@ html, body {
   color: #334155;
 }
 
+/* ── 无限模式结算：坚持题数 / 答对 / 最佳纪录 ── */
+.result-endless {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0 0 10px;
+}
+
+.result-endless.hidden { display: none; }
+
+.re-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 7px 8px 6px;
+  border-radius: 15px;
+  background: linear-gradient(180deg, #fffaf0, #ffedc6);
+  border: 2px solid #ffe2a8;
+  box-shadow: 0 3px 0 rgba(180, 120, 20, 0.16);
+}
+
+.re-cell b {
+  font-size: 25px;
+  font-weight: 900;
+  line-height: 1.05;
+  color: #b45309;
+  font-variant-numeric: tabular-nums;
+}
+
+.re-cell span {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #8a6d3b;
+}
+
+/* 最佳纪录：粉色底，和本局的橙色数字分开；破纪录时数字冒一下光 */
+.re-best b { color: #be123c; }
+.re-best b.is-new { animation: re-best-pop 0.9s ease-out 0.35s both; }
+
+@keyframes re-best-pop {
+  0% { transform: scale(0.6); opacity: 0.4; }
+  55% { transform: scale(1.22); }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+.compact-ui .re-cell { padding: 5px 6px; border-radius: 12px; }
+.compact-ui .re-cell b { font-size: 20px; }
+.compact-ui .re-cell span { font-size: 9.5px; }
+
 .result-time-inline .ic {
   width: 14px;
   height: 14px;
@@ -3029,6 +3186,15 @@ html, body {
 
 .btn-duel:hover { transform: translateY(-2px) scale(1.03); }
 .btn-duel:active { transform: translateY(3px); box-shadow: 0 2px 0 #4c1d95; }
+
+/* 无限模式入口：橙色，和紫色的对战按钮一眼分开。
+   放在 .btn-duel 的 hover/active 之后，否则按下时会继承紫色的投影 */
+.btn-endless {
+  background: linear-gradient(180deg, #ffb347 0%, #f97316 62%, #c2410c 100%);
+  box-shadow: 0 7px 0 #9a3412, var(--shadow-lg);
+}
+.btn-endless:hover { transform: translateY(-2px) scale(1.03); }
+.btn-endless:active { transform: translateY(3px); box-shadow: 0 2px 0 #9a3412; }
 
 .btn-duel-ic {
   width: 34px;
@@ -3640,8 +3806,9 @@ body.is-duel #game-canvas { display: none; }
 }
 
 /* ── 紧凑 / 极矮屏 ── */
-.compact-ui .home-cta-row { gap: 10px; }
-.compact-ui .btn-duel { padding: 8px 16px 9px; border-width: 3px; box-shadow: 0 5px 0 #4c1d95; }
+.compact-ui .home-cta-row { gap: 8px; }
+.compact-ui .btn-duel { padding: 8px 14px 9px; border-width: 3px; box-shadow: 0 5px 0 #4c1d95; }
+.compact-ui .btn-endless { box-shadow: 0 5px 0 #9a3412; }
 .compact-ui .btn-duel-ic { width: 28px; height: 28px; }
 .compact-ui .btn-duel-ic .ic { width: 16px; height: 16px; }
 .compact-ui .btn-duel-text b { font-size: 16px; }

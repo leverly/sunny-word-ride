@@ -7,6 +7,15 @@ import {
 // 路牌贴图的字号下限。释义最长是「（警报）响起；（食物）变质」这类多义项，
 // 牌面只有 2.4 个世界单位宽，靠缩字号换行放下，绝不允许裁字。
 const ANSWER_MIN_FS = 26;
+// 牌面字号上限：短释义（「未来」「谁的」）必须撑满牌面，而不是固定 74px。
+// 牌在 15 个世界单位外，字大小 ≈ 字号 / 贴图高度 × 牌高，字号小一半，
+// 字在屏幕上就真小一半 —— 骑行时看不清就只能停下来等它开到眼前。
+const ANSWER_MAX_FS_ZH = 186;
+const ANSWER_MAX_FS_EN = 216;
+// 贴图尺寸：比早期 512×360 更高，牌面物理高度随之变高（见 CARD_H），
+// 纵向给字留出空间，横向仍受车道间距离限制。
+const CARD_TEX_W = 512;
+const CARD_TEX_H = 440;
 // 艺术字只有 400 一档，字号小时比系统黑体细；同色描边把视觉重量补回来。
 const ANSWER_FONT = '"ZCOOL KuaiLe", "Baloo 2", "PingFang SC", system-ui, sans-serif';
 
@@ -36,8 +45,8 @@ function wrapCJK(ctx, text, maxWidth) {
  * 与上一版的区别：那时牌面只画车道形状，释义全靠底部 HTML 按钮。
  * 现在答案就长在这块牌上 —— 它是玩家唯一要看的东西，所以必须自己写清楚。
  */
-function drawOptionCard(option, laneIdx, state = 'idle', standing = false) {
-  return makeCanvasTexture(512, 360, (ctx, w, h) => {
+function drawOptionCard(option, laneIdx, state = 'idle', standing = false, stampChar = '撞') {
+  return makeCanvasTexture(CARD_TEX_W, CARD_TEX_H, (ctx, w, h) => {
     const laneHex = LANE_HEX[laneIdx];
 
     const bg = ctx.createLinearGradient(0, 0, 0, h);
@@ -48,10 +57,12 @@ function drawOptionCard(option, laneIdx, state = 'idle', standing = false) {
       bg.addColorStop(0, '#ffe2e2');
       bg.addColorStop(1, '#ffa8ae');
     } else if (state === 'crashed') {
-      // 撞过了但还没判定：比 wrong 淡一档，也不打勾打叉 ——
+      // 撞过了但还没判定：比 wrong 更"疼"一档，也不打勾打叉 ——
       // 这只是「这道不行」，不是「这题结束了」。
-      bg.addColorStop(0, '#f2e4e4');
-      bg.addColorStop(1, '#d8bcbc');
+      // 用高对比暗红而不是灰粉：灰粉和 eliminated 几乎同族，读起来像「禁用」，
+      // 孩子看不出这是刚刚撞上去的。
+      bg.addColorStop(0, '#c8453a');
+      bg.addColorStop(1, '#7d211a');
     } else if (state === 'eliminated') {
       bg.addColorStop(0, '#d7dde7');
       bg.addColorStop(1, '#9aa7b8');
@@ -74,7 +85,7 @@ function drawOptionCard(option, laneIdx, state = 'idle', standing = false) {
     ctx.fillStyle =
       state === 'correct' ? '#2ec46a' :
       state === 'wrong' ? '#ff595e' :
-      state === 'crashed' ? '#a86565' :
+      state === 'crashed' ? '#5f1510' :
       state === 'eliminated' ? '#64748b' : laneHex;
     ctx.fillRect(12, 12, w - 24, 26);
     ctx.restore();
@@ -89,9 +100,23 @@ function drawOptionCard(option, laneIdx, state = 'idle', standing = false) {
       state === 'selected' ? '#ffb703' :
       state === 'correct' ? '#1a8a4f' :
       state === 'wrong' ? '#c2410c' :
-      state === 'crashed' ? '#a86565' :
+      state === 'crashed' ? '#ffb3a8' :
       state === 'eliminated' ? '#64748b' : laneHex;
     ctx.stroke();
+
+    // 内阴影：撞痕卡叠一层「上下暗、中间亮」的渐变，看起来是凹进去的
+    if (state === 'crashed') {
+      ctx.save();
+      rrPath(ctx, 12, 12, w - 24, h - 24, 40);
+      ctx.clip();
+      const shade = ctx.createLinearGradient(0, 0, 0, h);
+      shade.addColorStop(0, 'rgba(255,255,255,0.22)');
+      shade.addColorStop(0.30, 'rgba(255,255,255,0)');
+      shade.addColorStop(1, 'rgba(40,0,0,0.42)');
+      ctx.fillStyle = shade;
+      ctx.fillRect(12, 12, w - 24, h - 24);
+      ctx.restore();
+    }
 
     // 左上角：形状 + 序号。形状是色觉障碍下的第二通道，序号对应键盘 1–4。
     const bx = 62;
@@ -107,7 +132,8 @@ function drawOptionCard(option, laneIdx, state = 'idle', standing = false) {
     ctx.fillText(`${LANE_MARKS[laneIdx] || '●'}`, bx, by + 1);
     ctx.font = '900 21px system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillStyle = state === 'eliminated' ? '#8b98a9' : '#8794a8';
+    ctx.fillStyle = state === 'eliminated' ? '#8b98a9'
+      : state === 'crashed' ? '#ffd6cc' : '#8794a8';
     ctx.fillText(String(laneIdx + 1), bx + 38, by + 1);
 
     // 释义 / 拼写字母块：英文拼写选项用粗圆体居中大字，中文用艺术字折行
@@ -117,35 +143,45 @@ function drawOptionCard(option, laneIdx, state = 'idle', standing = false) {
     const availH = h - 150;
     const maxRows = isEn ? 1 : 3;
 
-    let fs = isEn ? 108 : 74;
-    let lines = [];
-    if (isEn) {
-      for (; fs >= 42; fs -= 4) {
-        ctx.font = `800 ${fs}px "Baloo 2", system-ui, -apple-system, sans-serif`;
-        if (ctx.measureText(text).width <= availW) break;
+    // 字号：从「尽量大」往下试，而不是从 74px 开始只缩不放。
+    // 短释义（「未来」「谁的」）应该撑满牌面；只有多义项长释义才逐档缩小换行。
+    // 二分找到最大放得下的字号，再把最终折行算出来。
+    const fitsAt = (fs) => {
+      ctx.font = isEn
+        ? `800 ${fs}px "Baloo 2", system-ui, -apple-system, sans-serif`
+        : `400 ${fs}px ${ANSWER_FONT}`;
+      if (isEn) return ctx.measureText(text).width <= availW;
+      const ls = wrapCJK(ctx, text, availW);
+      return ls.length <= maxRows && ls.length * fs * 1.18 <= availH + fs * 0.3;
+    };
+    const maxFs = isEn ? ANSWER_MAX_FS_EN : ANSWER_MAX_FS_ZH;
+    let fs = maxFs;
+    if (!fitsAt(fs)) {
+      let lo = ANSWER_MIN_FS;
+      let hi = maxFs;
+      while (hi - lo > 4) {
+        const mid = Math.floor((lo + hi) / 2);
+        if (fitsAt(mid)) lo = mid; else hi = mid;
       }
-      ctx.font = `800 ${fs}px "Baloo 2", system-ui, -apple-system, sans-serif`;
-      lines = [text];
-    } else {
-      for (; fs >= ANSWER_MIN_FS; fs -= 2) {
-        ctx.font = `400 ${fs}px ${ANSWER_FONT}`;
-        lines = wrapCJK(ctx, text, availW);
-        if (lines.length <= maxRows && lines.length * fs * 1.18 <= availH + fs * 0.3) break;
-      }
-      ctx.font = `400 ${fs}px ${ANSWER_FONT}`;
-      lines = wrapCJK(ctx, text, availW);
+      fs = lo;
     }
+    ctx.font = isEn
+      ? `800 ${fs}px "Baloo 2", system-ui, -apple-system, sans-serif`
+      : `400 ${fs}px ${ANSWER_FONT}`;
+    const lines = isEn ? [text] : wrapCJK(ctx, text, availW);
 
-    ctx.fillStyle = state === 'eliminated' ? '#5b6779' : '#1f2544';
+    ctx.fillStyle = state === 'eliminated' ? '#5b6779'
+      : state === 'crashed' ? '#ffffff' : '#1f2544';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const lineH = fs * 1.18;
     const blockTop = by + 46 + Math.max(0, (availH - lines.length * lineH) / 2);
     lines.forEach((ln, i) => {
       const cy = blockTop + lineH * (i + 0.5);
-      // 描边先画：同色 0.9px，抵消艺术字偏细的笔画
-      ctx.lineWidth = isEn ? 1.2 : 0.9;
-      ctx.strokeStyle = ctx.fillStyle;
+      // 描边先画：同色 0.9px，抵消艺术字偏细的笔画。
+      // 撞痕卡是深红底 + 白字，描边改成暗红才不糊。
+      ctx.lineWidth = state === 'crashed' ? 1.4 : (isEn ? 1.2 : 0.9);
+      ctx.strokeStyle = state === 'crashed' ? 'rgba(70,10,6,0.85)' : ctx.fillStyle;
       ctx.strokeText(ln, w / 2, cy);
       ctx.fillText(ln, w / 2, cy);
     });
@@ -193,33 +229,25 @@ function drawOptionCard(option, laneIdx, state = 'idle', standing = false) {
       ctx.stroke();
     }
 
-    // 撞过了：右下角一个裂纹圆章，写「撞」而不是打叉。
+    // 撞过了：右下角一个浅底「撞」字圆章，而不是打叉。
     // 用✗会和判定后的错误态混淆 —— 孩子会以为这题已经结算完了。
+    // 暗红牌面上，浅底圆章 + 深红字对比最高；裂纹图形在这个尺寸下读不出含义。
     if (state === 'crashed') {
-      const cx = w - 68;
-      const cy = h - 68;
+      const cx = w - 72;
+      const cy = h - 72;
       ctx.beginPath();
-      ctx.arc(cx, cy, 36, 0, Math.PI * 2);
-      ctx.fillStyle = '#a86565';
+      ctx.arc(cx, cy, 44, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffd6cc';
       ctx.fill();
       ctx.lineWidth = 6;
-      ctx.strokeStyle = '#ffffff';
+      ctx.strokeStyle = '#7d211a';
       ctx.stroke();
 
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 7;
-      ctx.lineCap = 'round';
-      // 一道折线裂纹
-      ctx.beginPath();
-      ctx.moveTo(cx - 14, cy - 16);
-      ctx.lineTo(cx - 2, cy - 4);
-      ctx.lineTo(cx - 11, cy + 5);
-      ctx.lineTo(cx + 2, cy + 16);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(cx + 4, cy - 14);
-      ctx.lineTo(cx + 14, cy - 2);
-      ctx.stroke();
+      ctx.fillStyle = '#7d211a';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = `400 44px ${ANSWER_FONT}`;
+      ctx.fillText(stampChar, cx, cy + 2);
     }
   });
 }
@@ -264,6 +292,8 @@ function makeTreasureChest() {
 // 单位是世界 z（19 m/s 下 1 个单位 ≈ 0.05s）。
 const GATE_FADE_START = -9.2;
 const GATE_FADE_END = 1.6;
+// 撞栏回弹的时间轴（秒）：栏板先后退再弹回，超过这个时长就完全复位
+const RECOIL_DUR = 0.45;
 
 /** 过栏淡出 alpha：起点之前 1，终点之后 0，中间线性 */
 function gateFadeAlpha(z) {
@@ -345,8 +375,10 @@ export class WordGate {
       // 栏板比立柱间距窄一点，两侧露出柱子 —— 这是「栏」而不是「板」的关键
       const POST_SPAN = 2.62;
       const CARD_W = POST_SPAN - 0.26;
-      // 贴图是 512×360，保持同比例才不会被横向拉伸
-      const CARD_H = CARD_W / (512 / 360);
+      // 贴图和 CARD_TEX_W/H 同比例，才不会被拉伸。
+      // 高度取 440 而不是 360：同样的场景距离下，牌面越高、字越大；
+      // 宽度受车道间距限制，只能往纵向要可读性。
+      const CARD_H = CARD_W / (CARD_TEX_W / CARD_TEX_H);
       const BOTTOM_RAIL_Y = 0.72;                 // 下横杆：栏板悬空，底下能骑过去
       const CARD_BOTTOM = BOTTOM_RAIL_Y + 0.10;   // 栏板再抬一点，和下横杆之间留缝
       const POST_TOP = CARD_BOTTOM + CARD_H + 0.22;
@@ -414,7 +446,9 @@ export class WordGate {
       this.group.add(holder);
       this.panels.push({
         holder, card, cardMat, roadMat, roadPatch, option: opt, laneIdx: i, state: 'idle',
-        baseY: 0, cardY: card.position.y, cardZ: card.position.z, isShort, baseScale,
+        baseY: 0, cardY: card.position.y, cardZ: card.position.z, cardRotX: card.rotation.x, isShort, baseScale,
+        // 撞栏回弹的时间轴（markCrashed 从 0 开始，> RECOIL_DUR 表示静止）
+        recoilAge: 99,
         // 地面色块的当前不透明度：它自己会呼吸/衰减，过栏淡出时再统一乘 alpha，
         // 所以先记在这里，不直接写进材质（否则淡出会被下一帧的呼吸覆盖）
         roadOpacity: 0.42,
@@ -467,18 +501,25 @@ export class WordGate {
    * 标记某条道「撞过了」：跳错时用。
    *
    * 与 reveal 的关键区别是不揭示正解 —— 撞栏后玩家还要重新选，
-   * 这时把正确答案画出来等于直接送分。所以只把撞上的那一条画成灰败状态，
+   * 这时把正确答案画出来等于直接送分。所以只把撞上的那一条画成失败状态，
    * 其余三条保持原样，正解仍然要自己判断。
+   *
+   * @param {number} laneIdx 撞上的车道
+   * @param {string} [stampChar] 圆章里的字：撞栏「撞」，超时「超」
    */
-  markCrashed(laneIdx) {
+  markCrashed(laneIdx, stampChar = '撞') {
     if (this.resolved) return;
     const p = this.panels[laneIdx];
     if (!p) return;
     this.crashedLanes.add(laneIdx);
     p.state = 'crashed';
+    p.stampChar = stampChar;
+    // 回弹从这一帧开始：栏板向后退 + 后仰 + 压扁，再弹回原位。
+    // 纯换贴图读不出「撞」，动一下才读得出。超时不是撞击，不回弹。
+    if (stampChar === '撞') p.recoilAge = 0;
     p.cardMat.map?.dispose();
     // 撞的就是玩家脚下这条，所以带 standing：撞痕配色 + 金色粗边
-    p.cardMat.map = drawOptionCard(p.option, laneIdx, 'crashed', true);
+    p.cardMat.map = drawOptionCard(p.option, laneIdx, 'crashed', true, stampChar);
     p.cardMat.needsUpdate = true;
   }
 
@@ -517,7 +558,7 @@ export class WordGate {
       if (p.state !== nextState) {
         p.state = nextState;
         p.cardMat.map?.dispose();
-        p.cardMat.map = drawOptionCard(p.option, i, nextState, i === laneIdx);
+        p.cardMat.map = drawOptionCard(p.option, i, nextState, i === laneIdx, p.stampChar || '撞');
         p.cardMat.needsUpdate = true;
       }
     });
@@ -533,6 +574,12 @@ export class WordGate {
         : (i === chosenLane || this.crashedLanes.has(i)) ? 'wrong'
           : this.eliminatedLanes.has(i) ? 'eliminated' : 'idle';
       p.state = st;
+      // 撞栏回弹可能还没走完题就被重跳通过了：结算前必须把栏板摆回原位，
+      // 否则判定后的卡会永远歪着。
+      p.recoilAge = 99;
+      p.card.position.z = p.cardZ;
+      p.card.rotation.x = p.cardRotX;
+      p.card.scale.set(1, 1, 1);
       p.cardMat.map?.dispose();
       p.cardMat.map = drawOptionCard(p.option, i, st);
       p.cardMat.needsUpdate = true;
@@ -593,6 +640,22 @@ export class WordGate {
         p.card.position.y = p.cardY
           + (p.state === 'crashed' ? 0 : Math.sin(time * 2.6 + i * 1.1) * 0.035);
         p.roadOpacity = 0.42;
+
+        // 撞栏回弹：栏板先沿法线后退、后仰、压扁，再带一点过冲弹回原位。
+        // 阻尼正弦（衰减 + 振荡）比线性回位更像「被撞了一下」。
+        if (p.recoilAge < RECOIL_DUR) {
+          p.recoilAge += dt;
+          const a = Math.min(RECOIL_DUR, p.recoilAge);
+          const k = Math.exp(-a * 9) * Math.cos(a * 26);   // 1 → 0，一次过冲
+          p.card.position.z = p.cardZ - 0.34 * k;
+          p.card.rotation.x = p.cardRotX + 0.09 * k;
+          p.card.scale.set(1 + 0.05 * k, 1 - 0.10 * Math.max(0, k), 1);
+          if (p.recoilAge >= RECOIL_DUR) {
+            p.card.position.z = p.cardZ;
+            p.card.rotation.x = p.cardRotX;
+            p.card.scale.set(1, 1, 1);
+          }
+        }
       }
     });
 
@@ -644,6 +707,39 @@ function makeStarGeo() {
   return geo;
 }
 
+/**
+ * 生命道具的心形。
+ *
+ * 用 SVG 里那条标准心形路径的控制点（viewBox 24）按 0.071 缩到约
+ * 1.4 × 1.3 个世界单位，再整体居中。心形不是几何体拼出来的：
+ * 两个圆瓣 + 一个尖底，拼装出来的接缝在路面上会很明显。
+ */
+function makeHeartGeo() {
+  const s = new THREE.Shape();
+  const K = 0.071;
+  // SVG 的 y 轴向下，three 的 y 轴向上，同时把中心挪到 (12, 12.2)
+  const P = (x, y) => [(x - 12) * K, (12.2 - y) * K];
+  s.moveTo(...P(12, 21.35));
+  s.lineTo(...P(10.55, 20.03));
+  s.bezierCurveTo(...P(5.4, 15.36), ...P(2, 12.28), ...P(2, 8.5));
+  s.bezierCurveTo(...P(2, 5.42), ...P(4.42, 3), ...P(7.5, 3));
+  s.bezierCurveTo(...P(9.24, 3), ...P(10.91, 3.81), ...P(12, 5.09));
+  s.bezierCurveTo(...P(13.09, 3.81), ...P(14.76, 3), ...P(16.5, 3));
+  s.bezierCurveTo(...P(19.58, 3), ...P(22, 5.42), ...P(22, 8.5));
+  s.bezierCurveTo(...P(22, 12.28), ...P(18.6, 15.36), ...P(13.45, 20.04));
+  s.lineTo(...P(12, 21.35));
+  const geo = new THREE.ExtrudeGeometry(s, {
+    depth: 0.2,
+    bevelEnabled: true,
+    bevelThickness: 0.05,
+    bevelSize: 0.04,
+    bevelSegments: 2,
+    curveSegments: 14,
+  });
+  geo.center();
+  return geo;
+}
+
 export class TrackExtras {
   constructor(scene, getCurve = () => ({ x: 0, y: 0 })) {
     this.scene = scene;
@@ -653,9 +749,21 @@ export class TrackExtras {
     this.boostPads = [];
     this.cones = [];
     this.barriers = [];
+    this.hearts = [];
 
     this.starGeo = makeStarGeo();
     this.starMat = toonMat(0xffd93d, { emissive: 0xffaa00, emissiveIntensity: 0.45 });
+
+    // 生命道具：粉色心 + 一圈白色光环。光环让它在彩色场景里也能被一眼看见。
+    this.heartGeo = makeHeartGeo();
+    this.heartMat = toonMat(0xff4d79, { emissive: 0xff2a5c, emissiveIntensity: 0.5 });
+    this.heartRingGeo = new THREE.TorusGeometry(0.84, 0.035, 8, 28);
+    this.heartRingMat = new THREE.MeshBasicMaterial({
+      color: 0xfff3f8,
+      transparent: true,
+      opacity: 0.6,
+      depthWrite: false,
+    });
   }
 
   _place(obj, x, y, z) {
@@ -670,11 +778,13 @@ export class TrackExtras {
     this.boostPads.forEach((b) => this.scene.remove(b.mesh));
     this.cones.forEach((c) => this.scene.remove(c.mesh));
     this.barriers.forEach((b) => this.scene.remove(b.mesh));
+    this.hearts.forEach((h) => this.scene.remove(h.mesh));
     this.stars = [];
     this.ramps = [];
     this.boostPads = [];
     this.cones = [];
     this.barriers = [];
+    this.hearts = [];
   }
 
   spawnStarLine(laneIdx, startZ, count = 4, arcHigh = false) {
@@ -691,6 +801,29 @@ export class TrackExtras {
       this.scene.add(mesh);
       this.stars.push({ mesh, laneIdx, x: LANE_X[laneIdx], baseX: LANE_X[laneIdx], y, baseY: y, z, collected: false });
     }
+  }
+
+  /**
+   * 无限模式的生命道具：粉心 + 光环，悬在车道中央。
+   * 碰到就 +1 条命（见 TrackExtras.update 的 onHeart）。
+   */
+  spawnHeart(laneIdx, z) {
+    const group = new THREE.Group();
+    const heart = new THREE.Mesh(this.heartGeo, this.heartMat);
+    heart.castShadow = true;
+    group.add(heart);
+
+    const ring = new THREE.Mesh(this.heartRingGeo, this.heartRingMat);
+    ring.position.z = -0.2;
+    group.add(ring);
+
+    this._place(group, LANE_X[laneIdx], 1.15, z);
+    this.scene.add(group);
+    this.hearts.push({
+      mesh: group, laneIdx,
+      x: LANE_X[laneIdx], baseX: LANE_X[laneIdx],
+      y: 1.15, baseY: 1.15, z, collected: false,
+    });
   }
 
   spawnRamp(laneIdx, z) {
@@ -822,6 +955,7 @@ export class TrackExtras {
     const {
       targetLane = 1,
       onStar = () => {},
+      onHeart = () => {},
       onRamp = () => {},
       onBoostPad = () => {},
       onConeJump = () => {},
@@ -852,6 +986,30 @@ export class TrackExtras {
       if (s.z > 3.5) {
         this.scene.remove(s.mesh);
         this.stars.splice(i, 1);
+      }
+    }
+
+    // 1b. Life hearts（无限模式）：和星星一样的拾取窗口，但悬得更高一点，
+    // 老远就能看见这局还有没有续命机会。
+    for (let i = this.hearts.length - 1; i >= 0; i--) {
+      const h = this.hearts[i];
+      h.z += dz;
+
+      const off = getCurveOffset(h.z, curveX, curveY);
+      h.mesh.position.set(h.x + off.x, h.y + off.y + Math.sin(time * 4 + i) * 0.2, h.z);
+      h.mesh.rotation.y = time * 2.4 + i * 0.4;
+
+      if (!h.collected && Math.abs(h.z) < 1.9 && Math.abs(h.x - riderX) < 1.55 && Math.abs(h.y - (riderY + 0.9)) < 2.4) {
+        h.collected = true;
+        this.scene.remove(h.mesh);
+        this.hearts.splice(i, 1);
+        onHeart(h.x, h.y);
+        continue;
+      }
+
+      if (h.z > 3.5) {
+        this.scene.remove(h.mesh);
+        this.hearts.splice(i, 1);
       }
     }
 
@@ -979,21 +1137,40 @@ export class VfxSystem {
     this.trailTimer = 0;
   }
 
-  burst(x, y, z, count = 28, palette = [0xffd166, 0xff595e, 0x2ec46a, 0x38b6ff, 0xc77dff]) {
+  /**
+   * 粒子爆发。默认是「答对彩纸」——向上喷射、越远越好。
+   *
+   * 撞击要的是反过来的东西：贴地、短命、带一点重力下沉的尘土。
+   * opts 就是为了这个（也顺便让彩纸的初速/大小可调）。
+   *
+   * @param {object} [opts]
+   * @param {number} [opts.up=3.5]        初始向上速度
+   * @param {number} [opts.upSpread=6.5]  向上速度的随机增量
+   * @param {number} [opts.out=6.5]       水平散射速度
+   * @param {number} [opts.vz=-2]         初始前后速度
+   * @param {number} [opts.size=1]        粒子大小倍率
+   * @param {number} [opts.life=1]        寿命（秒）
+   */
+  burst(x, y, z, count = 28, palette = [0xffd166, 0xff595e, 0x2ec46a, 0x38b6ff, 0xc77dff], opts = {}) {
+    const {
+      up = 3.5, upSpread = 6.5, out = 6.5, vz = -2, size = 1, life = 1,
+    } = opts;
     for (let i = 0; i < count; i++) {
       const col = palette[i % palette.length];
       const mesh = new THREE.Mesh(this.pGeo, new THREE.MeshBasicMaterial({ color: col }));
       mesh.position.set(x, y, z);
       this.scene.add(mesh);
       const angle = Math.random() * Math.PI * 2;
-      const spd = 2.5 + Math.random() * 6.5;
+      const spd = (out * 0.38) + Math.random() * out;
+      const ttl = life * (0.75 + Math.random() * 0.45);
       this.particles.push({
         mesh,
         vx: Math.cos(angle) * spd,
-        vy: 3.5 + Math.random() * 6.5,
-        vz: Math.sin(angle) * spd - 2,
-        life: 0.75 + Math.random() * 0.45,
-        maxLife: 1.0,
+        vy: up + Math.random() * upSpread,
+        vz: Math.sin(angle) * spd + vz,
+        life: ttl,
+        maxLife: ttl,
+        size,
       });
     }
   }
@@ -1021,7 +1198,7 @@ export class VfxSystem {
       p.mesh.rotation.x += 8 * dt;
       p.mesh.rotation.y += 6 * dt;
       const s = Math.max(0.01, p.life / p.maxLife);
-      p.mesh.scale.setScalar(s);
+      p.mesh.scale.setScalar(s * (p.size || 1));
     }
 
     this.trailTimer += dt;

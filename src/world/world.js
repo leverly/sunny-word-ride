@@ -86,7 +86,13 @@ export class World3D {
     this.camX = 0;
     this.camY = 3.2;
     this.camRoll = 0;
-    this.camShake = 0;
+    // 镜头震动：幅度（世界单位）、剩余时间、总时长、方向翻滚。
+    // 旧的 camShake 只靠 2.2/s 衰减，0.2 幅度 80ms 就没了 —— 等于没震。
+    this.shakeAmp = 0;
+    this.shakeTime = 0;
+    this.shakeDur = 0.2;
+    this.shakeRoll = 0;
+    this.shakeEnv = 0;
     this.curveX = 0;
     this.curveY = 0;
 
@@ -151,8 +157,22 @@ export class World3D {
     gate.dispose(this.scene);
   }
 
-  shake(amount = 0.25) {
-    this.camShake = Math.max(this.camShake, amount);
+  /**
+   * 镜头震动。
+   *
+   * @param {number} amount   幅度（世界单位），撞击用 0.4–0.55，答对用 0.08
+   * @param {object} [opts]
+   * @param {number} [opts.duration=0.2] 持续秒数
+   * @param {number} [opts.roll=0]       方向性翻滚（弧度），撞击时让镜头歪一下
+   */
+  shake(amount = 0.25, { duration = 0.2, roll = 0 } = {}) {
+    const continuing = this.shakeTime > 0;
+    // 正在衰减的震动还没走完时，只叠加更强的；从静止开始则完全用新的参数，
+    // 否则一次大撞之后每个小答对都会继承 0.5 的幅度。
+    this.shakeAmp = continuing ? Math.max(this.shakeAmp, amount) : amount;
+    this.shakeDur = continuing ? Math.max(this.shakeDur, duration) : duration;
+    this.shakeTime = this.shakeDur;
+    this.shakeRoll = continuing && Math.abs(this.shakeRoll) > Math.abs(roll) ? this.shakeRoll : roll;
   }
 
   update(dt, time, rideState) {
@@ -163,6 +183,7 @@ export class World3D {
       dashing = false,
       inspect = false,
       onStar = () => {},
+      onHeart = () => {},
       onRamp = () => {},
       onBoostPad = () => {},
       onConeJump = () => {},
@@ -233,7 +254,7 @@ export class World3D {
         dt, time, speed, this.curveX, this.curveY,
         this.riderX, this.rider.jumpY,
         {
-          targetLane, onStar, onRamp, onBoostPad, onConeJump, onConeBump, onBarrierHit, onBarrierJump,
+          targetLane, onStar, onHeart, onRamp, onBoostPad, onConeJump, onConeBump, onBarrierHit, onBarrierJump,
         },
       );
     }
@@ -241,9 +262,19 @@ export class World3D {
     this.vfx.update(dt, Math.max(visualSpeed, 6), this.riderX, this.rider.jumpY, fever || dashing);
 
     // Camera positioning per mode
-    this.camShake = Math.max(0, this.camShake - dt * 2.2);
-    const sx = (Math.random() - 0.5) * this.camShake;
-    const sy = (Math.random() - 0.5) * this.camShake;
+    //
+    // 撞击震动：位置抖动 + 方向翻滚，包络用 time^1.5 收尾。
+    // 幅度/时长由调用方给（见 shake()），越小越快停；不再用固定 2.2/s 衰减，
+    // 那会让「撞上」只抖两三帧，肉眼直接漏掉。
+    if (this.shakeTime > 0) {
+      this.shakeTime = Math.max(0, this.shakeTime - dt);
+      this.shakeEnv = Math.pow(this.shakeTime / Math.max(0.01, this.shakeDur), 1.5);
+    } else {
+      this.shakeEnv = 0;
+    }
+    const sx = (Math.random() - 0.5) * this.shakeAmp * this.shakeEnv;
+    const sy = (Math.random() - 0.5) * this.shakeAmp * 0.7 * this.shakeEnv;
+    const shakeRoll = Math.sin(time * 42) * this.shakeRoll * this.shakeEnv;
 
     if (isGarage) {
       // Hero close-up showcase in 3D Garage (shifted left so right panel stays clear)
@@ -308,7 +339,7 @@ export class World3D {
         ((1.55 + this.rider.jumpY * 0.25) * (1 - ins) + 0.75 * ins) * frameZoom,
         -16 * frameZoom,
       );
-      this.camera.rotation.z += this.camRoll;
+      this.camera.rotation.z += this.camRoll + shakeRoll;
     }
   }
 

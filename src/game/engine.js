@@ -99,6 +99,20 @@ const PREJUMP_MAX_Z = -35;
 // 每局单词数：一局固定 15 个词（约 2–3 分钟，契合小学生注意力甜蜜点）
 export const ROUND_SIZE = 15;
 
+// ── 无限模式 ──
+//
+// 只有一条命：答错一次扣一条，命耗尽这局就结束。路面偶尔摆一颗心，
+// 捡到 +1 条命（有上限，避免无限续命）。题目不设总量 —— 从整本词库
+// 连续出题，只排除最近出过的词，所以「单词题目无限、覆盖全部单词」。
+export const ENDLESS_START_LIVES = 1;
+const ENDLESS_MAX_LIVES = 9;
+const ENDLESS_BATCH = 40;             // 一次补多长的出题队列
+const ENDLESS_RECENT = 40;            // 最近多少题不重复
+// 续命机会的节奏：每 60 秒游戏时间才摆一颗心（开局先给一次），
+// 而不是每道题都掷骰子 —— 按题给的时候大约十几秒就一颗，命根本不值钱。
+const ENDLESS_HEART_INTERVAL = 60;
+const ENDLESS_END_DELAY = 1.9;        // 命耗尽后停多久再弹结算
+
 // ── 比赛本位：耗时 ──
 //
 // 现在一局的成绩就是「完成 30 题一共花了多少秒」，越短越强。
@@ -167,6 +181,16 @@ export class RideEngine {
     // 预跳排队：行驶中提前按了跳，到起跳线自动起跳（见 jump()）
     this.pendingJump = false;
 
+    // ── 撞击的「第一拍」──
+    //
+    // impactStop > 0 时世界几乎停住（0.06×），让撞击真正被看见：先有动能，
+    // 再冻结/退回。撞栏的栏板退回动作也推迟到这一拍结束（pendingGateReturn），
+    // 否则「撞上」和「牌被抽走」是同一帧，看起来像没撞到东西。
+    this.impactStop = 0;
+    this.pendingGateReturn = null;
+    // 本局是否已经讲过「撞栏了怎么办」：教学只说一次，之后只报事件。
+    this.crashTaught = false;
+
     this.countdownTimer = 0;
     this.lastCountdownNum = 4;
     this.nextGateDelay = 0;
@@ -178,6 +202,17 @@ export class RideEngine {
     // 两者共用同一个目标区间，才不会一个往东一个往西。
     this.recent = [];      // 最近的作答结果
     this.dda = 0;          // -1 .. +1，0 = 标称难度
+
+    // ── 无限模式 ──
+    this.endless = false;
+    this.lives = ENDLESS_START_LIVES;
+    this.maxLives = ENDLESS_MAX_LIVES;
+    this.endlessQueue = [];     // 还没出题的词
+    this._endlessRecent = [];   // 最近出过的词 id（避免连续重复）
+    this.endlessEndTimer = 0;   // > 0：命已耗尽，正在等待结算
+    this.endlessFatal = false;  // 本局是否结束在「致命的那一题」上
+    this.nextHeartAt = 0;       // 下一次允许摆生命道具的局内时间（秒）
+    this.difficulty = 0.45;     // 本局出题难度（无限模式逐题出题时要用）
 
     // ── 当场救赎：答错的词 3 题后重现 ──
     this.redemptions = []; // [{ wordItem, at }]
@@ -192,6 +227,8 @@ export class RideEngine {
     this.worldCfg = worldCfg;
     this.lastOpts = { ...opts };
     this.isDuel = Boolean(opts.duel);
+    // 无限模式与分屏对战互斥：对战要两边同题同量，无限没有终点。
+    this.endless = Boolean(opts.endless) && !this.isDuel;
     this.silent = Boolean(opts.silent);
     // 分屏对战不写共享学习进度：两个玩家同时答同一批词，
     // 会把同一个词的 Leitner 盒子推两次、错题也按两人叠加，进度会失真。
@@ -205,11 +242,22 @@ export class RideEngine {
     // 题目来自当前选中的词库，与场景主题解耦。普通局 15 词。
     this.bank = this.store.currentBank;
     const count = opts.count || ROUND_SIZE;
-    // 跨局自适应难度：单人对局与分屏对战各用各的（见 store.getDifficulty）。
+    // 跨局自适应难度：单人 / 分屏对战 / 无限模式各用各的（见 store.getDifficulty）。
+    // 无限模式单独一档：一局出错就结束，准确率尺度和固定 15 题不同，
+    // 混进 'solo' 会让一局早死把普通局的难度也拉低。
+    const modeKey = this.isDuel ? 'duel' : this.endless ? 'endless' : 'solo';
     const difficulty = typeof opts.difficulty === 'number'
       ? Math.max(0, Math.min(1, opts.difficulty))
-      : (this.store.getDifficulty?.(this.isDuel ? 'duel' : 'solo') ?? 0.45);
-    if (Array.isArray(opts.questions) && opts.questions.length) {
+      : (this.store.getDifficulty?.(modeKey) ?? 0.45);
+    this.difficulty = difficulty;
+
+    if (this.endless) {
+      // 无限模式：不预生成题单，开局后逐题从队列里取（见 _nextEndlessQuestion）。
+      this.questions = [];
+      this.isDrill = false;
+      this.endlessQueue = [];
+      this._endlessRecent = [];
+    } else if (Array.isArray(opts.questions) && opts.questions.length) {
       // 双人对战：题目由 DuelMatch 统一生成，这里只接自己那一份次序。
       // 每个引擎必须拿独立的数组 —— 局内救赎会替换数组槽位。
       this.questions = opts.questions.slice();
@@ -264,13 +312,23 @@ export class RideEngine {
     this.obstacleSlow = 0;
     this.blockedObstacle = null;
     this.pendingJump = false;
+    this.impactStop = 0;
+    this.pendingGateReturn = null;
+    this.crashTaught = false;
     this.history = [];
     this.nextGateDelay = 0;
+
+    // 无限模式：生命从 1 条重新开始，等待结算的计时也要清掉
+    this.lives = ENDLESS_START_LIVES;
+    this.endlessEndTimer = 0;
+    this.endlessFatal = false;
+    // 开局先给一次续命机会（t = 0），之后每 60 秒一次
+    this.nextHeartAt = 0;
 
     this.recent = [];
     // 局内节奏从「上一局学到的难度」出发，而不是每次都从 0 开始：
     // 否则每局前 5 题都要重新摸索一遍孩子的水平，开局总是过难或过易。
-    this.dda = opts.dda ?? ((this.store.getDifficulty?.(this.isDuel ? 'duel' : 'solo') ?? 0.45) - 0.45) * 1.2;
+    this.dda = opts.dda ?? (difficulty - 0.45) * 1.2;
     this.redemptions = [];
 
     this.phase = 'approach';
@@ -296,6 +354,8 @@ export class RideEngine {
 
   pause() {
     if (this.state === 'riding') {
+      // 生命耗尽后的结算等待不接受暂停：马上就要弹结算，暂停只会多一层遮罩
+      if (this.endlessEndTimer > 0) return;
       this.state = 'paused';
       this._clearSpeakTimers();
       if (!this.noBgm) this.sound.stopBgm();
@@ -317,6 +377,8 @@ export class RideEngine {
     if (!this.noBgm) this.sound.stopBgm();
     this.world3d.clearEntities();
     this.activeGate = null;
+    this.impactStop = 0;
+    this.pendingGateReturn = null;
   }
 
   /** 重开上一局（暂停页 / 结算页的「再骑一局」）：保留题量与对战配置 */
@@ -366,11 +428,24 @@ export class RideEngine {
     return 1 - this.dda * 0.18;
   }
 
+  /**
+   * 撞击用镜头震动：开了「减弱动效」时只保留 20% 幅度（WCAG 2.3.3）。
+   * 答对的小震动不走这里，它本来就只有 0.08。
+   */
+  _impactShake(amount, opts) {
+    const scale = this.store?.reducedMotion ? 0.2 : 1;
+    this.world3d.shake(amount * scale, opts);
+  }
+
   get currentSpeed() {
     if (this.state !== 'riding') return 0;
+    // 无限模式生命耗尽：结算前的最后一两秒原地停住，让正解留在画面里。
+    if (this.endlessEndTimer > 0) return 0;
+    // 撞击顿帧：撞上那一瞬世界几乎停住（约 0.1 秒），先让「撞」被看见，
+    // 再进入冻结（答题）或减速。必须排在 await 判断之前，否则冻结会吃掉这一拍。
+    if (this.impactStop > 0) return this.baseSpeed * 0.06;
     // 停在栏前或撞上障碍物挡路：世界冻结（必须换道绕开障碍，或选对车道才能通行）。
-    // 判定后也不立刻起步：camHold 期间保持静止，让正解栏板留在画面里看清，
-    // 否则骑手会边冲边把变绿的那一块压住。
+    // 判定后也不立刻起步：camHold 期间保持静止，让正解栏板留在画面里看清。
     if (this.phase === 'await' || this.camHold > 0 || this.blockedObstacle) return 0;
 
     let spd = this.baseSpeed * this.ddaSpeedMul;
@@ -484,7 +559,11 @@ export class RideEngine {
    */
   _crashGate(gate, opts = {}) {
     const laneIdx = this.lane;
-    gate.markCrashed(laneIdx);
+    const timedOut = Boolean(opts.timedOut);
+    const firstCrashOfRound = !this.crashTaught;
+    const attemptSec = Math.min(this.qTimer, this.timeLimit);
+    this.crashTaught = true;
+    gate.markCrashed(laneIdx, timedOut ? '超' : '撞');
 
     // 错题只记一次：第一次撞进错题本，之后再撞同题不重复记。
     if (!gate.crashPenalized) {
@@ -497,29 +576,101 @@ export class RideEngine {
       this.feverCharge = 0;
     }
 
-    // 题不解算，也不往前推：保持停靠线位置，世界冻结，直到玩家换到正确车道
-    const stopZ = stopLine();
-    if (gate.z > stopZ + 0.05) {
-      gate.returnToStop = stopZ;
-    } else {
-      gate.z = stopZ;
-      gate.returnToStop = null;
-    }
+    // 无限模式：每一次撞栏 / 超时都扣一条命。不是「每道题扣一次」——
+    // 同一道题反复猜，每次猜错都要付出代价，这才对得上「一条命一次机会」。
+    if (this.endless) this.lives = Math.max(0, this.lives - 1);
+    const outOfLives = this.endless && this.lives <= 0;
 
+    // 题不解算，也不往前推：世界冻结，直到玩家换到正确车道。
     this.phase = 'await';
     this.qTimer = 0;
     this.clearTimer = 0;
     this.pendingJump = false;
     this.world3d.rider.landNow();
     this.world3d.rider.triggerWobble();
-    this.world3d.shake(0.2);
-    this.sound.playWrong();
-    if (opts.timedOut) {
+
+    if (timedOut) {
+      // 超时不是物理撞击：不抖镜头、不扬尘、不顿帧，也不会有栏板被「撞退」
+      // 的那一拍。只用琥珀色胶囊 + 秒表说清楚发生了什么。
+      this.sound.playWrong();
       this._speakCurrentWord();
-      this.cb.onFloatingText('时间到啦！换条道找到正确答案', '#e11d48');
     } else {
-      this.cb.onFloatingText('答错啦！停在原地，换条道再试', '#e11d48');
+      // 撞栏：三拍。
+      //   拍 1 顿帧 + 强震动 + 方向翻滚 + 贴地尘土；
+      //   拍 2 栏板回弹（由 WordGate.markCrashed 启动）；
+      //   拍 3 短句胶囊（一次性教学）。
+      // 退回停靠线要等顿帧结束才执行（见 update 的 impactStop），
+      // 否则「撞上」和「牌被抽走」是同一帧，看起来像没撞到东西。
+      this.pendingGateReturn = { gate, stopZ: stopLine() };
+      this.impactStop = Math.max(this.impactStop, 0.13);
+
+      // 翻滚方向 = 从当前车道往正解方向歪，身体能感觉到「撞偏了哪边」。
+      const dir = Math.sign(gate.question.answerIndex - laneIdx) || 1;
+      this._impactShake(0.5, { duration: 0.42, roll: -dir * 0.05 });
+      this.world3d.vfx.burst(LANE_X[laneIdx], 1.1, -2.2, 16,
+        [0xefe6d6, 0xd8c7ac, 0xa9554b, 0x7a3e36],
+        { up: 0.6, upSpread: 1.8, out: 3.4, vz: -1.2, size: 0.55, life: 0.5 });
+      this.sound.playWrong();
     }
+
+    // 文字退成第二通道：短句 + 一次性教学。
+    // 之前是一整句「答错啦！停在原地，换条道再试」压在屏幕下方 —— 玩家
+    // 这时眼睛在路面选新道，根本不会去读。长解释只在本局第一次出现。
+    let feedback;
+    if (this.endless) {
+      feedback = {
+        correct: false,
+        tone: timedOut ? 'time' : 'hit',
+        icon: timedOut ? 'ic-stopwatch' : 'ic-heart',
+        title: outOfLives ? '生命耗尽' : '生命 -1',
+        // 还有命：告诉他剩几条、继续换道；没命了：把正解写清楚再结算
+        detail: outOfLives
+          ? `正解 ${gate.question.wordItem.zh}`
+          : `${this.lives} 条命 · 换条道再跳`,
+      };
+      this.cb.onFloatingText?.('生命 -1', '#ff5c8a');
+    } else if (timedOut) {
+      feedback = {
+        correct: false,
+        tone: 'time',
+        icon: 'ic-stopwatch',
+        title: '超时了',
+        detail: firstCrashOfRound ? '换条道找到正确答案' : '',
+      };
+    } else {
+      feedback = {
+        correct: false,
+        tone: 'hit',
+        icon: 'ic-bolt',
+        title: '撞上了',
+        detail: firstCrashOfRound ? '换条道，再跳一次' : '',
+      };
+    }
+    this.cb.onFeedback?.(feedback);
+
+    if (outOfLives) {
+      // 最后一撞：把正解亮出来（结算前还能看一眼答案），这一题计入本局，
+      // 然后原地停住等结算 —— 别让世界继续滚，那会像什么都没发生。
+      gate.reveal(laneIdx);
+      this.phase = 'resolved';
+      this.pendingGateReturn = null;
+      this.impactStop = Math.max(this.impactStop, 0.1);
+      this.camHold = Math.max(this.camHold, ENDLESS_END_DELAY * 0.8);
+      this.history.push({
+        wordItem: gate.question.wordItem,
+        correct: false,
+        picked: gate.firstCrashPicked || gate.question.options[laneIdx]?.label,
+        ms: Math.round(attemptSec * 1000),
+        mode: gate.question.mode,
+      });
+      this.endlessFatal = true;
+      this.endlessEndTimer = ENDLESS_END_DELAY;
+      this.nextGateDelay = 0;
+      this.cb.onAnswerPhase?.('resolved');
+      this.cb.onHudUpdate(this.getHudState());
+      return;
+    }
+
     this.cb.onAnswerPhase?.('await');
   }
 
@@ -552,6 +703,10 @@ export class RideEngine {
    */
   jump() {
     if (this.state !== 'riding' || !this.activeGate) return false;
+
+    // 撞击顿帧是表演时间：这 0.1 秒不接输入，否则玩家会以为「按了没反应」
+    // 再连按，撞栏提示就变成噪音。
+    if (this.impactStop > 0) return false;
 
     if (this.blockedObstacle) {
       this.world3d.rider.triggerWobble();
@@ -683,17 +838,76 @@ export class RideEngine {
   }
 
   /**
+   * 无限模式：补一批候选词进队列。
+   *
+   * 出题队列不是「把整本词库一次性排好」：那样每个孩子都会从同一个词开始。
+   * 这里按记忆曲线和难度取一批（pickStudyWords），并跳过最近出过的词，
+   * 队列见底再补 —— 于是整本词库会被一轮轮轮着考，且不会连续考同一个词。
+   */
+  _refillEndlessQueue() {
+    const words = this.bank?.words?.length ? this.bank.words : this.store.examWords;
+    if (!words.length) return;
+
+    const taken = new Set([...this._endlessRecent, ...this.endlessQueue.map((w) => w.id)]);
+    let picked = pickStudyWords(words, this.store, ENDLESS_BATCH, 8, this.difficulty)
+      .filter((w) => !taken.has(w.id));
+
+    // 低难度时 pickStudyWords 会一直从「巩固窗口」里取，窗口外的词可能
+    // 全被最近出过的词占满 —— 那就从整本词库里随机补，保证题目永远接得上。
+    if (picked.length < ENDLESS_BATCH) {
+      const have = new Set(picked.map((w) => w.id));
+      const rest = words.filter((w) => !taken.has(w.id) && !have.has(w.id));
+      for (let i = rest.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [rest[i], rest[j]] = [rest[j], rest[i]];
+      }
+      picked = picked.concat(rest.slice(0, ENDLESS_BATCH - picked.length));
+    }
+
+    this.endlessQueue.push(...picked);
+  }
+
+  /** 取下一道无限模式的题（字典序/队列都空了就返回 null，由调用方收尾） */
+  _nextEndlessQuestion() {
+    for (let tries = 0; tries < 12; tries++) {
+      if (this.endlessQueue.length < 4) this._refillEndlessQueue();
+      const item = this.endlessQueue.shift();
+      if (!item) return null;
+
+      // 最近出过的词记一个「黑名单」窗口，窗口之外照常轮回来
+      this._endlessRecent.push(item.id);
+      if (this._endlessRecent.length > ENDLESS_RECENT) {
+        this._endlessRecent.splice(0, this._endlessRecent.length - ENDLESS_RECENT);
+      }
+
+      // 干扰项池用整场考试：无限模式不限定在小词表里，选项不能越出这套词
+      const q = buildQuestion(item, this.store.examWords, this.store, { difficulty: this.difficulty });
+      if (q && q.options?.length >= 2) return q;
+      // 极少数词凑不齐选项（如短语的拼写题）：跳过，别让这一帧卡住
+    }
+    return null;
+  }
+
+  /**
    * 换车道没有次数限制，但作答期间不许再「冲刺跳过题目」——
    * 旧版的冲刺是给边骑边答挤出读题时间用的，现在车会停下等，用不上了。
    */
   _spawnNextGate() {
-    if (this.qIndex >= this.questions.length) {
+    if (this.endless) {
+      // 无限模式：每一题都是现取的，整本词库可以一直考下去
+      const next = this._nextEndlessQuestion();
+      if (!next) {
+        this._finishRound();
+        return;
+      }
+      this.questions.push(next);
+    } else if (this.qIndex >= this.questions.length) {
       this._finishRound();
       return;
     }
 
     const q = this.questions[this.qIndex];
-    const isBoss = this.qIndex === this.questions.length - 1;
+    const isBoss = !this.endless && this.qIndex === this.questions.length - 1;
     const gate = this.world3d.spawnGate(q, GATE_SPAWN_Z, isBoss);
     this.activeGate = gate;
 
@@ -721,6 +935,7 @@ export class RideEngine {
     // 障碍：80% 的路牌前有 1 个，其中 22% 再补 1 个（两条不同的道）。
     // 一律避开星线所在道：抢星和躲障碍各占一条路，不互相抢注意力。
     // 锥桶 / 路障按 55 / 45 出，两种都能跳过，也都能换道躲开。
+    const obstacleLanes = [];
     if (Math.random() < 0.8) {
       const lanes = [0, 1, 2, 3].filter((l) => l !== starLane);
       const first = lanes[Math.floor(Math.random() * lanes.length)];
@@ -731,9 +946,25 @@ export class RideEngine {
       }
       picks.forEach((lane, i) => {
         const z = i === 0 ? -28 : -37;
+        obstacleLanes.push(lane);
         if (Math.random() < 0.55) this.world3d.extras.spawnCone(lane, z);
         else this.world3d.extras.spawnBarrier(lane, z);
       });
+    }
+
+    // 无限模式：每 60 秒游戏时间才摆一颗生命（开局先给一次），
+    // 不再按「每道题掷骰子」—— 那样十几秒就一颗，命太不值钱。
+    // 生命要落在没有障碍的道上：捡命是好事，不该因为同一道前面有个路障
+    // 变成「看得见、吃不到」。
+    if (this.endless && this.roundElapsed >= this.nextHeartAt) {
+      const freeLanes = [0, 1, 2, 3].filter((l) => l !== starLane && !obstacleLanes.includes(l));
+      // 不管这一颗有没有真的摆出来（命满 / 四道都被占），都把下一次推后一分钟，
+      // 否则命满时攒下的「欠账」会在掉命后立刻补刷一颗。
+      this.nextHeartAt = this.roundElapsed + ENDLESS_HEART_INTERVAL;
+      if (this.lives < this.maxLives && freeLanes.length) {
+        const heartLane = freeLanes[Math.floor(Math.random() * freeLanes.length)];
+        this.world3d.extras.spawnHeart(heartLane, -33);
+      }
     }
 
     // 分屏对战不放道具箱与规则播报：两侧各有一套 HUD，画面已经很满。
@@ -746,7 +977,7 @@ export class RideEngine {
 
     // 分屏对战不朗读：两人同时念两个词只会互相干扰（题面已显示单词）
     if (!this.silent) this._autoSpeak(q);
-    this.cb.onQuestionChange(q, this.qIndex + 1, this.questions.length, isBoss);
+    this.cb.onQuestionChange(q, this.qIndex + 1, this.endless ? 0 : this.questions.length, isBoss);
     this.cb.onAnswerPhase?.('approach');
   }
 
@@ -757,7 +988,9 @@ export class RideEngine {
    * 分叉 —— 而这一模式的规则是「同一套题，只有顺序不同」。
    */
   _scheduleRedemption(wordItem) {
-    if (this.isDuel) return;
+    // 无限模式也不做救赎：题单是逐题现取的，没有「后面第 3 题」可以替换；
+    // 答错的词本来就会被记忆曲线排到后面。
+    if (this.isDuel || this.endless) return;
     if (this.redemptions.some((r) => r.wordItem.id === wordItem.id)) return;
 
     // 找一个「还没被任何救赎占用、且不是 Boss 门」的后续槽位
@@ -888,7 +1121,9 @@ export class RideEngine {
       if (timedOut) {
         this.cb.onFeedback({
           correct: false,
-          title: '时间到啦！',
+          tone: 'time',
+          icon: 'ic-stopwatch',
+          title: '超时了',
           detail: `${q.wordItem.word} · ${q.wordItem.zh}`,
         });
       }
@@ -921,15 +1156,22 @@ export class RideEngine {
     document.getElementById('pause-overlay')?.classList.add('hidden');
     if (!this.noBgm) {
       this.sound.stopBgm();
-      this.sound.playWin();
+      // 无限模式是「生命耗尽」收尾，不放通关号角；普通局才庆祝
+      if (!this.endless) this.sound.playWin();
     }
 
-    const total = this.questions.length;
-    // 星级按正确率换算：题量变成 30 后，「9/10」这类绝对门槛会失真
-    const ratingStars =
-      this.correctCount >= Math.ceil(total * 0.9) ? 3
+    // 无限模式：题目是逐题现取的，questions.length 只等于已出过的题数；
+    // 若结束在「致命的那一题」上，qIndex 还没往前推，要手工补 1。
+    const total = this.endless
+      ? this.qIndex + (this.endlessFatal ? 1 : 0)
+      : this.questions.length;
+    // 星级：普通局按正确率换算；无限局按「坚持到第几题」，
+    // 因为 1 条命模式下正确率天然很高，按比例算人人 3 星就没有意义了。
+    const ratingStars = this.endless
+      ? (total >= 30 ? 3 : total >= 15 ? 2 : 1)
+      : (this.correctCount >= Math.ceil(total * 0.9) ? 3
         : this.correctCount >= Math.ceil(total * 0.6) ? 2
-          : 1;
+          : 1);
     // 路上的星星直接入账（货币）：后续用来换道具。
     // 一局的星级 + 收集的星星只影响钱包和场景最佳，不参与排名。
     const collectedStars = this.roundStars;
@@ -938,20 +1180,29 @@ export class RideEngine {
       this.store.recordWorldResult(this.worldCfg.id, ratingStars, collectedStars);
     }
 
-    // 自适应难度：单人对局按本局首次答对率调下一局（错题专练不调：
-    // 全是错题，准确率天然低，会把难度越调越简单）。
+    // 自适应难度：各模式各调各的（错题专练不调：全是错题，准确率天然低）。
     // 双人模式由 DuelMatch 用两人的综合准确率单独调。
     if (!this.isDrill && !this.isDuel) {
-      this.store.noteRoundAccuracy?.(this.correctCount / Math.max(1, total), 'solo');
+      this.store.noteRoundAccuracy?.(
+        this.correctCount / Math.max(1, total),
+        this.endless ? 'endless' : 'solo',
+      );
     }
 
     const timeMs = Math.round(this.roundElapsed * 1000);
 
     // 记进个人排行榜，名次按「本局耗时」算，越短越强。
-    // 错题专练（题量随错题数变化）与分屏对战（双人同机）都不参与个人榜。
-    const rank = this.isDrill || this.isDuel
-      ? null
-      : this.store.recordRun({
+    // 错题专练 / 分屏对战 / 无限模式都不参与耗时榜：
+    // 前两者题量不固定或双人同机，无限模式则是「活得越久题越多」，比耗时没有意义。
+    let rank = null;
+    let endlessBest = null;
+    if (this.endless) {
+      endlessBest = this.store.recordEndlessRun?.({
+        questions: total,
+        correct: this.correctCount,
+      }) || null;
+    } else if (!this.isDrill && !this.isDuel) {
+      rank = this.store.recordRun({
         timeMs,
         correct: this.correctCount,
         total,
@@ -959,15 +1210,19 @@ export class RideEngine {
         worldId: this.worldCfg.id,
         bankId: this.bank?.id,
       });
+    }
 
-    this.world3d.rider.triggerCheer();
-    this.world3d.vfx.burst(0, 2.8, -1.5, 65);
+    // 通关才撒花；生命耗尽只是「这局结束了」，别用庆祝动画盖住挫败感
+    if (!this.endless) {
+      this.world3d.rider.triggerCheer();
+      this.world3d.vfx.burst(0, 2.8, -1.5, 65);
+    }
 
     this.cb.onResult({
       worldCfg: this.worldCfg,
       ratingStars,
       correctCount: this.correctCount,
-      totalQuestions: this.questions.length,
+      totalQuestions: total,
       collectedStars,
       answerStars: this.answerStars,
       roadStars: this.roadStars,
@@ -978,6 +1233,9 @@ export class RideEngine {
       elapsedSec: this.roundElapsed,
       timeMs,
       isDuel: this.isDuel,
+      endless: this.endless,
+      endlessBest,
+      lives: this.lives,
       finished: true,
     });
   }
@@ -988,8 +1246,13 @@ export class RideEngine {
     const timeLeft = this.phase === 'await' ? Math.max(0, limit - this.qTimer) : limit;
 
     return {
-      qNum: Math.min(this.qIndex + 1, this.questions.length || ROUND_SIZE),
-      qTotal: this.questions.length || ROUND_SIZE,
+      // 无限模式没有总量：qTotal = 0 表示「第 N 题」而不是「N / M」
+      qNum: this.endless ? this.qIndex + 1 : Math.min(this.qIndex + 1, this.questions.length || ROUND_SIZE),
+      qTotal: this.endless ? 0 : (this.questions.length || ROUND_SIZE),
+      // 无限模式的生命：HUD 用它画心形徽章，其余模式不显示
+      endless: this.endless,
+      lives: this.lives,
+      maxLives: this.maxLives,
       stars: this.roundStars,
       combo: this.combo,
       lane: this.lane,
@@ -1043,6 +1306,32 @@ export class RideEngine {
         if (this.feverTimer === 0) this.sound.setBgmFever(false);
       }
 
+      // 撞击顿帧结束：这时才把被撞的栏送回停靠线，让「撞上」和「退回」
+      // 分成两拍，而不是同一帧完成。
+      if (this.impactStop > 0) {
+        this.impactStop = Math.max(0, this.impactStop - dt);
+        if (this.impactStop === 0 && this.pendingGateReturn) {
+          const { gate, stopZ } = this.pendingGateReturn;
+          this.pendingGateReturn = null;
+          if (gate && !gate.resolved) {
+            if (gate.z > stopZ + 0.05) gate.returnToStop = stopZ;
+            else {
+              gate.z = stopZ;
+              gate.returnToStop = null;
+            }
+          }
+        }
+      }
+
+      // 无限模式生命耗尽：原地停住等正解被看清，时间一到弹出结算
+      if (this.endlessEndTimer > 0) {
+        this.endlessEndTimer = Math.max(0, this.endlessEndTimer - dt);
+        if (this.endlessEndTimer === 0) {
+          this._finishRound();
+          return;
+        }
+      }
+
       this.roundElapsed += dt;
 
       // ── 停在牌前作答：世界冻结，只推进题目计时 ──
@@ -1094,6 +1383,16 @@ export class RideEngine {
           this.world3d.vfx.burst(sx, sy, 0, 8, [0xffd93d, 0xffffff, 0xff9f1c]);
           this.cb.onFloatingText(`+${val}`, '#ffe66d');
         },
+        onHeart: (hx, hy) => {
+          // 无限模式的生命道具：捡到 +1 条命（有上限，避免无限续命）
+          const before = this.lives;
+          this.lives = Math.min(this.maxLives, this.lives + 1);
+          if (this.lives > before) {
+            this.sound.playLife?.();
+            this.world3d.vfx.burst(hx, hy, 0, 16, [0xff5c8a, 0xffd166, 0xffffff]);
+            this.cb.onFloatingText('+1 生命', '#ff5c8a');
+          }
+        },
         onRamp: () => {
           this.world3d.rider.triggerRampLaunch();
           this.sound.playRamp();
@@ -1121,11 +1420,18 @@ export class RideEngine {
           }
           if (!this.blockedObstacle || this.blockedObstacle.lane !== lane) {
             this.blockedObstacle = { type: 'cone', lane };
+            // 先冲一小段再停住：撞击有动能，不是瞬移到静止
+            this.impactStop = Math.max(this.impactStop, 0.1);
             this.world3d.rider.triggerWobble();
-            this.world3d.shake(0.16);
+            this._impactShake(0.36, { duration: 0.32, roll: 0.03 });
             this.sound.playWrong();
-            if (cx != null) this.world3d.vfx.burst(cx, 0.9, 0, 10, [0xff7b00, 0xffd166]);
-            this.cb.onFloatingText('撞到障碍！请换道绕开', '#ff7b00');
+            if (cx != null) {
+              this.world3d.vfx.burst(cx, 0.9, 0, 18, [0xff7b00, 0xffd166], { up: 2.2, out: 5.5, size: 0.9 });
+              this.world3d.vfx.burst(cx, 0.25, 0, 10, [0xd8c7ac, 0x9c8a74], { up: 0.4, upSpread: 1.4, out: 3, size: 0.6, life: 0.45 });
+            }
+            this.cb.onFeedback?.({
+              correct: false, tone: 'hit', icon: 'ic-bolt', title: '撞到锥桶', detail: '换道绕开',
+            });
           }
         },
         onBarrierHit: (cx, laneIdx) => {
@@ -1136,11 +1442,17 @@ export class RideEngine {
           }
           if (!this.blockedObstacle || this.blockedObstacle.lane !== lane) {
             this.blockedObstacle = { type: 'barrier', lane };
+            this.impactStop = Math.max(this.impactStop, 0.1);
             this.world3d.rider.triggerWobble();
-            this.world3d.shake(0.2);
+            this._impactShake(0.46, { duration: 0.36, roll: 0.04 });
             this.sound.playWrong();
-            if (cx != null) this.world3d.vfx.burst(cx, 1.1, 0, 14, [0xffc02a, 0x2b2d42]);
-            this.cb.onFloatingText('路障挡路！请换道绕开', '#ffc02a');
+            if (cx != null) {
+              this.world3d.vfx.burst(cx, 1.1, 0, 22, [0xffc02a, 0x2b2d42], { up: 2.6, out: 6, size: 0.95 });
+              this.world3d.vfx.burst(cx, 0.3, 0, 12, [0xd8c7ac, 0x8d7a63], { up: 0.5, upSpread: 1.6, out: 3.4, size: 0.6, life: 0.5 });
+            }
+            this.cb.onFeedback?.({
+              correct: false, tone: 'hit', icon: 'ic-bolt', title: '路障挡路', detail: '换道绕开',
+            });
           }
         },
         onBarrierJump: (cx) => {
