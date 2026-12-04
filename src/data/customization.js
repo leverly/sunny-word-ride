@@ -341,9 +341,9 @@ export const PETS = [
 export const SPEED_BOOSTS = [
   {
     id: 'boost15',
-    name: '1.5 倍速加速',
+    name: '1.5 倍速',
     short: '1.5×',
-    breed: '骑行速度 ×1.5',
+    breed: '15 分钟',
     desc: '15 分钟内骑行速度 ×1.5，到点自动失效',
     cost: 600,
     mul: 1.5,
@@ -353,9 +353,9 @@ export const SPEED_BOOSTS = [
   },
   {
     id: 'boost2',
-    name: '2 倍速加速',
+    name: '2 倍速',
     short: '2×',
-    breed: '骑行速度 ×2',
+    breed: '15 分钟',
     desc: '15 分钟内骑行速度 ×2，到点自动失效',
     cost: 1000,
     mul: 2,

@@ -554,14 +554,13 @@ export class UIController {
           <b>${item.short}</b>
         </span>
         ${activeThis ? '<span class="shop-flag">生效中</span>' : ''}
+        <span class="boost-duration">${item.minutes} 分钟</span>
       </span>
       <span class="shop-name">${item.name}</span>
-      <span class="shop-breed">${item.breed} · ${item.minutes} 分钟</span>
       <span class="boost-meta">${this._boostMetaText(item, active, stock)}</span>
       <span class="boost-actions">
         <button type="button" class="boost-btn buy" aria-label="兑换一张${item.name}">
-          <span class="buy-label">兑换</span>
-          <svg class="ic"><use href="#ic-star"/></svg><b class="buy-cost">${item.cost}</b>
+          <svg class="ic"><use href="#ic-star"/></svg><b>${item.cost}</b>
         </button>
         <button type="button" class="boost-btn use" aria-label="使用一张${item.name}">使用</button>
       </span>
@@ -573,7 +572,7 @@ export class UIController {
     if (maxed) buyBtn.innerHTML = '<span>已满</span>';
     useBtn.disabled = !usable;
     if (activeThis) useBtn.textContent = '生效中';
-    else if (otherActive) useBtn.textContent = '等它结束';
+    else if (otherActive) useBtn.textContent = '另种中';
     else if (stock <= 0) useBtn.textContent = '先兑换';
 
     buyBtn.addEventListener('click', (e) => {
@@ -591,12 +590,12 @@ export class UIController {
   /** 卡片中间那行状态：库存 / 正在生效的倒计时 */
   _boostMetaText(item, active, stock) {
     if (active && active.id === item.id) {
-      return `生效中 · 剩余 ${formatBoostClock(active.remainMs)}`;
+      return `生效中 ${formatBoostClock(active.remainMs)}`;
     }
-    if (active) return `持有 ×${stock} · 另一种加速中`;
-    if (stock >= this.store.boostMaxStock) return `持有 ×${stock}（已满）`;
-    if (stock > 0) return `持有 ×${stock} 张`;
-    return '还没有库存，先兑换一张';
+    if (active) return `持有 ×${stock}`;
+    if (stock >= this.store.boostMaxStock) return `×${stock}（满）`;
+    if (stock > 0) return `持有 ×${stock}`;
+    return '未兑换';
   }
 
   _buyBoost(item, card) {
@@ -636,7 +635,7 @@ export class UIController {
 
     // 加速启动用「疾风加速」的同一段音效 —— 孩子已经知道那代表「要变快了」
     this.sound.playBoostPad();
-    this._shopToast(`${item.name} 生效！${item.minutes} 分钟后自动消失`, null, 'pet', 'win');
+    this._shopToast(`${item.name} 生效，${item.minutes} 分钟后消失`, null, 'pet', 'win');
     // 生效状态变了，refreshBoostUI 会把整格重画（按钮/标记一起更新）
     this.refreshBoostUI();
     this.renderShopTabs();
@@ -679,7 +678,7 @@ export class UIController {
         document.querySelectorAll('.boost-card').forEach((card) => {
           if (card.dataset.item !== id) return;
           const meta = card.querySelector('.boost-meta');
-          if (meta) meta.textContent = `生效中 · 剩余 ${formatBoostClock(active.remainMs)}`;
+          if (meta) meta.textContent = `生效中 ${formatBoostClock(active.remainMs)}`;
         });
       }
     }

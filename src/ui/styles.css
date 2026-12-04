@@ -2714,7 +2714,7 @@ html, body {
    消耗品没有「已解锁 / 换上」这一套，卡片里直接放兑换与使用两颗按钮。
    比普通商品高一点（多一行库存 / 倒计时），否则两颗按钮会挤到名字上。 */
 .shop-card-item.boost-card {
-  height: 226px;
+  height: 218px;
   cursor: default;
 }
 
@@ -2723,6 +2723,9 @@ html, body {
   transform: none;
   box-shadow: 0 5px 14px rgba(24, 32, 68, 0.13);
 }
+
+/* 道具名一律单行：卡片本来就窄，名字折成两行会把下面的价格/按钮挤走 */
+.boost-card .shop-name { white-space: nowrap; }
 
 .shop-thumb.is-boost {
   height: 112px;
@@ -2764,6 +2767,23 @@ html, body {
   text-shadow: 0 2px 0 rgba(255, 255, 255, 0.85);
 }
 
+/* 时长不再单独占一行文字，做成缩略图底部的小胶囊 */
+.boost-duration {
+  position: absolute;
+  left: 50%;
+  bottom: 5px;
+  transform: translateX(-50%);
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--boost-color, #00b39b);
+  font-size: 9px;
+  font-weight: 900;
+  line-height: 1.35;
+  white-space: nowrap;
+  box-shadow: 0 1px 3px rgba(24, 32, 68, 0.12);
+}
+
 .boost-meta {
   margin-top: 3px;
   max-width: 100%;
@@ -2793,6 +2813,7 @@ html, body {
   font-family: inherit;
   font-size: 12px;
   font-weight: 900;
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2962,6 +2983,7 @@ html, body {
 .compact-ui .boost-card .boost-actions { grid-area: actions; margin: 0; gap: 4px; align-self: end; }
 .compact-ui .boost-art .boost-bolt { width: 15px; height: 15px; }
 .compact-ui .boost-art b { font-size: 15px; }
+.compact-ui .boost-duration { font-size: 7px; padding: 0 4px; bottom: 2px; line-height: 1.3; }
 .compact-ui .boost-btn { height: 20px; font-size: 9.5px; border-radius: 999px; }
 
 /* 窄屏：入口只留图标，避免顶栏放不下 */
