@@ -8,14 +8,16 @@ import {
 // 牌面只有 2.4 个世界单位宽，靠缩字号换行放下，绝不允许裁字。
 const ANSWER_MIN_FS = 26;
 // 牌面字号上限：短释义（「未来」「谁的」）必须撑满牌面，而不是固定 74px。
-// 牌在 15 个世界单位外，字大小 ≈ 字号 / 贴图高度 × 牌高，字号小一半，
-// 字在屏幕上就真小一半 —— 骑行时看不清就只能停下来等它开到眼前。
+// 字的屏幕大小只取决于字号：牌宽固定后，字的宽度 = 字号 × 牌宽 / 贴图宽，
+// 和贴图高度无关。所以放大字只能靠字号，不能靠把牌做高。
 const ANSWER_MAX_FS_ZH = 186;
-const ANSWER_MAX_FS_EN = 216;
-// 贴图尺寸：比早期 512×360 更高，牌面物理高度随之变高（见 CARD_H），
-// 纵向给字留出空间，横向仍受车道间距离限制。
+// 英文字块没有折行，只能用单行高度兜底：190 是「不压到牌框」的上限。
+const ANSWER_MAX_FS_EN = 190;
+// 贴图尺寸。高度保持 360：牌高 = 牌宽 × 贴图高 / 贴图宽，
+// 而牌顶必须在 2.48 左右 —— jump 的峰值 2.56 是按这个高度标定的
+// （见 jump-to-answer-mode）。贴图一加高，牌也会变高，人就从牌里穿过去。
 const CARD_TEX_W = 512;
-const CARD_TEX_H = 440;
+const CARD_TEX_H = 360;
 // 艺术字只有 400 一档，字号小时比系统黑体细；同色描边把视觉重量补回来。
 const ANSWER_FONT = '"ZCOOL KuaiLe", "Baloo 2", "PingFang SC", system-ui, sans-serif';
 
@@ -376,8 +378,8 @@ export class WordGate {
       const POST_SPAN = 2.62;
       const CARD_W = POST_SPAN - 0.26;
       // 贴图和 CARD_TEX_W/H 同比例，才不会被拉伸。
-      // 高度取 440 而不是 360：同样的场景距离下，牌面越高、字越大；
-      // 宽度受车道间距限制，只能往纵向要可读性。
+      // 牌高由贴图比例决定；不要为了「多放几个字」加高贴图 ——
+      // 牌顶一抬，跳起来就会从牌里穿过去（见 CARD_TEX_H 的说明）。
       const CARD_H = CARD_W / (CARD_TEX_W / CARD_TEX_H);
       const BOTTOM_RAIL_Y = 0.72;                 // 下横杆：栏板悬空，底下能骑过去
       const CARD_BOTTOM = BOTTOM_RAIL_Y + 0.10;   // 栏板再抬一点，和下横杆之间留缝
