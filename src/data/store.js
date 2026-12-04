@@ -22,7 +22,11 @@ const TOP_RUNS = 5;
 
 function defaultState() {
   return {
-    stars: 30, // 新手赠送 30 颗星，方便孩子很快体验车库换装！
+    // 新手赠送 1500 颗星：按新经济（1 局 ≈ 300 星）刚好兑换一件起手档商品
+    stars: 1500,
+    // 星星经济版本：单局收入 ×5、商店按「局」重定价（见 data/customization.js）。
+    // 老存档没有这个字段 → 读档时把余额同比例折算一次（见 _load）。
+    economyVersion: 2,
     soundOn: true,
     // 三路独立音量（0..1）：语音朗读 / 交互音效 / 背景音乐
     volumes: { voice: 1, sfx: 1, bgm: 1 },
@@ -257,6 +261,21 @@ export class GameStore {
       delete data.runs;
       delete data.wordBankId;
       delete data.bankByExam;
+
+      // 星星经济 v2：单局收入 ×5、商店改按「局」定价（见 customization.js）。
+      // 老存档余额同比例折算，否则已攒的星星会被价格通胀吃掉大半购买力。
+      // 这一步必须立刻写回：存档里没有版本标记就会每次读档都命中，
+      // 只靠内存迁移会在刷新后重复 ×5。
+      if ((Number(parsed.economyVersion) || 1) < 2) {
+        data.stars = Math.round(data.stars * 5);
+        data.economyVersion = 2;
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+        } catch {
+          // 写回失败不阻断启动：本次会话仍按折算后的余额工作
+        }
+      }
+
       return data;
     } catch {
       return defaultState();

@@ -691,14 +691,16 @@ export class RideEngine {
     const otherLane = (starLane + 1 + Math.floor(Math.random() * (LANE_COUNT - 1))) % LANE_COUNT;
 
     const roll = Math.random();
+    // 每条星线 2 颗（原来 3 颗）：一局赛道星满额 30 颗，取值 ×5 后约 150 星，
+    // 拾取率直接决定收入高低 —— 星星要「抢」到才值钱。
     if (roll < 0.34) {
       this.world3d.extras.spawnRamp(starLane, -22);
-      this.world3d.extras.spawnStarLine(starLane, -27, 3, true);
+      this.world3d.extras.spawnStarLine(starLane, -27, 2, true);
     } else if (roll < 0.64) {
       this.world3d.extras.spawnBoostPad(starLane, -22);
-      this.world3d.extras.spawnStarLine(starLane, -27, 3, false);
+      this.world3d.extras.spawnStarLine(starLane, -27, 2, false);
     } else {
-      this.world3d.extras.spawnStarLine(starLane, -22, 3, false);
+      this.world3d.extras.spawnStarLine(starLane, -22, 2, false);
       // 风险道：跳得过就白拿一颗星，跳不过（或路障）就减速
       if (roll < 0.84) this.world3d.extras.spawnCone(otherLane, -28);
       else this.world3d.extras.spawnBarrier(otherLane, -28);
@@ -809,8 +811,9 @@ export class RideEngine {
       const isBoss = Boolean(gate.isBoss);
 
       // P1 核心激励：首次一击命中直接奖励星星（题型越深、连击/Fever/终点门奖励越高）
-      const tierStars = q.mode === 'spell_gap' ? 4 : q.mode === 'listen_zh' ? 3 : 2;
-      const earnedStars = tierStars + (this.isFever ? 1 : 0) + (isBoss ? 3 : 0);
+      // 数值整体 ×5：一局收入约 300 颗，商店价格按「局」定价（见 data/customization.js）
+      const tierStars = q.mode === 'spell_gap' ? 20 : q.mode === 'listen_zh' ? 15 : 10;
+      const earnedStars = tierStars + (this.isFever ? 5 : 0) + (isBoss ? 15 : 0);
       this.answerStars += earnedStars;
       this.roundStars += earnedStars;
 
@@ -1054,7 +1057,7 @@ export class RideEngine {
         // 会把「跨过去」这个动作整个挡掉，只剩地面。
         inspect: this.phase === 'await' || this.phase === 'clearing' || this.camHold > 0,
         onStar: (sx, sy) => {
-          const val = this.isFever ? 2 : 1;
+          const val = this.isFever ? 10 : 5;
           this.roadStars += val;
           this.roundStars += val;
           this.sound.playStar();
@@ -1074,11 +1077,11 @@ export class RideEngine {
           this.cb.onFloatingText('⚡ 疾风加速！', '#00f5d4');
         },
         onConeJump: (cx) => {
-          this.roadStars += 1;
-          this.roundStars += 1;
+          this.roadStars += 5;
+          this.roundStars += 5;
           this.sound.playConeJump();
           this.world3d.vfx.burst(cx, 1.2, 0, 14, [0xffd166, 0x5ef2ff]);
-          this.cb.onFloatingText('跳过障碍！+1 ⭐', '#5ef2ff');
+          this.cb.onFloatingText('跳过障碍！+5 ⭐', '#5ef2ff');
         },
         onConeBump: (cx, laneIdx) => {
           const lane = laneIdx ?? this.lane;

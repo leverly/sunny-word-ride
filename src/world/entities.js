@@ -682,7 +682,11 @@ export class TrackExtras {
       const mesh = new THREE.Mesh(this.starGeo, this.starMat);
       mesh.castShadow = true;
       const z = startZ - i * 4.2;
-      const y = arcHigh ? 1.1 + Math.sin((i / Math.max(1, count - 1)) * Math.PI) * 2.2 : 1.05;
+      // 坡道上的星按抛物线取点：用 (i+0.5)/count 采样而不是 i/(count-1)，
+      // 这样 2 颗星也能落在腾空高度附近 —— 否则首尾都贴地，骑手跳起来反而吃不到。
+      const y = arcHigh
+        ? 1.1 + Math.sin(((i + 0.5) / count) * Math.PI) * 2.2
+        : 1.05;
       this._place(mesh, LANE_X[laneIdx], y, z);
       this.scene.add(mesh);
       this.stars.push({ mesh, laneIdx, x: LANE_X[laneIdx], baseX: LANE_X[laneIdx], y, baseY: y, z, collected: false });
