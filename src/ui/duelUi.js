@@ -17,6 +17,7 @@ export class DuelUI {
     this.sides = [0, 1].map((i) => this._collect(i));
     this.countdownOverlay = document.getElementById('countdown-overlay');
     this.countdownText = document.getElementById('countdown-text');
+    this.ready = document.getElementById('duel-ready');
     this._last = [0, 1].map(() => ({}));
   }
 
@@ -54,6 +55,24 @@ export class DuelUI {
       el.done?.classList.add('hidden');
       el.keys?.classList.remove('is-hidden');
     });
+    this.hideReady();
+    // 倒数是共享的一层遮罩：上一局在倒数里退出时它还开着，
+    // 不清掉会盖在键位说明卡（z-index 更低）上面。
+    this.countdownOverlay?.classList.add('hidden');
+  }
+
+  /**
+   * 开局前的键位说明卡。
+   *
+   * 不主动抢焦点：空格 / 回车在 main.js 的全局键盘里已经处理，
+   * 自动 focus 会让按钮一直挂着一圈焦点框，看起来像没渲染完。
+   */
+  showReady() {
+    this.ready?.classList.remove('hidden');
+  }
+
+  hideReady() {
+    this.ready?.classList.add('hidden');
   }
 
   /** 倒计时（共享一个覆盖层：3 / 2 / 1 / GO!） */

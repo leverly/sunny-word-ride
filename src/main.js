@@ -156,8 +156,9 @@ function main() {
   // ── 键盘 ──
   //
   // 单人局：← → / A D 换道，空格/↑/W/回车跳。
-  // 对战局：玩家 1 用 A / D + W 或空格，玩家 2 用 ← / → + ↑ 或回车 ——
-  // 两套键位互不重叠，一台键盘两人各按一半。
+  // 对战局：玩家 1 用字母区左半边的 A / D + W 或空格，玩家 2 用右侧小键盘的
+  // 4 / 6 + 8（方向键 / 回车也兼容）—— 两套键位互不重叠，一台键盘两人各按一半。
+  // 开局前先停在键位说明卡上，按键或点按钮才进倒数。
   const duelEngine = (side) => duel?.engines?.[side] || null;
 
   window.addEventListener('keydown', (e) => {
@@ -165,6 +166,18 @@ function main() {
 
     if (ui.currentScreen === 'duel') {
       if (!duel) return;
+
+      // 键位说明卡：空格 / 回车开局，Esc 直接退出（这时还没发车，不需要暂停）
+      if (duel.state === 'ready') {
+        if (k === ' ' || k === 'enter') duel.begin();
+        else if (k === 'escape') {
+          exitDuel();
+          ui.showScreen('home');
+        }
+        e.preventDefault();
+        return;
+      }
+
       if (k === 'escape' || k === 'p') {
         if (duel.state === 'paused') {
           document.getElementById('pause-overlay').classList.add('hidden');
@@ -184,7 +197,14 @@ function main() {
       if (k === 'd') { p1?.moveLane(1); e.preventDefault(); return; }
       if (k === 'w' || k === ' ') { p1?.jump(); e.preventDefault(); return; }
 
-      // 玩家 2：← / → 换道，↑ 或回车跳
+      // 玩家 2：小键盘 4 / 6 换道，8 跳。
+      // NumLock 开着时 key 是 "4"/"6"/"8"，关着时是方向键，但 e.code 始终是
+      // Numpad4 / Numpad6 / Numpad8 —— 所以按 e.code 判断，两种状态都认。
+      // 方向键 / 回车仍然可用：笔记本没有小键盘时总得有个替代。
+      if (e.code === 'Numpad4') { p2?.moveLane(-1); e.preventDefault(); return; }
+      if (e.code === 'Numpad6') { p2?.moveLane(1); e.preventDefault(); return; }
+      if (e.code === 'Numpad8') { p2?.jump(); e.preventDefault(); return; }
+
       if (k === 'arrowleft') { p2?.moveLane(-1); e.preventDefault(); return; }
       if (k === 'arrowright') { p2?.moveLane(1); e.preventDefault(); return; }
       if (k === 'arrowup' || k === 'enter') { p2?.jump(); e.preventDefault(); return; }
@@ -302,6 +322,13 @@ function main() {
       return;
     }
     if (duel.pause()) ui.showPause({ duel: true });
+  });
+
+  // 键位说明卡上的「开始对决」
+  document.getElementById('btn-duel-start')?.addEventListener('click', () => {
+    if (!duel) return;
+    sound.playClick();
+    duel.begin();
   });
 
   // 路牌上的释义是用 canvas 画出来再贴到 3D 上的，字体必须已经在内存里，

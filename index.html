@@ -382,7 +382,52 @@
             <div class="duel-float"></div>
           </div>
           <div class="duel-done hidden">完成！</div>
-          <div class="duel-keys">← / → 换道 · ↑ 或回车跳过</div>
+          <div class="duel-keys">小键盘 ← / → 换道 · ↑ 跳过</div>
+        </div>
+      </div>
+
+      <!-- 开局前的键位说明：一块键盘左右各管一半，先把「谁按哪些键」摆明白。
+           点「开始对决」才进 3-2-1 倒数，免得两个人还没找准键就先开跑了。 -->
+      <div id="duel-ready" class="duel-ready hidden" role="dialog" aria-modal="true" aria-labelledby="duel-ready-title">
+        <div class="duel-ready-wrap">
+          <div class="duel-ready-badge">双人对战</div>
+          <div class="duel-ready-card">
+            <h2 id="duel-ready-title">一人一半键盘</h2>
+            <p class="duel-ready-sub">同题不同序 · 先答完者胜</p>
+
+            <div class="kb-pad" aria-hidden="true">
+              <div class="kb-side is-p1">
+                <span class="kb-who">玩家 1 · 左手</span>
+                <div class="kb-cluster">
+                  <div class="kb-row"><kbd class="kb-key is-on">W</kbd></div>
+                  <div class="kb-row"><kbd class="kb-key is-on">A</kbd><kbd class="kb-key is-on">D</kbd></div>
+                </div>
+                <div class="kb-legend"><b>A / D</b> 左右换道 · <b>W</b> 跳过</div>
+              </div>
+
+              <div class="kb-seam"></div>
+
+              <div class="kb-side is-p2">
+                <span class="kb-who">玩家 2 · 右手</span>
+                <div class="kb-num">
+                  <kbd class="kb-key is-dim">7</kbd>
+                  <kbd class="kb-key is-on"><span class="kb-arrow">↑</span><span class="kb-digit">8</span></kbd>
+                  <kbd class="kb-key is-dim">9</kbd>
+                  <kbd class="kb-key is-on"><span class="kb-arrow">←</span><span class="kb-digit">4</span></kbd>
+                  <kbd class="kb-key is-dim">5</kbd>
+                  <kbd class="kb-key is-on"><span class="kb-arrow">→</span><span class="kb-digit">6</span></kbd>
+                  <kbd class="kb-key is-dim">1</kbd>
+                  <kbd class="kb-key is-dim">2</kbd>
+                  <kbd class="kb-key is-dim">3</kbd>
+                </div>
+                <div class="kb-legend"><b>4 / 6</b> 左右换道 · <b>8</b> 跳过</div>
+              </div>
+            </div>
+
+            <p class="duel-ready-note">小键盘上的 4 / 6 / 8 就是 ← / → / ↑，NumLock 开关都认；没有小键盘时方向键同样可用。</p>
+            <button id="btn-duel-start" class="duel-ready-start">开始对决</button>
+            <p class="duel-ready-hint">按空格或回车也可以开始</p>
+          </div>
         </div>
       </div>
     </section>

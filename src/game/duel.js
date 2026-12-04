@@ -71,7 +71,8 @@ export class DuelMatch {
     this.engines = [];
     this.worldCfg = null;
     this.count = DUEL_QUESTIONS;
-    this.state = 'idle'; // 'idle' | 'countdown' | 'racing' | 'paused' | 'over' | 'done'
+    // 'idle' | 'ready'（键位说明卡）| 'countdown' | 'racing' | 'paused' | 'over' | 'done'
+    this.state = 'idle';
     this.countdownTimer = 0;
     this.countdownNum = 0;
     this.results = [null, null];
@@ -125,13 +126,29 @@ export class DuelMatch {
     this.results = [null, null];
     this.result = null;
     this.endTimer = 0;
+    this.countdownTimer = 0;
+    this.countdownNum = 0;
+    this.state = 'ready';
+    this.hud.reset?.(this.count);
+
+    // 从首页进来先停在这张键位说明卡上（不发车、不倒数、不放 BGM），
+    // 两人看清各自那半边键盘后点「开始对决」，才进 3-2-1。
+    // 重开一局（暂停里点重新开始）已经知道键位，opts.ready === false 直接倒数。
+    if (opts.ready === false) this.begin();
+    else this.hud.showReady?.();
+  }
+
+  /** 键位说明卡上的「开始对决」：收起说明并进 3-2-1 倒数 */
+  begin() {
+    if (this.state !== 'ready') return false;
     this.state = 'countdown';
     // 3 秒倒数：3.0 让「3」完整显示 1 秒（ceil(3.0)=3），再 2、1、GO!
     this.countdownTimer = 3.0;
     this.countdownNum = 4;
-    this.hud.reset?.(this.count);
+    this.hud.hideReady?.();
     this.hud.showCountdown?.('3');
     this.sound.startBgm(false);
+    return true;
   }
 
   _callbacks(side) {
@@ -156,7 +173,13 @@ export class DuelMatch {
   }
 
   update(dt, time) {
-    if (this.state === 'countdown') {
+    if (this.state === 'ready') {
+      // 键位说明卡还盖在上面：赛道静止展示，镜头已经是骑行视角，
+      // 点开始的那一帧画面不会跳。
+      for (const w of this.worlds) {
+        w.update(dt, time, { targetLane: 1, speed: 0, fever: false });
+      }
+    } else if (this.state === 'countdown') {
       this.countdownTimer -= dt;
       const num = Math.ceil(this.countdownTimer);
       if (num !== this.countdownNum) {
@@ -294,9 +317,9 @@ export class DuelMatch {
     return true;
   }
 
-  /** 重开：保留场景与题量，重新发题（顺序重新洗牌） */
+  /** 重开：保留场景与题量，重新发题（顺序重新洗牌）；键位已经会了，跳过说明卡 */
   restart() {
-    if (this.worldCfg) this.start(this.worldCfg, { count: this.count });
+    if (this.worldCfg) this.start(this.worldCfg, { count: this.count, ready: false });
   }
 
   stop() {
