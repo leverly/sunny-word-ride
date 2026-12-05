@@ -1,14 +1,11 @@
 import { generateRoundQuestions, generateRoundQuestionsFromWords, buildQuestion, pickStudyWords } from '../data/questions.js';
 import { LANE_X, LANE_COUNT } from '../world/toon.js';
+import { SPEED_MAP, DEFAULT_SPEED_ID } from '../data/speeds.js';
 
-// 基础骑行速度（世界单位/秒）。19 是直道时代的默认值；赛道改成蜿蜒曲线后，
-// 短波弯在 19 上转得太急，画面横向甩动明显。默认降到 16（约 -16%），
-// easy / fast 同步下移，保持档位间距。
-const SPEED_MAP = {
-  easy: 13.5,
-  normal: 16.0,
-  fast: 20.0,
-};
+// 单人骑行速度（世界单位/秒）由 data/speeds.js 给出：1 档 12.5 / 2 档 16 / 3 档 19。
+// 赛道改成蜿蜒曲线后，19 在短波弯上甩得厉害，所以默认落在 1 档慢骑。
+// 双人对战固定 2 档标准：两人同屏，速度必须一致才公平。
+const DUEL_SPEED_ID = 'normal';
 
 const GATE_SPAWN_Z = -74;
 
@@ -153,7 +150,9 @@ export class RideEngine {
     this.recordLearning = true; // startWorld 会按模式重设（分屏对战不写进度）
 
     this.lane = 1; // 0..LANE_COUNT-1
-    this.baseSpeed = SPEED_MAP.normal;
+    // 本局速度档：开局时定下，局中改设置不会影响已经开始的这一局
+    this.speedId = DEFAULT_SPEED_ID;
+    this.baseSpeed = SPEED_MAP[this.speedId];
     this.slowmoTimer = 0;
     this.feverTimer = 0;
     this.feverCharge = 0; // 0..3
@@ -298,7 +297,11 @@ export class RideEngine {
     this.crashCount = 0;
 
     this.lane = 1;
-    this.baseSpeed = SPEED_MAP[this.store.speed] || SPEED_MAP.normal;
+    // 双人对战固定标准档：两人同屏，速度一致才公平；单人/无限用玩家选的档
+    this.speedId = this.isDuel
+      ? DUEL_SPEED_ID
+      : (SPEED_MAP[this.store.speed] ? this.store.speed : DEFAULT_SPEED_ID);
+    this.baseSpeed = SPEED_MAP[this.speedId] || SPEED_MAP[DEFAULT_SPEED_ID];
 
     this.slowmoTimer = 0;
     this.feverTimer = 0;
@@ -1238,6 +1241,7 @@ export class RideEngine {
         stars: collectedStars,
         worldId: this.worldCfg.id,
         bankId: this.bank?.id,
+        speed: this.speedId,
       });
     }
 

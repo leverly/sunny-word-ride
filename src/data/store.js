@@ -11,6 +11,7 @@ import {
   getExamById,
   getExamIdOfBank,
 } from './wordbanks.js';
+import { DEFAULT_SPEED_ID, SPEED_KEYS } from './speeds.js';
 
 const STORAGE_KEY = 'sunny-word-ride:v1';
 
@@ -22,6 +23,8 @@ const TOP_RUNS = 5;
 
 // 加速道具一次最多囤几张：再往上就只是数字，卡片上也不好读
 export const BOOST_MAX_STOCK = 9;
+
+// 单人骑行速度档的合法值来自 data/speeds.js（1/2/3 档），存档里只存 id。
 
 function defaultState() {
   return {
@@ -38,7 +41,9 @@ function defaultState() {
     // 护眼节律：累计游玩秒数（每次会话累加，跨局保留）
     playSeconds: 0,
     lastBreakPromptAt: 0,
-    speed: 'normal', // easy | normal | fast
+    speed: DEFAULT_SPEED_ID, // 单人骑行速度：easy=1档慢 / normal=2档标准 / fast=3档快
+    // 速度档迁移标记：旧存档（没有这个字段）从未有过速度 UI，统一落到 1 档
+    speedVersion: 1,
     equipped: {
       rider: 'pikachu',
       bike: 'sunny',
@@ -216,6 +221,9 @@ function sanitizeRuns(list) {
         stars: Math.max(0, Math.round(Number(r.stars) || 0)),
         worldId: r.worldId,
         bankId: r.bankId,
+        // 速度档：老存档没有这个字段 → 留在 undefined，成为独立的「旧纪录」组，
+        // 不和任何新档位混排（旧纪录跑在 19/16 的固定速度上）
+        speed: SPEED_KEYS.has(r.speed) ? r.speed : undefined,
       }))
     : [];
 }
@@ -301,11 +309,25 @@ export class GameStore {
         runsByExam,
         examId,
         worldId: parsed.worldId || base.worldId,
+        // 速度档：只认三档合法值，老存档/脏数据一律回到 1 档
+        speed: SPEED_KEYS.has(parsed.speed) ? parsed.speed : base.speed,
       };
       // 旧字段不再使用，避免和新结构并存造成歧义
       delete data.runs;
       delete data.wordBankId;
       delete data.bankByExam;
+
+      // 速度档 v1：引入速度选择 UI 之前，存档里的 speed 字段从未被玩家改过
+      // （旧默认 normal），所以老存档统一落到 1 档慢骑；之后由首页药丸显式保存。
+      if ((Number(parsed.speedVersion) || 0) < 1) {
+        data.speed = DEFAULT_SPEED_ID;
+        data.speedVersion = 1;
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+        } catch {
+          // 写回失败不阻断启动，本次会话仍按 1 档工作
+        }
+      }
 
       // 星星经济 v2：单局收入 ×5、商店改按「局」定价（见 customization.js）。
       // 老存档余额同比例折算，否则已攒的星星会被价格通胀吃掉大半购买力。
@@ -414,6 +436,9 @@ export class GameStore {
   }
 
   setSpeed(speed) {
+    // 只接受三档合法值：UI 传错时不要让存档里留下一个引擎认不出的档位
+    if (!SPEED_KEYS.has(speed)) return;
+    if (this.data.speed === speed) return;
     this.data.speed = speed;
     this.save();
   }
@@ -723,7 +748,7 @@ export class GameStore {
    *   best 是最佳耗时（ms），榜上空着时为 null；
    *   top 是榜上最快的几局（含本局标记 isThis），结算页直接列出
    */
-  recordRun({ timeMs, correct = 0, total = 0, stars = 0, worldId, bankId }) {
+  recordRun({ timeMs, correct = 0, total = 0, stars = 0, worldId, bankId, speed }) {
     const bank = bankId ? getBankById(bankId) : this.currentBank;
     const run = {
       at: Date.now(),
@@ -733,6 +758,8 @@ export class GameStore {
       stars: Math.max(0, Math.round(Number(stars) || 0)),
       worldId: worldId || this.data.worldId,
       bankId: bank.id,
+      // 速度档：不同档的耗时不可比，排行榜按档分开（见 getRunRank）
+      speed: SPEED_KEYS.has(speed) ? speed : this.data.speed,
     };
     const runs = this._runsOf(bank.examId);
     runs.push(run);
@@ -763,9 +790,14 @@ export class GameStore {
    * 孩子看到「这次排在谁后面、差多少」比只看一个名次更有实感。
    */
   getRunRank(run, examId = getExamIdOfBank(run.bankId)) {
-    // 只和同题量的历史局比耗时（15 题新局不和旧版 30 题混排，避免少做一半题误报破纪录）
+    // 只和同题量、同速度档的历史局比耗时。
+    // 15 题新局不和旧版 30 题混排；1 档慢骑也不和 3 档快骑混排，
+    // 旧存档没有 speed 字段的局单独归为 legacy，不再和新档位比较。
     const runTotal = Number(run.total) || 15;
-    const runs = this._runsOf(examId).filter((r) => (Number(r.total) || 30) === runTotal);
+    const runSpeed = run.speed || 'legacy';
+    const runs = this._runsOf(examId).filter((r) => (
+      (Number(r.total) || 30) === runTotal && (r.speed || 'legacy') === runSpeed
+    ));
     const rt = Number(run.timeMs) || 0;
     const rc = Number(run.correct) || 0;
     let ahead = 0;
@@ -786,6 +818,7 @@ export class GameStore {
       total: runs.length,
       best,
       isBest: ahead === 0 && !tied,
+      speed: run.speed || 'legacy',
       top: this._topRuns(run, runs),
     };
   }

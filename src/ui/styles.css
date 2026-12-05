@@ -4285,3 +4285,59 @@ body.is-duel #game-canvas { display: none; }
 .shop-name,
 .shop-breed,
 .shop-cost { flex: 0 0 auto; }
+
+/* ── 首页速度档：1 档慢骑（默认）/ 2 档标准 / 3 档快骑 ──
+   只影响单人世界前进速度；题目、计时、星星都不变。 */
+.home-section-speed .home-section-title .ic { color: #5ef2ff; }
+
+.speed-pills {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.speed-pill {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 7px 16px 8px;
+  border-radius: 999px;
+  border: 2.5px solid rgba(255, 255, 255, 0.5);
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  font-family: inherit;
+  font-weight: 900;
+  font-size: 13px;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  text-shadow: 0 1px 3px rgba(10, 18, 45, 0.4);
+  transition: transform 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+}
+
+.speed-pill b {
+  font-size: 17px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.speed-pill:hover { transform: translateY(-1px); }
+
+.speed-pill.active {
+  background: linear-gradient(180deg, #ffe27a, #ffc93c);
+  border-color: #ffffff;
+  color: #7a4a00;
+  text-shadow: none;
+  box-shadow: 0 4px 12px rgba(255, 159, 28, 0.4), 0 0 0 2px rgba(255, 201, 60, 0.35);
+}
+
+.speed-pill:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 2px;
+}
+
+/* 矮横屏：两个 section 已经很挤，速度药丸再压扁一档 */
+.compact-ui .home-section-speed .home-section-title { font-size: 11px; }
+.compact-ui .speed-pills { gap: 8px; }
+.compact-ui .speed-pill { padding: 4px 10px 5px; font-size: 11px; border-width: 2px; }
+.compact-ui .speed-pill b { font-size: 14px; }

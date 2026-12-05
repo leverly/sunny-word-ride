@@ -1,6 +1,7 @@
 import { WORLDS } from '../data/worlds.js';
 import { EXAMS } from '../data/wordbanks.js';
 import { RIDERS, BIKES, PETS, SPEED_BOOSTS } from '../data/customization.js';
+import { SPEED_TIERS, getSpeedTier } from '../data/speeds.js';
 import { FireworksShow } from './fireworks.js';
 import { PetThumbRenderer, petFallbackSVG } from './petThumbs.js';
 
@@ -829,6 +830,7 @@ export class UIController {
     this.refreshBoostUI(); // 首页顶栏的限时加速徽章
     this.renderBankPills(); // 内含考试切换器 + 档位药丸
     this.renderWorldPills();
+    this.renderSpeedPills();
   }
 
   /** 无限模式入口的副标题：有纪录显示最佳题数，否则说明规则 */
@@ -998,6 +1000,38 @@ export class UIController {
         // 首页背景就是这个场景的 3D 预览：点一下立刻换肤，所见即所得
         this.world3d.setWorldTheme(w);
         this.renderWorldPills();
+      });
+      wrap.appendChild(btn);
+    });
+  }
+
+  /**
+   * 首页速度档：1 档慢骑 / 2 档标准 / 3 档快骑。
+   * 只有单人（含无限模式）生效；双人对战固定 2 档，保证两边速度一致。
+   * 选中值写进存档，下一局开局时由引擎读取。
+   */
+  renderSpeedPills() {
+    const wrap = document.getElementById('home-speed-pills');
+    if (!wrap) return;
+    wrap.innerHTML = '';
+    const selected = this.store.speed;
+
+    SPEED_TIERS.forEach((t) => {
+      const active = t.id === selected;
+      const btn = document.createElement('button');
+      btn.className = `speed-pill${active ? ' active' : ''}`;
+      btn.dataset.speed = t.id;
+      btn.setAttribute('role', 'radio');
+      btn.setAttribute('aria-checked', String(active));
+      btn.setAttribute('aria-label', `${t.name} ${t.label}：${t.desc}`);
+      btn.title = t.desc;
+      btn.innerHTML = `<b>${t.level}</b><span>${t.label}</span>`;
+      btn.addEventListener('click', () => {
+        if (this.store.speed === t.id) return;
+        this.sound.unlock();
+        this.sound.playClick();
+        this.store.setSpeed(t.id);
+        this.renderSpeedPills();
       });
       wrap.appendChild(btn);
     });
@@ -1619,7 +1653,9 @@ export class UIController {
     box.classList.toggle('is-best', hero);
     this.el.rankLabel.textContent = hero ? '刷新纪录！' : '速度排名';
     this.el.rankPos.textContent = `#${rank.rank}`;
-    this.el.rankOf.textContent = `共 ${rank.total} 局`;
+    // 排行榜按速度档分开（1 档不能和 3 档比耗时），这里把档位说清楚
+    const tierName = rank.speed === 'legacy' ? '旧纪录' : getSpeedTier(rank.speed).name;
+    this.el.rankOf.textContent = `共 ${rank.total} 局 · ${tierName}`;
     this.el.rankBest.textContent =
       rank.best != null ? `最快 ${formatClockMs(rank.best)}` : '首局纪录';
     // 冠军用奖杯、其余用奖牌：形状差异让「第几名」不靠颜色也能看懂
