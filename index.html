@@ -268,6 +268,15 @@
         </div>
 
         <div class="home-cta-row">
+          <!-- 三个模式并列：普通（默认、黄色）→ 无限 → 双人。
+               普通模式排在最左，它是绝大多数学局的入口。 -->
+          <button id="btn-play" class="btn-duel btn-normal" aria-label="普通模式：15 题，按记忆曲线出题">
+            <span class="btn-duel-ic"><svg class="ic"><use href="#ic-flag"/></svg></span>
+            <span class="btn-duel-text">
+              <b>普通模式</b>
+              <small>15 题 · 按记忆曲线出题</small>
+            </span>
+          </button>
           <button id="btn-endless" class="btn-duel btn-endless" aria-label="无限模式：初始 3 条命，答错扣命，在生命耗尽前坚持更多题">
             <span class="btn-duel-ic"><svg class="ic"><use href="#ic-infinity"/></svg></span>
             <span class="btn-duel-text">
@@ -281,9 +290,6 @@
               <b>双人对战</b>
               <small>同题不同序 · 先完成者胜</small>
             </span>
-          </button>
-          <button id="btn-play" class="btn-primary btn-xl pulse-btn">
-            <span>出发骑行！</span>
           </button>
         </div>
       </div>

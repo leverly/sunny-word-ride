@@ -3366,7 +3366,7 @@ html, body {
   transform: scale(1.12);
 }
 
-/* 矮屏/手机适配：首页激活时接管滚动事件，且在 .compact-ui 下压缩垂直间距确保「出发骑行」直接可见 */
+/* 矮屏/手机适配：首页激活时接管滚动事件，且在 .compact-ui 下压缩垂直间距确保三个模式按钮直接可见 */
 #screen-home.active {
   pointer-events: auto;
   overflow-y: auto;
@@ -3392,7 +3392,7 @@ html, body {
    双人对战（同屏分屏）
    ===================================================================== */
 
-/* ── 首页：对战入口与「出发骑行」并排 ── */
+/* ── 首页：三个模式入口并排（普通 / 无限 / 双人）── */
 .home-cta-row {
   display: flex;
   align-items: center;
@@ -3427,6 +3427,19 @@ html, body {
 }
 .btn-endless:hover { transform: translateY(-2px) scale(1.03); }
 .btn-endless:active { transform: translateY(3px); box-shadow: 0 2px 0 #9a3412; }
+
+/* 普通模式入口：金黄色，沿用原来「出发骑行」的主按钮配色。
+   它现在是三个并列模式里最左边的一个，尺寸和另外两个一致，不再放大；
+   「默认模式」靠颜色区分，不靠一个更大的按钮把另外两个挤扁。 */
+.btn-normal {
+  background: linear-gradient(180deg, #ffce38 0%, #ff9500 100%);
+  color: #4d2200;
+  box-shadow: 0 7px 0 #d97200, var(--shadow-lg);
+}
+.btn-normal:hover { transform: translateY(-2px) scale(1.03); }
+.btn-normal:active { transform: translateY(3px); box-shadow: 0 2px 0 #d97200; }
+.btn-normal .btn-duel-ic { background: rgba(77, 34, 0, 0.1); }
+.btn-normal .btn-duel-ic .ic { color: #4d2200; }
 
 .btn-duel-ic {
   width: 34px;
@@ -4041,6 +4054,7 @@ body.is-duel #game-canvas { display: none; }
 .compact-ui .home-cta-row { gap: 8px; }
 .compact-ui .btn-duel { padding: 8px 14px 9px; border-width: 3px; box-shadow: 0 5px 0 #4c1d95; }
 .compact-ui .btn-endless { box-shadow: 0 5px 0 #9a3412; }
+.compact-ui .btn-normal { box-shadow: 0 5px 0 #d97200; }
 .compact-ui .btn-duel-ic { width: 28px; height: 28px; }
 .compact-ui .btn-duel-ic .ic { width: 16px; height: 16px; }
 .compact-ui .btn-duel-text b { font-size: 16px; }
