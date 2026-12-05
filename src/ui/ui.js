@@ -70,6 +70,8 @@ export class UIController {
     // 商店缩略图渲染器：懒初始化（打开商店才建 WebGL 上下文）
     this.thumbs = new PetThumbRenderer();
     this.shopTab = 'hero';
+    // 刚买/刚换的骑手：关店后要放一次绝招（见 closeShop）
+    this._pendingUltId = null;
     // 限时加速的倒计时：首页徽章、HUD chip 和商店卡片每秒刷一次。
     // 生效状态（有 → 无）切换时记一下，好让商店卡片整格重画。
     this._lastBoostId = null;
@@ -345,6 +347,27 @@ export class UIController {
 
   closeShop() {
     document.getElementById('shop-overlay').classList.add('hidden');
+
+    // 刚买/刚换的骑手：关店后回到首页，让它在 3D 里放一次完整绝招。
+    // 延后一帧，等遮罩真正撤掉再放；否则特效会被商店盖住。
+    if (this._pendingUltId) {
+      const id = this._pendingUltId;
+      this._pendingUltId = null;
+      setTimeout(() => this.showcaseRiderUlt(id), 120);
+    }
+  }
+
+  /** 首页展示某位骑手的完整绝招（商店关掉后调用） */
+  showcaseRiderUlt(riderId) {
+    if (this.currentScreen !== 'home') return;
+    const cfg = RIDERS.find((r) => r.id === riderId);
+    if (!cfg?.fx || this.store.equipped.rider !== riderId) return;
+    this.world3d.rider.triggerCheer(); // 开心小跳，和赛道上的答对一致
+    const played = this.world3d.playUltimate();
+    if (!played) return;
+    this.sound.playUltimate(cfg.fx.tier);
+    this.showUltimateBanner(cfg.fx);
+    this.showUltimateFlash(cfg.fx);
   }
 
   /** 商店主角区：分类标签 + 卡片网格 + 钱包 */
@@ -465,6 +488,8 @@ export class UIController {
       const owned = this.store.isUnlocked(section.category, item.id);
       const equipped = owned && item.id === equippedId;
       const affordable = owned || stars >= item.cost;
+      // 骑手专属：绝招星级决定卡片左下角的「排面徽章」，价格越高星越多
+      const ult = section.thumbKind === 'rider' ? item.fx : null;
 
       const card = document.createElement('button');
       card.className = [
@@ -474,17 +499,23 @@ export class UIController {
         affordable ? '' : 'is-poor',
       ].filter(Boolean).join(' ');
       card.style.setProperty('--i', String(i));
+      if (ult) card.dataset.ult = String(ult.tier);
       // 每件商品自带一块底色：白猫（雪球、花花）落在浅色卡面上会整个糊掉，
       // 底色要按毛色挑，而不是所有卡共用一块白。
       if (item.bg != null) card.style.setProperty('--pet-bg', `#${item.bg.toString(16).padStart(6, '0')}`);
       card.dataset.item = item.id;
       card.disabled = equipped;
       card.setAttribute('aria-label', this._shopAriaLabel(item, owned, equipped, affordable));
-      card.title = item.desc || item.name;
+      card.title = ult
+        ? `${item.desc || item.name} — 绝招：${ult.name}（${ult.tier} 星）`
+        : (item.desc || item.name);
 
       // 缩略图：优先用真 3D 渲染（见 petThumbs.js），拿不到 WebGL 就退剪影。
       // 骑手渲染整辆车 + 骑手，宠物渲染本体 —— 卡片上必须是游戏里会看到的东西。
       const thumb = this.thumbs.render(item, section.thumbKind, this.store.equipped) || null;
+      const ultStars = ult
+        ? Array.from({ length: ult.tier }, () => '<svg class="ic"><use href="#ic-star"/></svg>').join('')
+        : '';
 
       card.innerHTML = `
         <span class="shop-thumb ${section.thumbKind === 'rider' ? 'is-rider' : section.thumbKind === 'bike' ? 'is-bike' : ''}">
@@ -493,9 +524,13 @@ export class UIController {
             : petFallbackSVG(item)}
           ${equipped ? `<span class="shop-flag">${section.slot === 'rider' ? '骑手中' : section.slot === 'bike' ? '骑乘中' : '同行中'}</span>` : ''}
           ${!owned ? '<span class="shop-lock"><svg class="ic"><use href="#ic-lock"/></svg></span>' : ''}
+          ${ult ? `<span class="shop-ult tier-${ult.tier}" title="绝招：${ult.name}">
+            <svg class="ic shop-ult-bolt"><use href="#ic-bolt"/></svg>
+            <span class="shop-ult-stars">${ultStars}</span>
+          </span>` : ''}
         </span>
         <span class="shop-name">${item.name}</span>
-        <span class="shop-breed">${item.breed || ''}</span>
+        <span class="shop-breed">${item.breed || ''}${ult ? ` · ${ult.name}` : ''}</span>
         <span class="shop-cost ${owned ? 'is-owned' : ''}">
           ${owned
             ? `<span class="shop-owned-text">${equipped ? '已换上' : '点我换上'}</span>`
@@ -512,10 +547,11 @@ export class UIController {
   }
 
   _shopAriaLabel(item, owned, equipped, affordable) {
-    if (equipped) return `${item.name} — 已装备`;
-    if (owned) return `${item.name} — 已拥有，点击换上`;
-    if (!affordable) return `${item.name} — 需要 ${item.cost} 颗星星，星星还不够`;
-    return `${item.name} — 花费 ${item.cost} 颗星星解锁`;
+    const ult = item.fx ? `，绝招 ${item.fx.name}（${item.fx.tier} 星）` : '';
+    if (equipped) return `${item.name} — 已装备${ult}`;
+    if (owned) return `${item.name} — 已拥有，点击换上${ult}`;
+    if (!affordable) return `${item.name} — 需要 ${item.cost} 颗星星，星星还不够${ult}`;
+    return `${item.name} — 花费 ${item.cost} 颗星星解锁${ult}`;
   }
 
   /**
@@ -716,6 +752,10 @@ export class UIController {
 
     // 立即生效：3D 骑手旁的伴飞模型同步换掉，首页就是活预览
     this.world3d.setEquipped(this.store.equipped);
+
+    // 骑手换装后，关店时在首页放一次完整绝招 —— 「买了就秀」，
+    // 让孩子一眼看到这笔星星买到了什么排面。
+    if (section.slot === 'rider' && item.fx) this._pendingUltId = item.id;
 
     // 商店内部只重画卡片与钱包，不整页刷新首页（那会重播所有数字动画）
     this.renderShopGrid();
@@ -1365,6 +1405,63 @@ export class UIController {
     flash.classList.add('is-on');
     clearTimeout(this.impactFlashTimer);
     this.impactFlashTimer = setTimeout(() => flash.classList.remove('is-on'), 420);
+  }
+
+  /** 完整绝招的名字横幅：一颗闪电 + 星级 + 绝招名，1.1 秒后自动消失 */
+  showUltimateBanner(fx) {
+    if (!fx) return;
+    const layer = document.getElementById('fx-layer');
+    if (!layer) return;
+    const tier = Math.max(1, Math.min(5, fx.tier || 1));
+    const color = `#${(fx.accent || 0xffffff).toString(16).padStart(6, '0')}`;
+    const el = document.createElement('div');
+    el.className = `ult-banner tier-${tier}`;
+    el.style.setProperty('--ult-color', color);
+    const stars = Array.from({ length: tier }, () => '<svg class="ic"><use href="#ic-star"/></svg>').join('');
+    el.innerHTML = `
+      <span class="ult-banner-kicker">
+        <svg class="ic"><use href="#ic-bolt"/></svg>
+        绝招
+      </span>
+      <span class="ult-banner-name">${fx.name}</span>
+      <span class="ult-banner-stars">${stars}</span>
+    `;
+    layer.appendChild(el);
+    setTimeout(() => el.remove(), 1150);
+  }
+
+  /**
+   * 完整绝招的屏幕染色。3 星起才有，5 星最亮也只到 18%：
+   * 题卡必须始终可读，而且不参与任何玩法。
+   */
+  showUltimateFlash(fx) {
+    if (!fx) return;
+    // 对战分屏：两边同时闪会互相干扰，直接不放屏幕层
+    if (document.body.classList.contains('is-duel')) return;
+    if (this.store.reducedMotion || document.documentElement.classList.contains('reduce-motion')) return;
+    const flash = document.getElementById('ult-flash');
+    if (!flash) return;
+    const now = performance.now();
+    // WCAG 2.3.1：屏幕闪光最多约 1 次/秒
+    if (now - (this._lastUltFlash || 0) < 900) return;
+    const tier = Math.max(1, Math.min(5, fx.tier || 1));
+    if (tier < 3) return;
+    this._lastUltFlash = now;
+    const color = `#${(fx.flash || fx.accent || 0xffffff).toString(16).padStart(6, '0')}`;
+    flash.style.setProperty('--ult-color', color);
+    flash.style.setProperty('--ult-alpha', String([0, 0, 0, 0.1, 0.14, 0.18][tier]));
+    flash.classList.remove('is-on');
+    void flash.offsetWidth;
+    flash.classList.add('is-on');
+    clearTimeout(this._ultFlashTimer);
+    this._ultFlashTimer = setTimeout(() => flash.classList.remove('is-on'), 360);
+  }
+
+  /** 引擎回调：连击/冲刺门的完整绝招 —— 横幅 + 屏幕层 */
+  onUltimate(fx, isBoss) {
+    if (!fx) return;
+    this.showUltimateBanner(fx, isBoss);
+    this.showUltimateFlash(fx);
   }
 
   showFloatingText(text, color = '#ffd166') {

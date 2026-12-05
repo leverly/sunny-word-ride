@@ -3,6 +3,7 @@ import { toonMat, glossMat, damp } from './toon.js';
 import { getRiderCfg, getBikeCfg, getPetCfg } from '../data/customization.js';
 import { buildHeroHead, buildHeroGear } from './heroes.js';
 import { buildPet as buildPalPet } from './pets.js';
+import { buildHeroFlair, updateHeroFlair, getUltPose } from './heroFx.js';
 
 function makeWheel(rimColor) {
   const wheel = new THREE.Group();
@@ -816,6 +817,10 @@ export class RiderRig {
     this.jumpVy = 0;
     this.squash = 1;
     this.cheerTimer = 0;
+    this.ultTimer = 0;
+    this.ultPose = 'cheer';
+    this.flair = null;
+    this.fx = null;
     this.wobbleTimer = 0;
     this.petSpinTimer = 0;
     this.flipAngle = 0;
@@ -835,6 +840,11 @@ export class RiderRig {
     const bikeCfg = getBikeCfg(equipped.bike);
     const petCfg = getPetCfg(equipped.pet);
     this.bikeCfg = bikeCfg;
+    this.riderCfg = riderCfg;
+    this.fx = riderCfg.fx || null;
+    // 换人时不要继承上一位的绝招姿势/计时
+    this.ultTimer = 0;
+    this.ultPose = 'cheer';
 
     // 猫骑手的「肤色」在 cat.fur 里，补一份 colors.body 供手臂/尾巴/鞋使用
     const riderColors = riderCfg.kind === 'cat'
@@ -1268,6 +1278,12 @@ export class RiderRig {
     // 所以倾身、跳跃、挥舞手臂时都跟着动。
     if (isHero) buildHeroGear(riderCfg, this.riderGroup);
 
+    // 绝招常驻气场：光点 / 光环 / 角色小标志物。
+    // 初始不可见（见 heroFx.js），因此商店静态缩略图不会多出光点。
+    this.flair = null;
+    this.flair = buildHeroFlair(this.fx);
+    if (this.flair) this.riderGroup.add(this.flair.group);
+
     // Soft contact ground shadow disc
     const shadowGeo = new THREE.CircleGeometry(0.82, 20);
     const shadowMat = new THREE.MeshBasicMaterial({
@@ -1334,8 +1350,31 @@ export class RiderRig {
     }
   }
 
+  /**
+   * 小绝招：只让常驻气场爆一下，动作保持普通欢呼。
+   * 每次首次答对都会触发，所以必须轻、短、不打扰读题。
+   */
+  triggerFlair() {
+    if (this.flair) this.flair.pulse = 0.55;
+  }
+
+  /**
+   * 完整绝招：换一套专属动作（十字光线 / 甩尾 / 提裙……），气场同步爆发。
+   * 只负责姿势与气场，镜头/粒子由 World3D 与 VfxSystem 负责。
+   */
+  triggerUltimate() {
+    const fx = this.fx;
+    this.ultPose = fx?.pose || 'cheer';
+    this.ultTimer = 1.2;
+    this.cheerTimer = Math.max(this.cheerTimer, 1.15);
+    this.petSpinTimer = 1.1;
+    if (this.flair) this.flair.pulse = 0.9;
+  }
+
   triggerWobble() {
     this.wobbleTimer = 0.75;
+    // 答错立刻收招，撞一下不该还在摆绝招姿势
+    this.ultTimer = 0;
   }
 
   /**
@@ -1353,7 +1392,9 @@ export class RiderRig {
     this.squash = 0.78;   // 落地压缩一下，给一点重量感
   }
 
-  update(dt, time, { speed = 16, lateralVel = 0, fever = false, showcase = false, dashing = false }) {
+  update(dt, time, {
+    speed = 16, lateralVel = 0, fever = false, showcase = false, dashing = false, reduced = false,
+  }) {
     // Jump physics
     if (this.jumpY > 0 || this.jumpVy > 0) {
       this.jumpVy -= 30 * dt;
@@ -1447,17 +1488,40 @@ export class RiderRig {
       }
     }
 
-    // Cheer animation (raise arms + happy head look-back & bob!)
-    if (this.cheerTimer > 0) {
+    // 绝招动作优先于普通欢呼：十字光线 / 甩尾 / 提裙 / 甩臂各有自己的角度。
+    // 减弱动效时不摆动手臂，只停在目标姿势。
+    if (this.ultTimer > 0) {
+      this.ultTimer = Math.max(0, this.ultTimer - dt);
+      const p = getUltPose(this.ultPose);
+      const wave = reduced ? 0 : Math.sin(this.ultTimer * 18) * (p.wave || 0.1);
+      this.armL.rotation.x = damp(this.armL.rotation.x, p.armLX + wave, 12, dt);
+      this.armR.rotation.x = damp(this.armR.rotation.x, p.armRX - wave, 12, dt);
+      this.armL.rotation.z = damp(this.armL.rotation.z, p.armLZ, 12, dt);
+      this.armR.rotation.z = damp(this.armR.rotation.z, p.armRZ, 12, dt);
+      this.headGroup.rotation.y = damp(
+        this.headGroup.rotation.y,
+        p.headY + (reduced ? 0 : Math.sin(this.ultTimer * 9) * 0.12),
+        10, dt,
+      );
+      this.headGroup.rotation.z = damp(
+        this.headGroup.rotation.z,
+        p.headZ + (reduced ? 0 : Math.sin(this.ultTimer * 11) * 0.06),
+        10, dt,
+      );
+    } else if (this.cheerTimer > 0) {
       this.cheerTimer = Math.max(0, this.cheerTimer - dt);
       const cWave = Math.sin(this.cheerTimer * 14) * 0.22;
       this.armL.rotation.x = damp(this.armL.rotation.x, -1.65 + cWave, 14, dt);
       this.armR.rotation.x = damp(this.armR.rotation.x, -1.65 - cWave, 14, dt);
+      this.armL.rotation.z = damp(this.armL.rotation.z, 0, 12, dt);
+      this.armR.rotation.z = damp(this.armR.rotation.z, 0, 12, dt);
       this.headGroup.rotation.y = Math.sin(this.cheerTimer * 10) * 0.42;
       this.headGroup.rotation.z = Math.sin(this.cheerTimer * 10) * 0.14;
     } else {
       this.armL.rotation.x = damp(this.armL.rotation.x, 0, 10, dt);
       this.armR.rotation.x = damp(this.armR.rotation.x, 0, 10, dt);
+      this.armL.rotation.z = damp(this.armL.rotation.z, 0, 10, dt);
+      this.armR.rotation.z = damp(this.armR.rotation.z, 0, 10, dt);
       this.headGroup.rotation.y = damp(this.headGroup.rotation.y, -this.lean * 0.55, 8, dt);
       this.headGroup.rotation.z = damp(this.headGroup.rotation.z, 0, 8, dt);
     }
@@ -1498,8 +1562,9 @@ export class RiderRig {
       this.bunnyTail.scale.setScalar(1 + Math.sin(time * (fever ? 10 : 5.5)) * 0.04);
     }
 
-    // Flowing wind scarf
-    const windAmp = fever ? 0.34 : 0.18;
+    // Flowing wind scarf（绝招时披风/围巾多翻一点，动作才有「放大招」的风压）
+    const ultWind = this.ultTimer > 0 ? 0.2 : 0;
+    const windAmp = (fever ? 0.34 : 0.18) + ultWind;
     const windFreq = fever ? 18 : 11;
     this.scarfSegs.forEach((seg, i) => {
       seg.rotation.y = Math.sin(time * windFreq - i * 0.85) * windAmp;
@@ -1589,5 +1654,8 @@ export class RiderRig {
         this.rocketFlames.scale.set(0.78, 0.78, flick);
       }
     }
+
+    // 常驻气场 / 小绝招的脉冲。放最后：它挂在 riderGroup 上，跟随跳跃与倾身。
+    if (this.flair) updateHeroFlair(this.flair, dt, time, { reduced, fever });
   }
 }

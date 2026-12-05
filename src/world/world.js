@@ -115,6 +115,8 @@ export class World3D {
     this.scrollDist = 0;
     // 镜头切线角（对骑手转向有一点点滞后，转弯时车身才会相对镜头偏出来）
     this.camYaw = 0;
+    // 绝招的短促 FOV 脉冲（0 表示没有；随镜头 damp 自动回落）
+    this.fovKick = 0;
 
     window.addEventListener('resize', () => this.resize());
   }
@@ -149,6 +151,42 @@ export class World3D {
 
   setEquipped(equipped) {
     this.rider.rebuild(equipped);
+  }
+
+  /**
+   * 绝招特效的用量：分屏时两边各占半屏，粒子降到 0.65；
+   * 减弱动效时只剩 1/4，并且不出光环/闪光/FOV 脉冲。
+   */
+  _fxBudget() {
+    const reduced = typeof document !== 'undefined'
+      && document.documentElement.classList.contains('reduce-motion');
+    if (reduced) return { scale: 0.25, reduced: true };
+    return { scale: this.splitView ? 0.65 : 1, reduced: false };
+  }
+
+  /** 小绝招：每次首次答对，短促一圈，不挡题板 */
+  playMini() {
+    const rig = this.rider;
+    if (!rig || !rig.fx) return;
+    const budget = this._fxBudget();
+    rig.triggerFlair();
+    const pos = rig.group.position;
+    this.vfx.mini(pos.x, rig.jumpY, pos.z, rig.fx, { scale: budget.scale });
+  }
+
+  /**
+   * 完整绝招：连击 3/6/9/12、冲刺门、或商店买完后的首页展示。
+   * 只做视觉与动作，不改速度/星星/容错。
+   */
+  playUltimate() {
+    const rig = this.rider;
+    if (!rig || !rig.fx) return false;
+    const budget = this._fxBudget();
+    rig.triggerUltimate();
+    const pos = rig.group.position;
+    this.vfx.ultimate(pos.x, rig.jumpY, pos.z, rig.fx, budget);
+    if (!budget.reduced) this.fovKick = 3 + (rig.fx.tier || 1) * 0.8;
+    return true;
   }
 
   setMode(mode) {
@@ -214,6 +252,9 @@ export class World3D {
 
     const isRide = this.mode === 'ride';
     const isGarage = this.mode === 'garage';
+    // 系统/设置里的「减弱动效」：3D 气场与绝招动作也要跟着收
+    const motionReduced = typeof document !== 'undefined'
+      && document.documentElement.classList.contains('reduce-motion');
 
     // Rider lateral position (snappy & responsive!)
     // 首页骑手顺着右侧中车道（LANE_X[2]）正向骑行，不压中线、不与道路交叉
@@ -260,6 +301,7 @@ export class World3D {
       fever: fever || dashing,
       showcase: isGarage,
       dashing,
+      reduced: motionReduced,
     });
 
     this.scenery.update(dt, time, visualSpeed, this.curveTravel, this.scrollDist);
@@ -321,16 +363,20 @@ export class World3D {
       this.camX = this.riderX;
     }
 
+    // 绝招的 FOV 小脉冲：只放大半度到几度，200ms 内回落；没有位移，不会晕。
+    const fovKick = this.fovKick;
+    this.fovKick = damp(this.fovKick, 0, 9, Math.max(0.001, dt));
+
     if (isGarage) {
       // Hero close-up showcase in 3D Garage (shifted left so right panel stays clear)
-      this.camera.fov = damp(this.camera.fov, 44, 6, dt);
+      this.camera.fov = damp(this.camera.fov, 44 + fovKick, 6, dt);
       this.camera.updateProjectionMatrix();
       this.camera.position.lerp(new THREE.Vector3(1.15, 1.85, 4.1), Math.min(1, dt * 6));
       this.camera.lookAt(0.75, 1.15, 0);
     } else if (this.mode === 'home') {
       // 首页取景：跟随骑手顺着赛道正向巡航，镜头位于正后方略抬高并稍抬头看远景，
       // 让骑手与伴飞宠物落在下方按钮区之下、完整露出身影，同时道路笔直延伸向童话天际线。
-      this.camera.fov = damp(this.camera.fov, 52, 6, dt);
+      this.camera.fov = damp(this.camera.fov, 52 + fovKick, 6, dt);
       this.camera.updateProjectionMatrix();
       const sway = Math.sin(time * 0.65) * 0.22;
       this.camera.position.lerp(new THREE.Vector3(sway, 3.1, 6.35), Math.min(1, dt * 4));
@@ -365,7 +411,7 @@ export class World3D {
         + (dashing ? 11 : 0)
         + Math.min(5, Math.max(0, (speed - 18) * 0.4))
         + this.rider.jumpY * 1.4;
-      this.camera.fov = damp(this.camera.fov, targetFov + ins * 3, 7, dt);
+      this.camera.fov = damp(this.camera.fov, targetFov + ins * 3 + fovKick, 7, dt);
       this.camera.updateProjectionMatrix();
 
       this.camX = damp(this.camX, this.riderX, 7, dt);

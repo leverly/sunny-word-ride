@@ -3,6 +3,7 @@ import {
   toonMat, glossMat, makeCanvasTexture, rrPath,
   LANE_X, LANE_COLORS, LANE_HEX, LANE_MARKS, getCurveOffset,
 } from './toon.js';
+import { getFxGeometry, getRingGeometry, needsDoubleSide } from './heroFx.js';
 
 // 路牌贴图的字号下限。释义最长是「（警报）响起；（食物）变质」这类多义项，
 // 牌面只有 2.4 个世界单位宽，靠缩字号换行放下，绝不允许裁字。
@@ -1129,11 +1130,17 @@ export class TrackExtras {
 }
 
 // ── 3D Confetti Bursts & Rainbow Fever Trail ──
+// 绝招粒子上限按星级给：数值只影响「排面」，不参与速度/星星/容错。
+const MINI_COUNTS = [8, 12, 16, 20, 26];
+const ULT_COUNTS = [18, 26, 36, 52, 72];
+
 export class VfxSystem {
   constructor(scene) {
     this.scene = scene;
     this.particles = [];
+    this.overlays = [];
     this.pGeo = new THREE.BoxGeometry(0.18, 0.18, 0.18);
+    this.ringGeo = getRingGeometry();
 
     this.trailSegs = [];
     const trailCols = [0xff595e, 0xff9f1c, 0xffd166, 0x2ec46a, 0x38b6ff, 0x9b5de5];
@@ -1192,6 +1199,289 @@ export class VfxSystem {
     }
   }
 
+  /** 生成一颗本命形状的绝招粒子（几何共享，材质每次单独 fade） */
+  _spawnFx(x, y, z, shape, color, opts = {}) {
+    const {
+      size = 1, vx = 0, vy = 0, vz = 0, life = 0.8,
+      spin = 8, gravity = 14, drift = 0.35, rot = null,
+    } = opts;
+    const geo = getFxGeometry(shape);
+    const mat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 1,
+      depthWrite: false,
+      side: needsDoubleSide(shape) ? THREE.DoubleSide : THREE.FrontSide,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x, y, z);
+    if (rot) mesh.rotation.set(rot[0], rot[1], rot[2]);
+    else {
+      mesh.rotation.set(
+        Math.random() * Math.PI * 2,
+        Math.random() * Math.PI * 2,
+        Math.random() * Math.PI * 2,
+      );
+    }
+    mesh.scale.setScalar(size);
+    this.scene.add(mesh);
+    const ttl = life * (0.82 + Math.random() * 0.36);
+    this.particles.push({
+      mesh,
+      vx, vy, vz,
+      life: ttl,
+      maxLife: ttl,
+      size,
+      spin,
+      gravity,
+      drift,
+      shape,
+    });
+  }
+
+  /** 本命形状向四周炸开：答对的小绝招，也是完整绝招的第一拍 */
+  _shapeBurst(cx, cy, cz, count, fx, opts = {}) {
+    const { spread = 1, life = 0.7, size = 0.9 } = opts;
+    const palette = fx.palette || [0xffffff];
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const spd = (3.2 + Math.random() * 5.2) * spread;
+      const a = angle;
+      // 蛛丝是长条：让它呈放射状摊在镜头平面里，而不是全部朝一个方向
+      const rot = fx.shape === 'web' ? [Math.PI / 2, 0, a] : null;
+      this._spawnFx(
+        cx + Math.cos(angle) * 0.16,
+        cy + Math.random() * 0.22,
+        cz + Math.sin(angle) * 0.16,
+        fx.shape,
+        palette[i % palette.length],
+        {
+          vx: Math.cos(angle) * spd,
+          vy: 1.4 + Math.random() * 4.4,
+          vz: Math.sin(angle) * spd * 0.55 - 1.1,
+          life,
+          size: size * (0.7 + Math.random() * 0.45),
+          spin: 5 + Math.random() * 9,
+          gravity: 9,
+          rot,
+        },
+      );
+    }
+  }
+
+  /** 花瓣 / 香蕉从头顶落下：慢、软、有飘移 */
+  _shapeRain(cx, cy, cz, count, fx, opts = {}) {
+    const { spread = 1, life = 1.2, size = 1 } = opts;
+    const palette = fx.palette || [0xffffff];
+    for (let i = 0; i < count; i++) {
+      const px = cx + (Math.random() - 0.5) * 2.6 * spread;
+      const pz = cz + (Math.random() - 0.5) * 1.2;
+      this._spawnFx(px, cy + 2.4 + Math.random() * 2.6, pz, fx.shape, palette[i % palette.length], {
+        vx: (Math.random() - 0.5) * 1.4,
+        vy: -(2.4 + Math.random() * 3.2),
+        vz: (Math.random() - 0.5) * 0.7,
+        life: life * (0.85 + Math.random() * 0.4),
+        size: size * (0.75 + Math.random() * 0.4),
+        spin: 2 + Math.random() * 4,
+        gravity: 2.4,
+        drift: 0.28,
+      });
+    }
+  }
+
+  /** 木屑 / 冰晶 / 星火绕着骑手转：切向速度让粒子形成旋涡 */
+  _shapeSwirl(cx, cy, cz, count, fx, opts = {}) {
+    const { spread = 1, life = 1, size = 1 } = opts;
+    const palette = fx.palette || [0xffffff];
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = (0.45 + Math.random() * 0.8) * spread;
+      const spd = 1.8 + Math.random() * 2.4;
+      const dir = Math.random() < 0.5 ? -1 : 1;
+      this._spawnFx(
+        cx + Math.cos(a) * r,
+        cy - 0.2 + Math.random() * 1.4,
+        cz + Math.sin(a) * r,
+        fx.shape,
+        palette[i % palette.length],
+        {
+          vx: -Math.sin(a) * spd * dir,
+          vy: 0.8 + Math.random() * 2.8,
+          vz: Math.cos(a) * spd * 0.8 * dir,
+          life: life * (0.8 + Math.random() * 0.5),
+          size: size * (0.7 + Math.random() * 0.5),
+          spin: 6 + Math.random() * 10,
+          gravity: 2.8,
+          drift: 0.3,
+        },
+      );
+    }
+  }
+
+  /** 扩散光环（面向镜头，不挡题板：半径小、寿命短） */
+  _spawnRing(x, y, z, color, from, to, dur, opacity) {
+    const mat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+    });
+    const mesh = new THREE.Mesh(this.ringGeo, mat);
+    mesh.position.set(x, y, z);
+    mesh.scale.set(from, from, 1);
+    this.scene.add(mesh);
+    this.overlays.push({ mesh, t: 0, dur, kind: 'ring', from, to, opacity });
+  }
+
+  /** 奥特曼光束：从骑手胸前沿 -Z 射向远方 */
+  _spawnBeam(x, y, z, color, len, width, opacity, yaw = 0) {
+    const mat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+    });
+    const mesh = new THREE.Mesh(getFxGeometry('beam'), mat);
+    mesh.position.set(x, y, z);
+    mesh.rotation.y = yaw;
+    mesh.scale.set(width, width, len);
+    this.scene.add(mesh);
+    this.overlays.push({ mesh, t: 0, dur: 0.42, kind: 'beam', len, width, opacity });
+  }
+
+  /** 艾莎的极光带：两条半透明光带在头顶飘过 */
+  _spawnAurora(x, y, z, color, dx) {
+    const geo = new THREE.PlaneGeometry(1, 0.34);
+    const mat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x, y, z);
+    mesh.scale.set(5.2, 0.8, 1);
+    mesh.rotation.z = -0.18;
+    this.scene.add(mesh);
+    this.overlays.push({ mesh, t: 0, dur: 1.1, kind: 'aurora', opacity: 0.22, driftX: dx, ownGeo: true });
+  }
+
+  /**
+   * 小绝招：每次首次答对都放，短促、只在本命色里炸一圈，不抢题板。
+   * @param {number} scale 对战 / 减弱动效时缩小用量
+   */
+  mini(x, y, z, fx, opts = {}) {
+    if (!fx) return;
+    const tier = Math.max(1, Math.min(5, fx.tier || 1));
+    const scale = opts.scale ?? 1;
+    const count = Math.max(1, Math.round(MINI_COUNTS[tier - 1] * scale));
+    const cy = y + 1.25;
+    this._shapeBurst(x, cy, z, count, fx, { spread: 0.65, life: 0.5, size: 0.65 });
+    if (fx.motion === 'rain') {
+      // 香蕉/花瓣的「小雨点」从上方落下来，而不是全部向上冲
+      this._shapeRain(x, cy - 0.4, z, Math.ceil(count / 2), fx, { spread: 0.6, life: 0.8, size: 0.7 });
+    }
+  }
+
+  /**
+   * 完整绝招：连击 3/6/9/12、冲刺门、或商店买完后的首页展示。
+   * 星级越高：粒子更多、光环更多、还多一记专属大件（光束 / 冰暴）。
+   */
+  ultimate(x, y, z, fx, opts = {}) {
+    if (!fx) return;
+    const tier = Math.max(1, Math.min(5, fx.tier || 1));
+    const scale = opts.scale ?? 1;
+    const reduced = Boolean(opts.reduced);
+    const count = Math.max(2, Math.round(ULT_COUNTS[tier - 1] * scale));
+    const cy = y + 1.28;
+    const z0 = z + 0.1;
+    const palette = fx.palette || [0xffffff];
+
+    if (fx.motion === 'rain') {
+      this._shapeRain(x, cy, z0, count, fx, { spread: 1 + tier * 0.08 });
+      // 雨类也要有第一拍：只落雨会显得「慢半拍」，先炸一圈再落
+      this._shapeBurst(x, cy, z0, Math.round(count * 0.34), fx, { spread: 0.75, life: 0.8 });
+    } else if (fx.motion === 'swirl') {
+      this._shapeSwirl(x, cy, z0, count, fx, { spread: 1 + tier * 0.1 });
+      this._shapeBurst(x, cy, z0, Math.round(count * 0.3), fx, { spread: 0.8, life: 0.85 });
+    } else if (fx.motion === 'beam') {
+      if (reduced) {
+        // 减弱动效：不放横贯画面的大光束，只留胸口火花
+        this._shapeBurst(x, cy, z0 - 0.4, count, fx, { spread: 0.8, life: 0.7 });
+      } else {
+        // 斯派修姆光线：主光束 + 胸口火花；5 星再补两道斜向光刃。
+        // 圆柱几何半径只有 0.13，width 必须给到 4~7 才是「一束光」，
+        // 给 1.x 只会是一条细细的线（第一版就是这个问题）。
+        const beamCount = tier >= 5 ? 3 : 1;
+        for (let b = 0; b < beamCount; b++) {
+          const yaw = (b - (beamCount - 1) / 2) * 0.26;
+          const col = b === 0 ? palette[0] : palette[(b + 1) % palette.length];
+          this._spawnBeam(x, cy, z0 - 0.15, col, 6.5 + tier * 0.7, 3.8 + tier * 0.35, 0.36, yaw);
+          this._spawnBeam(x, cy, z0 - 0.15, 0xffffff, 6.2 + tier * 0.7, 1.6, 0.7, yaw);
+        }
+        // 枪口光斑：从背后看也在胸口爆一下，不然光束是「背对镜头」的
+        this._spawnRing(x, cy, z0 - 0.1, 0xffffff, 0.25, 1.15 + tier * 0.08, 0.3, 0.55);
+        // 沿光束方向撒一串亮点，让「射出去」这件事在屏幕上读得出来
+        for (let i = 0; i < 10; i++) {
+          this._spawnFx(
+            x + (Math.random() - 0.5) * 0.5,
+            cy + (Math.random() - 0.5) * 0.5,
+            z0 - 0.8 - i * 0.62,
+            'spark',
+            palette[i % palette.length],
+            {
+              size: 0.5 + Math.random() * 0.2,
+              vx: (Math.random() - 0.5) * 0.3,
+              vy: (Math.random() - 0.5) * 0.3,
+              vz: -4.5,
+              life: 0.45,
+              gravity: 0,
+              drift: 0,
+              spin: 2,
+            },
+          );
+        }
+        this._shapeBurst(x, cy, z0 - 0.4, count, fx, { spread: 0.85, life: 0.75 });
+      }
+    } else {
+      this._shapeBurst(x, cy, z0, count, fx, { spread: 1 + tier * 0.06 });
+      // 蜘蛛侠再补一张蛛网环
+      if (fx.shape === 'web') {
+        this._spawnRing(x, cy, z0 + 0.15, 0xffffff, 0.4, 1.5 + tier * 0.1, 0.5, 0.5);
+      }
+    }
+
+    // 屏幕层：3 星起有一圈，4 星两圈，5 星三圈。
+    // 半径刻意压小（1.6~2.0）：再大就会变成糊满屏幕的白环，看不出是「绕身的冲击波」。
+    if (!reduced && tier >= 3) {
+      const rings = tier >= 5 ? 3 : tier >= 4 ? 2 : 1;
+      const ringCols = [fx.accent, ...palette.filter((c) => c !== 0xffffff)];
+      for (let r = 0; r < rings; r++) {
+        const col = ringCols[r % ringCols.length];
+        this._spawnRing(
+          x, cy - r * 0.12, z0 + 0.18 + r * 0.05,
+          col,
+          0.45,
+          (1.2 + tier * 0.16) * (1 + r * 0.12),
+          0.46 + r * 0.07,
+          0.42 - r * 0.08,
+        );
+      }
+    }
+
+    // 5 星艾莎：极光带
+    if (!reduced && fx.idle === 'snow' && tier >= 5) {
+      this._spawnAurora(x, cy + 1.15, z0 - 0.2, palette[0], 0.9);
+      this._spawnAurora(x, cy + 1.45, z0 - 0.35, palette[2] || 0xffffff, -0.7);
+    }
+  }
+
   update(dt, speed, riderX, riderY, fever) {
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
@@ -1202,20 +1492,51 @@ export class VfxSystem {
         this.particles.splice(i, 1);
         continue;
       }
-      p.vy -= 14 * dt;
+      p.vy -= (p.gravity ?? 14) * dt;
       p.mesh.position.x += p.vx * dt;
       p.mesh.position.y += p.vy * dt;
-      p.mesh.position.z += (p.vz + speed * 0.35) * dt;
+      p.mesh.position.z += (p.vz + speed * (p.drift ?? 0.35)) * dt;
       if (p.mesh.position.z > 3.5) {
         this.scene.remove(p.mesh);
         p.mesh.material.dispose();
         this.particles.splice(i, 1);
         continue;
       }
-      p.mesh.rotation.x += 8 * dt;
-      p.mesh.rotation.y += 6 * dt;
+      const spin = p.spin ?? 8;
+      p.mesh.rotation.x += spin * dt;
+      p.mesh.rotation.y += spin * 0.75 * dt;
       const s = Math.max(0.01, p.life / p.maxLife);
       p.mesh.scale.setScalar(s * (p.size || 1));
+      if (p.mesh.material.transparent) p.mesh.material.opacity = Math.min(1, s * 1.6);
+    }
+
+    // 光环 / 光束 / 极光：只做视觉层，不参与玩法
+    for (let i = this.overlays.length - 1; i >= 0; i--) {
+      const o = this.overlays[i];
+      o.t += dt;
+      const k = o.t / o.dur;
+      if (k >= 1) {
+        this.scene.remove(o.mesh);
+        o.mesh.material.dispose();
+        if (o.ownGeo) o.mesh.geometry.dispose();
+        this.overlays.splice(i, 1);
+        continue;
+      }
+      if (o.kind === 'ring') {
+        const e = 1 - Math.pow(1 - k, 2);
+        const sc = o.from + (o.to - o.from) * e;
+        o.mesh.scale.set(sc, sc, 1);
+        o.mesh.material.opacity = o.opacity * (1 - k);
+        o.mesh.rotation.z += dt * 0.3;
+      } else if (o.kind === 'beam') {
+        const grow = Math.min(1, k * 4);
+        o.mesh.scale.set(o.width, o.width, o.len * (0.35 + 0.65 * grow));
+        o.mesh.material.opacity = o.opacity * Math.max(0, 1 - k * 1.25);
+      } else if (o.kind === 'aurora') {
+        o.mesh.position.x += o.driftX * dt;
+        o.mesh.rotation.z += dt * 0.16;
+        o.mesh.material.opacity = o.opacity * Math.sin(Math.PI * Math.min(1, k));
+      }
     }
 
     this.trailTimer += dt;

@@ -32,6 +32,7 @@ function main() {
       onFeedback: (fb) => ui?.showFeedback(fb),
       onAnswerPhase: (phase) => ui?.setAnswerPhase(phase),
       onFloatingText: (text, color) => ui?.showFloatingText(text, color),
+      onUltimate: (fx, isBoss) => ui?.onUltimate(fx, isBoss),
       onResult: (res) => {
         ui?.showResult(res);
         // 护眼节律：局间才提示，绝不打断对局

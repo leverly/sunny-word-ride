@@ -1103,9 +1103,23 @@ export class RideEngine {
         }
       }
 
+      // 连击 3/6/9/12 或冲刺门：放完整绝招（专属动作 + 名字横幅 + 屏幕层）。
+      // 其余首次答对只放小绝招 —— 常驻有小反馈，大场面留给连击。
+      const fx = this.world3d.rider.fx;
+      const fullUlt = Boolean(fx) && ((this.combo % 3 === 0) || isBoss);
+
       this.world3d.rider.triggerCheer();
       this.world3d.shake(isBoss ? 0.22 : 0.08);
-      this.world3d.vfx.burst(LANE_X[this.lane], 2.2, -0.5, isBoss ? 68 : 36);
+      if (fullUlt) {
+        this.world3d.playUltimate();
+        this.sound.playUltimate(fx?.tier || 1);
+        this.cb.onUltimate?.(fx, isBoss);
+      } else if (fx) {
+        this.world3d.playMini();
+      } else {
+        // 没有绝招配置的骑手（历史动物角色）保留原来的彩纸
+        this.world3d.vfx.burst(LANE_X[this.lane], 2.2, -0.5, isBoss ? 68 : 36);
+      }
       this.sound.playCorrect(this.combo);
 
       this.cb.onFloatingText(isBoss ? `🏆 冲线！+${earnedStars} ⭐` : `✓ +${earnedStars} ⭐`, '#2ec46a');

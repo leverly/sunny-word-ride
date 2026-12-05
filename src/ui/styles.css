@@ -4108,3 +4108,180 @@ body.is-duel #game-canvas { display: none; }
 
 /* 双人对战结算：没有「一次答对」这种单人指标，整行收起 */
 .result-card.is-duel .result-hero-line { display: none; }
+
+/* ── 骑手绝招：商店徽章 / 名字横幅 / 屏幕染色 ──
+   星级 = 价格档：1 灰、2 绿、3 蓝、4 紫、5 金。
+   只表达「排面」，不表达任何数值加成。 */
+
+.shop-ult {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 19px;
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 255, 255, 0.92);
+  background: rgba(31, 37, 68, 0.78);
+  color: #ffffff;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  box-shadow: 0 2px 7px rgba(24, 32, 68, 0.28);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.shop-ult .ic { width: 9px; height: 9px; }
+
+.shop-ult-stars {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  color: #ffe27a;
+}
+
+.shop-ult-stars .ic { width: 7px; height: 7px; }
+
+.shop-ult.tier-1 { background: rgba(100, 116, 139, 0.9); }
+.shop-ult.tier-2 { background: linear-gradient(180deg, #37d67a, #169b58); }
+.shop-ult.tier-3 { background: linear-gradient(180deg, #55b9ff, #1d6fd8); }
+.shop-ult.tier-4 { background: linear-gradient(180deg, #b06bff, #7333d6); }
+.shop-ult.tier-5 {
+  background: linear-gradient(180deg, #ffd75e, #ff9f1c);
+  color: #5a3400;
+}
+
+.shop-ult.tier-5 .ic { color: #5a3400; }
+.shop-ult.tier-5 .shop-ult-stars { color: #7a4300; }
+
+/* 5 星缩略图：一圈淡金内光，不抢「使用中」的金框 */
+.shop-card-item[data-ult="5"] .shop-thumb {
+  box-shadow: inset 0 0 0 2px rgba(255, 201, 60, 0.55), inset 0 -26px 26px rgba(255, 159, 28, 0.16);
+}
+
+/* 品种 + 绝招名合成一行：太长就省略，绝不换行把价格条挤走 */
+.shop-breed {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 完整绝招的名字横幅：挂在 fx-layer 里，跟着竖屏一起旋转 */
+.ult-banner {
+  position: absolute;
+  left: 50%;
+  top: 27%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 18px 9px;
+  border-radius: 999px;
+  border: 3px solid var(--ult-color, #ffd166);
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 6px 0 rgba(24, 32, 68, 0.16), 0 0 26px var(--ult-color, #ffd166);
+  transform: translate(-50%, -50%);
+  animation: ultBanner 1.15s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+  white-space: nowrap;
+}
+
+.ult-banner-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #2b3154;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+
+.ult-banner-kicker .ic { width: 10px; height: 10px; }
+
+.ult-banner-name {
+  font-size: 21px;
+  font-weight: 900;
+  color: #1f2544;
+  letter-spacing: 0.04em;
+  text-shadow: 0 2px 0 rgba(255, 255, 255, 0.8);
+}
+
+.ult-banner-stars {
+  display: inline-flex;
+  gap: 2px;
+  color: #ffb703;
+  filter: drop-shadow(0 1px 0 rgba(122, 67, 0, 0.35));
+}
+
+.ult-banner-stars .ic { width: 13px; height: 13px; }
+
+@keyframes ultBanner {
+  0%   { opacity: 0; transform: translate(-50%, -50%) scale(0.68); }
+  14%  { opacity: 1; transform: translate(-50%, -50%) scale(1.06); }
+  24%  { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  76%  { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -56%) scale(0.98); }
+}
+
+/* 完整绝招的屏幕染色：固定全屏，3 星起才用，最高 18% */
+.ult-flash {
+  position: fixed;
+  inset: 0;
+  /* 只染 3D 画面，不盖住题卡与选项（#ui-root 是 z-index 10） */
+  z-index: 9;
+  pointer-events: none;
+  opacity: 0;
+  mix-blend-mode: screen;
+  background: radial-gradient(circle at 50% 54%, var(--ult-color, #ffffff) 0%, transparent 64%);
+}
+
+.ult-flash.is-on { animation: ultFlash 0.36s ease-out; }
+
+@keyframes ultFlash {
+  0%   { opacity: 0; }
+  16%  { opacity: var(--ult-alpha, 0.12); }
+  100% { opacity: 0; }
+}
+
+/* 矮横屏：徽章只留星数，缩小一圈，不占卡片高度 */
+.compact-ui .shop-ult {
+  height: 14px;
+  left: 4px;
+  bottom: 4px;
+  padding: 0 4px;
+  gap: 1px;
+  border-width: 1.5px;
+}
+
+.compact-ui .shop-ult-bolt { display: none; }
+.compact-ui .shop-ult-stars .ic { width: 5px; height: 5px; }
+.compact-ui .ult-banner {
+  top: 33%;
+  padding: 3px 10px 4px;
+  gap: 6px;
+  border-width: 2px;
+}
+.compact-ui .ult-banner-name { font-size: 14px; }
+.compact-ui .ult-banner-stars .ic { width: 9px; height: 9px; }
+.compact-ui .ult-banner-kicker { font-size: 8px; padding: 1px 4px; }
+
+.reduce-motion .ult-flash { display: none; }
+
+/* 减弱动效：横幅不做任何位移/缩放，直接静态停留到自动移除 */
+.reduce-motion .ult-banner {
+  animation: none !important;
+  opacity: 1 !important;
+  transform: translate(-50%, -50%) !important;
+}
+
+/* 品种行现在还要带「· 绝招名」，比原来多几个字。
+   卡片固定高度给到 224，并禁止三行文字被 flex 压缩 ——
+   否则 210 时 breed 会被挤成 0 高，文字直接看不见（不是没渲染）。 */
+.shop-card-item { height: 224px; }
+.shop-name,
+.shop-breed,
+.shop-cost { flex: 0 0 auto; }

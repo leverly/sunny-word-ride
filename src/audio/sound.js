@@ -149,6 +149,28 @@ export class SoundManager {
     this._tone(1046.5 * mul, 0.28, 'sine', 0.12, 0.22);
   }
 
+  /**
+   * 绝招音效：一声上滑 + 一串越贵越厚的和弦。
+   * 和 playCorrect 同时响，所以音量压得比答对音更低，避免糊成一片。
+   */
+  playUltimate(tier = 1) {
+    const t = Math.max(1, Math.min(5, tier));
+    // 起手：短促上滑（像能量聚拢）
+    this._tone(220 + t * 30, 0.16, 'triangle', 0.08, 0, 660 + t * 90);
+    // 和弦：3 星起加一颗，5 星满 5 颗；越贵越亮但不刺耳
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+    const count = 2 + t;
+    for (let i = 0; i < count; i++) {
+      this._tone(
+        notes[i % notes.length],
+        0.18 + i * 0.015,
+        i > 2 ? 'sine' : 'triangle',
+        0.07,
+        0.1 + i * 0.045,
+      );
+    }
+  }
+
   playWrong() {
     // Gentle, non-scary wooden boop-boop（禁用刺耳蜂鸣/报警音）
     this._tone(330, 0.14, 'sine', 0.13, 0, 260);
