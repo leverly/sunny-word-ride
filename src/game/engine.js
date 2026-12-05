@@ -1,10 +1,13 @@
 import { generateRoundQuestions, generateRoundQuestionsFromWords, buildQuestion, pickStudyWords } from '../data/questions.js';
 import { LANE_X, LANE_COUNT } from '../world/toon.js';
 
+// 基础骑行速度（世界单位/秒）。19 是直道时代的默认值；赛道改成蜿蜒曲线后，
+// 短波弯在 19 上转得太急，画面横向甩动明显。默认降到 16（约 -16%），
+// easy / fast 同步下移，保持档位间距。
 const SPEED_MAP = {
-  easy: 15.0,
-  normal: 19.0,
-  fast: 23.5,
+  easy: 13.5,
+  normal: 16.0,
+  fast: 20.0,
 };
 
 const GATE_SPAWN_Z = -74;
