@@ -248,8 +248,18 @@ function buildDistractorPool(words) {
 }
 
 // ─────────────────────────────────────────────────────────────
-// 选词：由 difficulty 决定「巩固窗口」与「新词占比」
+// 选词：只出「该复习的」和「还没学过的」
 // ─────────────────────────────────────────────────────────────
+//
+// 规则（2026-12-05）：
+//   · 已掌握的词（盒子 ≥ 3 且不在错题本）本局不再出现；
+//   · 例外只有两个——错题本里的词，和遗忘曲线判定「到期该复习」的词；
+//   · 练过但还没到期的词也留在库里等它到期，同一段学习里不刷第二遍。
+//
+// 旧版有个「巩固窗口」：低难度时反复练「答对次数最多的那一批词」，
+// 想用掌握学习把准确率拉上去。结果熟词被焊死在题单里，孩子每局都在做
+// 同几道题，真正的生词永远排不上队——这正是要修掉的行为。
+const MASTERED_BOX = 3;
 
 /**
  * 新词的出词顺序：先高频（b1），再中频（b2），最后短语/拓展（b3）。
@@ -266,67 +276,63 @@ function shuffleFresh(fresh) {
 /**
  * 挑选本局要练的词。
  *
- * 由 difficulty（0..1，来自上一局的首次答对率）决定「练旧」还是「上新」：
- *
- *   低难度 → 从「答对次数最多的那批词」里取，同一批词被反复练到稳定。
- *            这是掌握学习（mastery learning），也是把准确率拉回 85% 的唯一办法：
- *            复习池若摊在几千个词上，每局都是「见过一次 + 一堆生词」，
- *            准确率会永远锁在 50%–60%。
- *   高难度 → 反过来，优先最生、最久没碰、逾期最久的词，新词占比放大到 65%。
+ * 出题顺序 = 错题 → 到期复习 → 新词。都不够（整本练完了）才借用
+ * 在学的、最久没碰的熟词兜底，保证题单永远填写得满。
  *
  * @param {Array}  words      候选词库
  * @param {object} store      存档（读记忆曲线与错题本）
  * @param {number} count      本局题数
  * @param {number} buffer     额外备选词数：多挑几个，万一某个词凑不齐干扰项
  *                            被跳过，也能补满本局题数
- * @param {number} difficulty 0..1，0.45 为标称
+ * @param {number} difficulty 0..1，只影响「到期词」先挑哪些：低难度先挑熟的，
+ *                            高难度先挑最久没碰的
+ * @param {Set}    [excludeIds] 这些词 id 本局不出（无限模式的「最近出过」窗口）
  */
-export function pickStudyWords(words, store, count = 10, buffer = 0, difficulty = 0.45) {
+export function pickStudyWords(words, store, count = 10, buffer = 0, difficulty = 0.45, excludeIds = null) {
   if (!words || words.length === 0) return [];
   const now = Date.now();
   const total = count + Math.max(0, buffer);
   const d = Math.max(0, Math.min(1, Number(difficulty) || 0));
+  const skip = excludeIds instanceof Set ? excludeIds : null;
 
   // ── 分桶 ──────────────────────────────────────────────
-  const seen = [];   // 练过的词（含答对次数与盒子，用于排序）
-  const fresh = [];  // 从没见过的词
+  const mistakes = []; // 错题本：必练
+  const due = [];      // 到期该复习（含已掌握但间隔已满的词）
+  const fresh = [];    // 从没见过的词
+  const held = [];     // 练过、没到期：本局不出，只作兜底
+  const mastered = []; // 已掌握、没到期：本局不出，只在最后兜底
+
   for (const w of words) {
-    const sc = store.getSched ? store.getSched(w.id) : null;
+    if (skip && skip.has(w.id)) continue;
+    const sc = store?.getSched ? store.getSched(w.id) : null;
     if (!sc) {
       fresh.push(w);
       continue;
     }
-    seen.push({
+    const entry = {
       w,
-      right: sc.right || 0,
-      box: sc.box || 0,
-      last: sc.last || 0,
-      overdue: now - (sc.due || 0),
-    });
+      box: Number(sc.box) || 0,
+      right: Number(sc.right) || 0,
+      last: Number(sc.last) || 0,
+      overdue: now - (Number(sc.due) || 0),
+    };
+    const isMistake = store?.isMistake ? store.isMistake(w.id) : false;
+    const isMastered = store?.isMastered
+      ? store.isMastered(w.id)
+      : (entry.box >= MASTERED_BOX && !isMistake);
+
+    if (isMistake) mistakes.push(entry);
+    else if (entry.overdue >= 0) due.push(entry);
+    else if (isMastered) mastered.push(entry);
+    else held.push(entry);
   }
 
-  // ── 巩固窗口（自适应的核心）────────────────────────────
-  //
-  // 低难度不能只是「多复习」：复习池摊在几千个词上，每局都是
-  // 「见过一次 + 一堆生词」，准确率会永远锁在 50%–60%，怎么调比例都上不去。
-  //
-  // 所以低难度取的是「答对次数最多的一小批词」——一个固定的窗口，
-  // 每局都从这批里出。答对的词 right+1，下一局仍排在最前，于是同一批
-  // 词被反复练到真正稳定（这才是「掌握学习」）。等准确率超过 95%，
-  // 难度上调、新词比例放大，窗口自然往外扩。
-  //
-  // 低难度排序：答对最多 → 最近练过 → 盒子高（先吃最熟的）
-  // 高难度排序：答对最少 → 最久没碰 → 逾期最久（先啃最生的）
+  // 错题先啃最生的；到期词低难度先挑熟的（准确率不至于崩），高难度先挑逾期最久的
+  const byCold = (a, b) => (a.box - b.box) || (a.right - b.right) || (a.last - b.last);
   const byWarm = (a, b) => (b.right - a.right) || (b.last - a.last) || (b.box - a.box);
-  const byCold = (a, b) => (a.right - b.right) || (a.last - b.last) || (b.overdue - a.overdue);
-  const sorted = [...seen].sort(d < 0.5 ? byWarm : byCold);
-
-  // ── 本局构成 ──────────────────────────────────────────
-  //
-  // 低难度几乎整局都是「练过的词」；高难度才把新词比例放大。
-  // 新词占比 5% → 65%，其余全部来自巩固窗口。
-  const freshShare = 0.05 + d * 0.60; // 0.05 .. 0.65
-  const practiceTake = Math.max(0, count - Math.round(count * freshShare));
+  const byOverdue = (a, b) => b.overdue - a.overdue;
+  mistakes.sort(byCold);
+  due.sort(d < 0.5 ? byWarm : byOverdue);
 
   const ordered = [];
   const used = new Set();
@@ -336,24 +342,20 @@ export function pickStudyWords(words, store, count = 10, buffer = 0, difficulty 
     ordered.push(w);
   };
 
-  for (const entry of sorted) {
-    if (ordered.length >= practiceTake) break;
-    push(entry.w);
-  }
+  for (const e of mistakes) push(e.w);
+  for (const e of due) push(e.w);
+  for (const w of shuffleFresh(fresh)) push(w);
 
-  // 练习窗口不够（新玩家没有历史）→ 用新词补满
-  const freshShuffled = shuffleFresh(fresh);
-  for (const w of freshShuffled) {
-    if (ordered.length >= total) break;
-    push(w);
-  }
-
-  // 还不够（整本都练过）→ 用剩下的练过的词补
+  // ── 兜底 ──────────────────────────────────────────────
+  // 该复习的和新词都用完了（整本练完 / 题单比可用词还长），才借用
+  // 在学的词，再不行才借最久没碰的熟词。兜底也遵守 excludeIds。
   if (ordered.length < total) {
-    for (const entry of sorted) {
-      if (ordered.length >= total) break;
-      push(entry.w);
-    }
+    held.sort(byOverdue);
+    for (const e of held) push(e.w);
+  }
+  if (ordered.length < total) {
+    mastered.sort(byOverdue);
+    for (const e of mastered) push(e.w);
   }
 
   return ordered.slice(0, Math.min(total, ordered.length));

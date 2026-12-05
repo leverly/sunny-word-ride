@@ -103,11 +103,13 @@ export const ROUND_SIZE = 15;
 //
 // 默认 3 条命：答错一次扣一条，命耗尽这局就结束。路面偶尔摆一颗心，
 // 捡到 +1 条命（有上限，避免无限续命）。题目不设总量 —— 从整本词库
-// 连续出题，只排除最近出过的词，所以「单词题目无限、覆盖全部单词」。
+// 连续出题，**本局内不重复**：直到整本都出过才开新一轮。
 export const ENDLESS_START_LIVES = 3;
 const ENDLESS_MAX_LIVES = 9;
 const ENDLESS_BATCH = 40;             // 一次补多长的出题队列
-const ENDLESS_RECENT = 40;            // 最近多少题不重复
+// 整本词库出完之后开新一轮时，保留最近这么多词作黑名单，
+// 免得「最后一个词」和「新一轮第一个词」又是同一批。
+const ENDLESS_RECENT = 40;
 // 续命机会的节奏：每 60 秒游戏时间才摆一颗心（开局先给一次），
 // 而不是每道题都掷骰子 —— 按题给的时候大约十几秒就一颗，命根本不值钱。
 const ENDLESS_HEART_INTERVAL = 60;
@@ -210,7 +212,8 @@ export class RideEngine {
     this.lives = ENDLESS_START_LIVES;
     this.maxLives = ENDLESS_MAX_LIVES;
     this.endlessQueue = [];     // 还没出题的词
-    this._endlessRecent = [];   // 最近出过的词 id（避免连续重复）
+    this._endlessSeen = new Set(); // 本局已经出过的词 id（整局不重复）
+    this._endlessRecent = [];   // 最近出过的词 id（新一轮开头的黑名单）
     this.endlessEndTimer = 0;   // > 0：命已耗尽，正在等待结算
     this.endlessFatal = false;  // 本局是否结束在「致命的那一题」上
     this.nextHeartAt = 0;       // 下一次允许摆生命道具的局内时间（秒）
@@ -258,6 +261,7 @@ export class RideEngine {
       this.questions = [];
       this.isDrill = false;
       this.endlessQueue = [];
+      this._endlessSeen = new Set();
       this._endlessRecent = [];
     } else if (Array.isArray(opts.questions) && opts.questions.length) {
       // 双人对战：题目由 DuelMatch 统一生成，这里只接自己那一份次序。
@@ -859,27 +863,45 @@ export class RideEngine {
    * 无限模式：补一批候选词进队列。
    *
    * 出题队列不是「把整本词库一次性排好」：那样每个孩子都会从同一个词开始。
-   * 这里按记忆曲线和难度取一批（pickStudyWords），并跳过最近出过的词，
-   * 队列见底再补 —— 于是整本词库会被一轮轮轮着考，且不会连续考同一个词。
+   * 这里按记忆曲线和难度取一批（pickStudyWords），并跳过**本局已经出过**的词，
+   * 队列见底再补 —— 于是整本词库会被一轮轮轮着考，一局之内不会重复。
    */
   _refillEndlessQueue() {
     const words = this.bank?.words?.length ? this.bank.words : this.store.examWords;
     if (!words.length) return;
 
-    const taken = new Set([...this._endlessRecent, ...this.endlessQueue.map((w) => w.id)]);
-    let picked = pickStudyWords(words, this.store, ENDLESS_BATCH, 8, this.difficulty)
-      .filter((w) => !taken.has(w.id));
+    // 本局出过的词在选词阶段就排除，而不是先挑再过滤：过滤会把「到期复习」
+    // 的名额浪费在刚出过的词上，队列随即见底。
+    // 也排除还在队列里、等待出题的那批，免得补一批时和上一批撞车。
+    let taken = new Set([...this._endlessSeen, ...this.endlessQueue.map((w) => w.id)]);
 
-    // 低难度时 pickStudyWords 会一直从「巩固窗口」里取，窗口外的词可能
-    // 全被最近出过的词占满 —— 那就从整本词库里随机补，保证题目永远接得上。
+    // 整本词库本局都快出完了 → 开新一轮。只保留最近 ENDLESS_RECENT 个词作
+    // 黑名单，避免「上一个词」紧跟着再来一次。1716/3109 词，正常一局打不到这里。
+    if (words.length - taken.size < ENDLESS_BATCH) {
+      this._endlessSeen = new Set(this._endlessRecent);
+      taken = new Set([...this._endlessSeen, ...this.endlessQueue.map((w) => w.id)]);
+    }
+
+    let picked = pickStudyWords(words, this.store, ENDLESS_BATCH, 8, this.difficulty, taken);
+
+    // 无限模式要求「题目永远接得上」：排除窗口一收紧，可用词可能一次不足。
+    // 这时按记忆曲线放回「在学但已出过」的词，仍然跳过已掌握且未到期的词；
+    // 只有整本词库都被掌握时（极罕见）才退回全量随机，保证队列不卡住。
     if (picked.length < ENDLESS_BATCH) {
+      const now = Date.now();
       const have = new Set(picked.map((w) => w.id));
-      const rest = words.filter((w) => !taken.has(w.id) && !have.has(w.id));
-      for (let i = rest.length - 1; i > 0; i--) {
+      const free = words.filter((w) => !taken.has(w.id) && !have.has(w.id));
+      const notMastered = free.filter((w) => {
+        if (!this.store.isMastered?.(w.id)) return true;
+        const sc = this.store.getSched?.(w.id);
+        return (Number(sc?.due) || 0) <= now; // 到期的熟词允许复习
+      });
+      const pool = notMastered.length ? notMastered : free;
+      for (let i = pool.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
-        [rest[i], rest[j]] = [rest[j], rest[i]];
+        [pool[i], pool[j]] = [pool[j], pool[i]];
       }
-      picked = picked.concat(rest.slice(0, ENDLESS_BATCH - picked.length));
+      picked = picked.concat(pool.slice(0, ENDLESS_BATCH - picked.length));
     }
 
     this.endlessQueue.push(...picked);
@@ -892,7 +914,9 @@ export class RideEngine {
       const item = this.endlessQueue.shift();
       if (!item) return null;
 
-      // 最近出过的词记一个「黑名单」窗口，窗口之外照常轮回来
+      // 本局出过的词整局不再出（见 _refillEndlessQueue）；最近 40 个留作
+      // 整本出完、开新一轮时的黑名单。
+      this._endlessSeen.add(item.id);
       this._endlessRecent.push(item.id);
       if (this._endlessRecent.length > ENDLESS_RECENT) {
         this._endlessRecent.splice(0, this._endlessRecent.length - ENDLESS_RECENT);

@@ -603,8 +603,10 @@ export class GameStore {
   // ── 自适应难度（跨局）──────────────────────────────────────
   //
   // 难度是「出题」层面的旋钮，不是单词本身的进度：
-  //   · 低难度：多复习、多上已掌握的词垫底、题型偏看词识义、干扰项差异更大
-  //   · 高难度：多新词、题型更早进听音/拼写、干扰项更同质
+  //   · 低难度：题型偏看词识义、干扰项差异更大、到期词先挑熟的
+  //   · 高难度：题型更早进听音/拼写、干扰项更同质、到期词先挑逾期最久的
+  // 出哪几个词由记忆曲线决定（错题 → 到期复习 → 新词，已掌握的不再出现），
+  // 见 questions.js 的 pickStudyWords；难度只调题型与干扰项，不改变这个顺序。
   // 每局结束按「首次答对率」调一格，目标把准确率压在 85%–95%。
   //
   // 为什么要跨局而不是局内改题：题单在开局时就定好了，局内换题会破坏
@@ -711,15 +713,23 @@ export class GameStore {
   }
 
   /**
-   * 已掌握 = 盒子 >= 3（连续答对 3 次以上），且不在错题本里。
+   * 单个词是否已掌握 = 盒子 >= 3（连续答对 3 次以上），且不在错题本里。
+   *
+   * 出题（pickStudyWords）用同一口径排除熟词，所以必须只有一处定义：
+   * 两处阈值一旦走散，就会出现「首页说已掌握、开一局又考它」的矛盾。
+   */
+  isMastered(wordId) {
+    const sc = this.data.wordSched[wordId];
+    return Boolean(sc) && (sc.box || 0) >= 3 && !this.data.mistakes[wordId];
+  }
+
+  /**
+   * 已掌握的词数（口径同 isMastered）。
    * 默认只统计当前考试，否则首页会出现「KET 练了 30 + PET 练了 20 = 50」的假进度。
    */
   getMasteredCount(bankId) {
     const words = bankId ? getBankById(bankId).words : this.examWords;
-    return words.filter((w) => {
-      const sc = this.data.wordSched[w.id];
-      return sc && sc.box >= 3 && !this.data.mistakes[w.id];
-    }).length;
+    return words.filter((w) => this.isMastered(w.id)).length;
   }
 
   getWorldBestStars(worldId) {
