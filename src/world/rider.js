@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { toonMat, glossMat, damp } from './toon.js';
 import { getRiderCfg, getBikeCfg, getPetCfg } from '../data/customization.js';
-import { buildHeroHead, buildHeroGear } from './heroes.js';
+import { buildHeroHead, buildHeroGear, buildHeroPremium } from './heroes.js';
 import { buildPet as buildPalPet } from './pets.js';
-import { buildHeroFlair, updateHeroFlair, getUltPose } from './heroFx.js';
+import { buildHeroFlair, updateHeroFlair, getUltPose, getGlowTexture } from './heroFx.js';
 
 function makeWheel(rimColor) {
   const wheel = new THREE.Group();
@@ -831,6 +831,55 @@ export class RiderRig {
     this.rebuild(equipped);
   }
 
+  /**
+   * 高价位的「轮廓补光」：从背后打一盏对角光，让角色边缘亮一道，
+   * 再从脚下铺一圈淡光。这是棚拍里最显贵的打法，且不增加剪影噪声。
+   * 4★ 起有地面光环，5★ 再加一盏顶光。
+   */
+  _buildPremiumAura(tier) {
+    // 旧灯先撤掉，换人时不叠加
+    if (this.premiumLights) {
+      this.premiumLights.forEach((l) => this.bikeBody.remove(l));
+    }
+    if (this.premiumGround) {
+      this.bikeBody.remove(this.premiumGround);
+      this.premiumGround = null;
+    }
+    this.premiumLights = [];
+    if (tier < 4) return;
+
+    const accent = this.fx?.accent ?? 0xffd166;
+    const rim = new THREE.PointLight(accent, tier >= 5 ? 0.42 : 0.3, 2.2, 2);
+    rim.position.set(0.55, 1.75, 0.75);
+    this.bikeBody.add(rim);
+    this.premiumLights.push(rim);
+
+    if (tier >= 5) {
+      const top = new THREE.PointLight(0xffffff, 0.22, 2.0, 2);
+      top.position.set(-0.35, 2.25, 0.35);
+      this.bikeBody.add(top);
+      this.premiumLights.push(top);
+    }
+
+    // 地面光环：贴地一圈柔光，把角色从路面上「托」起来
+    const glowTex = getGlowTexture();
+    const disc = new THREE.Mesh(
+      new THREE.CircleGeometry(tier >= 5 ? 0.95 : 0.8, 28),
+      new THREE.MeshBasicMaterial({
+        map: glowTex,
+        color: accent,
+        transparent: true,
+        opacity: tier >= 5 ? 0.22 : 0.16,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      }),
+    );
+    disc.rotation.x = -Math.PI / 2;
+    disc.position.y = 0.055;
+    this.bikeBody.add(disc);
+    this.premiumGround = disc;
+  }
+
   rebuild(equipped) {
     // Clear existing meshes cleanly
     while (this.bikeBody.children.length) this.bikeBody.remove(this.bikeBody.children[0]);
@@ -1276,13 +1325,20 @@ export class RiderRig {
     // 明星角色专属配件：裙摆、警徽、背带、闪电尾巴……
     // 放在四肢之后、影盘之前 —— 它们要覆盖在躯干上，但仍在 riderGroup 里，
     // 所以倾身、跳跃、挥舞手臂时都跟着动。
-    if (isHero) buildHeroGear(riderCfg, this.riderGroup);
+    if (isHero) {
+      buildHeroGear(riderCfg, this.riderGroup);
+      // 价格档的做工细节：3★ 起金属扣 / 4★ 肩线 / 5★ 悬浮宝石
+      buildHeroPremium(riderCfg, this.riderGroup);
+    }
 
     // 绝招常驻气场：光点 / 光环 / 角色小标志物。
     // 初始不可见（见 heroFx.js），因此商店静态缩略图不会多出光点。
     this.flair = null;
     this.flair = buildHeroFlair(this.fx);
     if (this.flair) this.riderGroup.add(this.flair.group);
+
+    // 高价位角色的轮廓补光 + 地面光环
+    this._buildPremiumAura(this.fx?.tier || 1);
 
     // Soft contact ground shadow disc
     const shadowGeo = new THREE.CircleGeometry(0.82, 20);

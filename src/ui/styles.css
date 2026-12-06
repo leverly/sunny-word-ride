@@ -4355,3 +4355,32 @@ body.is-duel #game-canvas { display: none; }
 .compact-ui .speed-pills { gap: 8px; }
 .compact-ui .speed-pill { padding: 4px 10px 5px; font-size: 11px; border-width: 2px; }
 .compact-ui .speed-pill b { font-size: 14px; }
+
+/* 漫画放射线：从画面中心向外发散的细线（conic-gradient + 径向遮罩）。
+   只挂 0.55 秒，3 星起才出现；降低透明度到 0.35，避免盖住题卡文字。 */
+.ult-lines {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  pointer-events: none;
+  opacity: 0;
+  mix-blend-mode: screen;
+  background: repeating-conic-gradient(
+    from 0deg at 50% 52%,
+    var(--ult-color, #ffffff) 0deg 1.1deg,
+    transparent 1.1deg 8deg
+  );
+  -webkit-mask-image: radial-gradient(circle at 50% 52%, transparent 0 26%, #000 58%);
+  mask-image: radial-gradient(circle at 50% 52%, transparent 0 26%, #000 58%);
+}
+
+.ult-lines.is-on { animation: ultLines 0.55s ease-out; }
+
+@keyframes ultLines {
+  0%   { opacity: 0; transform: scale(1.28); }
+  14%  { opacity: var(--ult-lines-alpha, 0.42); }
+  55%  { opacity: calc(var(--ult-lines-alpha, 0.42) * 0.7); }
+  100% { opacity: 0; transform: scale(1); }
+}
+
+.reduce-motion .ult-lines { display: none; }

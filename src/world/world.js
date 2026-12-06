@@ -185,7 +185,12 @@ export class World3D {
     rig.triggerUltimate();
     const pos = rig.group.position;
     this.vfx.ultimate(pos.x, rig.jumpY, pos.z, rig.fx, budget);
-    if (!budget.reduced) this.fovKick = 3 + (rig.fx.tier || 1) * 0.8;
+    if (!budget.reduced) {
+      const tier = rig.fx.tier || 1;
+      this.fovKick = 4.5 + tier * 1.1;
+      // 一记短促的镜头震动：只在大招那一拍，幅度远小于撞栏
+      this.shake(0.03 + tier * 0.012, { duration: 0.18, roll: 0.06 + tier * 0.02 });
+    }
     return true;
   }
 

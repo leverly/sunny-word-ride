@@ -3,7 +3,7 @@ import {
   toonMat, glossMat, makeCanvasTexture, rrPath,
   LANE_X, LANE_COLORS, LANE_HEX, LANE_MARKS, getCurveOffset,
 } from './toon.js';
-import { getFxGeometry, getRingGeometry, needsDoubleSide } from './heroFx.js';
+import { getFxGeometry, getRingGeometry, needsDoubleSide, getGlowTexture } from './heroFx.js';
 
 // 路牌贴图的字号下限。释义最长是「（警报）响起；（食物）变质」这类多义项，
 // 牌面只有 2.4 个世界单位宽，靠缩字号换行放下，绝不允许裁字。
@@ -1131,8 +1131,8 @@ export class TrackExtras {
 
 // ── 3D Confetti Bursts & Rainbow Fever Trail ──
 // 绝招粒子上限按星级给：数值只影响「排面」，不参与速度/星星/容错。
-const MINI_COUNTS = [8, 12, 16, 20, 26];
-const ULT_COUNTS = [18, 26, 36, 52, 72];
+const MINI_COUNTS = [10, 15, 20, 27, 34];
+const ULT_COUNTS = [28, 42, 58, 80, 100];
 
 export class VfxSystem {
   constructor(scene) {
@@ -1141,6 +1141,9 @@ export class VfxSystem {
     this.overlays = [];
     this.pGeo = new THREE.BoxGeometry(0.18, 0.18, 0.18);
     this.ringGeo = getRingGeometry();
+    // 光柱几何：无盖圆柱，单位高 1，用 scale.y 拉伸
+    this.pillarGeo = new THREE.CylinderGeometry(1, 1, 1, 14, 1, true);
+    this.pillarGeo.translate(0, 0.5, 0);
 
     this.trailSegs = [];
     const trailCols = [0xff595e, 0xff9f1c, 0xffd166, 0x2ec46a, 0x38b6ff, 0x9b5de5];
@@ -1206,12 +1209,18 @@ export class VfxSystem {
       spin = 8, gravity = 14, drift = 0.35, rot = null,
     } = opts;
     const geo = getFxGeometry(shape);
+    // 能量类形状用加色混合：在路面/草地上会「发光」；
+    // 实心物件（香蕉、木屑、花瓣）保持普通混合，避免变成一团白。
+    // 只有闪电 / 划痕走加色。火花数量最多（5 星 100+ 颗），
+    // 全部加色叠加会在中心烧出一个球，把角色的脸整个吃掉 —— 这是实测过的。
+    const glowShape = shape === 'bolt' || shape === 'streak';
     const mat = new THREE.MeshBasicMaterial({
       color,
       transparent: true,
       opacity: 1,
       depthWrite: false,
       side: needsDoubleSide(shape) ? THREE.DoubleSide : THREE.FrontSide,
+      blending: glowShape ? THREE.AdditiveBlending : THREE.NormalBlending,
     });
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set(x, y, z);
@@ -1249,9 +1258,12 @@ export class VfxSystem {
       const a = angle;
       // 蛛丝是长条：让它呈放射状摊在镜头平面里，而不是全部朝一个方向
       const rot = fx.shape === 'web' ? [Math.PI / 2, 0, a] : null;
+      // 出生点离中心至少 0.42：贴着中心生成时 20+ 颗白/浅色片会叠成一团，
+      // 从背后看就是一个把角色吃掉的白色光球（5 星艾莎实测）。
+      const r0 = 0.42 + Math.random() * 0.42;
       this._spawnFx(
-        cx + Math.cos(angle) * 0.16,
-        cy + Math.random() * 0.22,
+        cx + Math.cos(angle) * r0,
+        cy + Math.sin(angle) * r0 * 0.6,
         cz + Math.sin(angle) * 0.16,
         fx.shape,
         palette[i % palette.length],
@@ -1295,7 +1307,7 @@ export class VfxSystem {
     const palette = fx.palette || [0xffffff];
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2;
-      const r = (0.45 + Math.random() * 0.8) * spread;
+      const r = (0.72 + Math.random() * 0.8) * spread;
       const spd = 1.8 + Math.random() * 2.4;
       const dir = Math.random() < 0.5 ? -1 : 1;
       this._spawnFx(
@@ -1319,7 +1331,7 @@ export class VfxSystem {
   }
 
   /** 扩散光环（面向镜头，不挡题板：半径小、寿命短） */
-  _spawnRing(x, y, z, color, from, to, dur, opacity) {
+  _spawnRing(x, y, z, color, from, to, dur, opacity, delay = 0) {
     const mat = new THREE.MeshBasicMaterial({
       color,
       transparent: true,
@@ -1332,7 +1344,87 @@ export class VfxSystem {
     mesh.position.set(x, y, z);
     mesh.scale.set(from, from, 1);
     this.scene.add(mesh);
-    this.overlays.push({ mesh, t: 0, dur, kind: 'ring', from, to, opacity });
+    this.overlays.push({ mesh, t: -delay, dur, kind: 'ring', from, to, opacity });
+  }
+
+  /** 地面冲击波：贴地扩散的一圈光，比竖着的环更有「砸下来」的重量 */
+  _spawnGroundRing(x, z, color, from, to, dur, opacity, delay = 0) {
+    const mat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+    });
+    const mesh = new THREE.Mesh(this.ringGeo, mat);
+    mesh.position.set(x, 0.06, z);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.scale.setScalar(from);
+    this.scene.add(mesh);
+    this.overlays.push({ mesh, t: -delay, dur, kind: 'ground', from, to, opacity });
+  }
+
+  /** 中心爆闪：柔光精灵，比任何几何体都更能表达「能量在聚集/炸开」 */
+  _spawnFlare(x, y, z, color, size, opacity, dur, delay = 0) {
+    const spr = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: getGlowTexture(),
+      color,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    }));
+    spr.position.set(x, y, z);
+    const s0 = size * 0.35;
+    spr.scale.set(s0, s0, 1);
+    this.scene.add(spr);
+    this.overlays.push({ mesh: spr, t: -delay, dur, kind: 'flare', size, opacity });
+  }
+
+  /** 径向划痕：从骑手向外飞出的细长光条，屏幕平面里摊开 */
+  _spawnStreaks(cx, cy, cz, count, palette, spread = 1) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      // 出生点要离镜头足够远：贴着镜头的划痕会变成横贯全屏的白杠
+      const r = 1.3 + Math.random() * 0.7;
+      const spd = (2.4 + Math.random() * 3.0) * spread;
+      this._spawnFx(
+        cx + Math.cos(a) * r,
+        cy + Math.sin(a) * r * 0.75,
+        cz - 0.25,
+        'streak',
+        palette[i % palette.length],
+        {
+          size: 0.5 + Math.random() * 0.3,
+          vx: Math.cos(a) * spd,
+          vy: Math.sin(a) * spd * 0.75,
+          vz: 0,
+          life: 0.42,
+          gravity: 0,
+          drift: 0,
+          spin: 0,
+          rot: [0, 0, a],
+        },
+      );
+    }
+  }
+
+  /** 光柱：从地面升起的一道能量柱，4/5 星的大件之一 */
+  _spawnPillar(x, y, z, color, height, radius, opacity, dur, delay = 0) {
+    const mat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+    });
+    const mesh = new THREE.Mesh(this.pillarGeo, mat);
+    mesh.position.set(x, y, z);
+    mesh.scale.set(radius, height, radius);
+    this.scene.add(mesh);
+    this.overlays.push({ mesh, t: -delay, dur, kind: 'pillar', height, radius, opacity });
   }
 
   /** 奥特曼光束：从骑手胸前沿 -Z 射向远方 */
@@ -1372,6 +1464,116 @@ export class VfxSystem {
     this.overlays.push({ mesh, t: 0, dur: 1.1, kind: 'aurora', opacity: 0.22, driftX: dx, ownGeo: true });
   }
 
+  /** 把材质设成可淡入淡出；Group 要递归处理（金冠是多块拼的） */
+  _makeFadable(obj, opacity = 0) {
+    obj.traverse?.((o) => {
+      if (!o.material) return;
+      o.material.transparent = true;
+      o.material.opacity = opacity;
+      o.material.depthWrite = false;
+    });
+    if (obj.material) {
+      obj.material.transparent = true;
+      obj.material.opacity = opacity;
+      obj.material.depthWrite = false;
+    }
+  }
+
+  /** 短暂闪现的实体（闪电 / 徽章 / 光环片），peak 后自动淡出 */
+  _spawnFlashMesh(mesh, dur, peakOpacity, delay = 0) {
+    this._makeFadable(mesh);
+    this.scene.add(mesh);
+    this.overlays.push({ mesh, t: -delay, dur, kind: 'flash', peak: peakOpacity });
+  }
+
+  /** 从地面长出来的实体（冰刺 / 尖刺），先拔高再熄灭 */
+  _spawnGrowMesh(mesh, targetScaleY, dur, peakOpacity, delay = 0) {
+    this._makeFadable(mesh);
+    mesh.scale.y = 0.001;
+    this.scene.add(mesh);
+    this.overlays.push({ mesh, t: -delay, dur, kind: 'grow', targetScaleY, peak: peakOpacity });
+  }
+
+  /**
+   * 角色专属的大件：闪电从天劈下 / 冰刺破土而出 / 金冠悬空。
+   * 这些只在 3 星以上出现，是「贵」最直观的证据。
+   */
+  _signature(x, y, z, fx, tier, palette) {
+    if (!fx) return;
+    const accent = fx.accent ?? palette[0];
+    if (fx.idle === 'spark') {
+      // 皮卡丘：三道天雷劈在骑手周围
+      const geo = getFxGeometry('bolt');
+      for (let i = 0; i < 3; i++) {
+        const mat = new THREE.MeshBasicMaterial({ color: i === 0 ? 0xffffff : 0xffe94d });
+        const mesh = new THREE.Mesh(geo, mat);
+        const side = i - 1;
+        mesh.position.set(x + side * 1.15 + (Math.random() - 0.5) * 0.3, 2.2, z + (Math.random() - 0.5) * 0.8);
+        mesh.scale.set(1.3, 2.2, 1.3);
+        mesh.rotation.z = (Math.random() - 0.5) * 0.4;
+        this._spawnFlashMesh(mesh, 0.5, 0.85, i * 0.05);
+      }
+    } else if (fx.idle === 'snow') {
+      // 艾莎：一圈冰刺从地面炸起
+      const spikeGeo = new THREE.ConeGeometry(0.18, 1, 7);
+      const n = 7;
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        const mesh = new THREE.Mesh(spikeGeo, new THREE.MeshBasicMaterial({
+          color: i % 2 ? palette[1] : palette[0],
+        }));
+        mesh.position.set(x + Math.cos(a) * 1.05, 0.02, z + Math.sin(a) * 0.62);
+        mesh.rotation.set(0.06, a, 0.08);
+        mesh.scale.set(0.9, 0, 0.9);
+        this._spawnGrowMesh(mesh, 1.1 + Math.random() * 0.6, 0.75, 0.75, i * 0.02);
+      }
+    } else if (fx.idle === 'crown') {
+      // 白雪公主：头顶悬一顶金冠（圆环 + 三颗尖）
+      const crown = new THREE.Group();
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(0.26, 0.016, 6, 22),
+        new THREE.MeshBasicMaterial({ color: 0xffd43b }),
+      );
+      ring.rotation.x = Math.PI / 2;
+      crown.add(ring);
+      [-0.16, 0, 0.16].forEach((cx, i) => {
+        const spike = new THREE.Mesh(
+          new THREE.ConeGeometry(0.045, i === 1 ? 0.2 : 0.13, 4),
+          new THREE.MeshBasicMaterial({ color: 0xffe27a }),
+        );
+        spike.position.set(cx, 0.1, 0);
+        crown.add(spike);
+      });
+      crown.position.set(x, 2.45, z);
+      this._spawnFlashMesh(crown, 0.8, 0.9);
+    } else if (fx.idle === 'timer') {
+      // 奥特曼：胸口十字光刃（两片薄光带交叉）
+      const bladeGeo = new THREE.PlaneGeometry(2.2, 0.075);
+      [-1, 1].forEach((side) => {
+        const blade = new THREE.Mesh(bladeGeo, new THREE.MeshBasicMaterial({
+          color: 0xffffff,
+          side: THREE.DoubleSide,
+          transparent: true,
+          blending: THREE.AdditiveBlending,
+        }));
+        blade.position.set(x, 1.35, z - 0.1);
+        blade.rotation.z = side * 0.7;
+        this._spawnFlashMesh(blade, 0.5, 0.3, side < 0 ? 0.06 : 0);
+      });
+    }
+    // 3 星以上：角色标志物再加一层同类色光
+    if (tier >= 4) {
+      const halo = new THREE.Mesh(
+        new THREE.TorusGeometry(0.5, 0.014, 5, 24),
+        new THREE.MeshBasicMaterial({ color: accent, transparent: true, blending: THREE.AdditiveBlending }),
+      );
+      halo.position.set(x, 0.08, z + 0.35);
+      halo.rotation.x = Math.PI / 2;
+      halo.scale.set(1, 1, 0.5);
+      this._spawnFlashMesh(halo, 0.7, 0.5);
+    }
+  }
+
   /**
    * 小绝招：每次首次答对都放，短促、只在本命色里炸一圈，不抢题板。
    * @param {number} scale 对战 / 减弱动效时缩小用量
@@ -1382,6 +1584,8 @@ export class VfxSystem {
     const scale = opts.scale ?? 1;
     const count = Math.max(1, Math.round(MINI_COUNTS[tier - 1] * scale));
     const cy = y + 1.25;
+    // 小绝招也带一记很小的中心爆闪：没有它，粒子像「凭空出现」的碎纸
+    this._spawnFlare(x, cy, z, fx.accent ?? fx.palette?.[0] ?? 0xffffff, 0.5 + tier * 0.05, 0.16, 0.26);
     this._shapeBurst(x, cy, z, count, fx, { spread: 0.65, life: 0.5, size: 0.65 });
     if (fx.motion === 'rain') {
       // 香蕉/花瓣的「小雨点」从上方落下来，而不是全部向上冲
@@ -1402,6 +1606,20 @@ export class VfxSystem {
     const cy = y + 1.28;
     const z0 = z + 0.1;
     const palette = fx.palette || [0xffffff];
+    const accent = fx.accent ?? palette[0];
+
+    // ── 五层递进 ──
+    // 1) 起手爆闪（所有档都有，越高越亮越大）
+    // 2) 本命粒子（雨 / 旋涡 / 光束 / 炸开）
+    // 3) 径向划痕：2 星起，越多越像「能量外溢」
+    // 4) 贴地冲击波 + 光柱：4 星起
+    // 5) 专属大件：竖环、极光、三重光束
+
+    // 起手爆闪只留一层、只用本命色、透明度也低：
+    // 加色叠在密集粒子上会直接烧成一个白球（5 星艾莎实测整张脸被吃掉）。
+    // 亮核放到骑手**前方**（z 更小 = 离镜头更远），让人挡住它：
+    // 放在头/胸位置时，加色光球会把整张脸烧成白色剪影（实测 5 星）。
+    this._spawnFlare(x, cy, z0 - 1.4, fx.accent ?? palette[0], 0.55, 0.2, 0.24);
 
     if (fx.motion === 'rain') {
       this._shapeRain(x, cy, z0, count, fx, { spread: 1 + tier * 0.08 });
@@ -1422,13 +1640,13 @@ export class VfxSystem {
         for (let b = 0; b < beamCount; b++) {
           const yaw = (b - (beamCount - 1) / 2) * 0.26;
           const col = b === 0 ? palette[0] : palette[(b + 1) % palette.length];
-          this._spawnBeam(x, cy, z0 - 0.15, col, 6.5 + tier * 0.7, 3.8 + tier * 0.35, 0.36, yaw);
-          this._spawnBeam(x, cy, z0 - 0.15, 0xffffff, 6.2 + tier * 0.7, 1.6, 0.7, yaw);
+          this._spawnBeam(x, cy, z0 - 0.15, col, 6.5 + tier * 0.7, 3.2 + tier * 0.26, 0.26, yaw);
+          this._spawnBeam(x, cy, z0 - 0.15, 0xffffff, 6.2 + tier * 0.7, 1.3, 0.45, yaw);
         }
         // 枪口光斑：从背后看也在胸口爆一下，不然光束是「背对镜头」的
         this._spawnRing(x, cy, z0 - 0.1, 0xffffff, 0.25, 1.15 + tier * 0.08, 0.3, 0.55);
         // 沿光束方向撒一串亮点，让「射出去」这件事在屏幕上读得出来
-        for (let i = 0; i < 10; i++) {
+        for (let i = 0; i < 14; i++) {
           this._spawnFx(
             x + (Math.random() - 0.5) * 0.5,
             cy + (Math.random() - 0.5) * 0.5,
@@ -1457,6 +1675,34 @@ export class VfxSystem {
       }
     }
 
+    // 3) 径向划痕：2 星 8 条 → 5 星 26 条，向外飞出去
+    if (!reduced) {
+      this._spawnStreaks(x, cy, z0 - 0.2, Math.round((tier - 1) * 5), palette, 1 + tier * 0.05);
+    }
+
+    // 4) 贴地冲击波 + 光柱
+    if (!reduced && tier >= 3) {
+      this._spawnGroundRing(x, z0 + 0.35, accent, 0.5, (1.5 + tier * 0.22) * scale, 0.6, 0.5);
+      if (tier >= 5) {
+        this._spawnGroundRing(x, z0 + 0.35, 0xffffff, 0.4, (2.0 + tier * 0.22) * scale, 0.72, 0.32, 0.08);
+      }
+    }
+    if (!reduced && tier >= 4) {
+      // 光柱放在骑手前方（z 更小 = 离镜头更远），不要夹在镜头与角色之间，
+      // 否则加色柱会把整个人罩成半透明。
+      this._spawnPillar(
+        x, 0.02, z0 - 1.05,
+        accent,
+        3.0 + tier * 0.3,
+        0.34 + tier * 0.02,
+        0.085,
+        0.7,
+      );
+      if (tier >= 5) {
+        this._spawnPillar(x, 0.02, z0 - 1.05, 0xffffff, 2.8 + tier * 0.3, 0.11, 0.1, 0.65, 0.06);
+      }
+    }
+
     // 屏幕层：3 星起有一圈，4 星两圈，5 星三圈。
     // 半径刻意压小（1.6~2.0）：再大就会变成糊满屏幕的白环，看不出是「绕身的冲击波」。
     if (!reduced && tier >= 3) {
@@ -1470,15 +1716,29 @@ export class VfxSystem {
           0.45,
           (1.2 + tier * 0.16) * (1 + r * 0.12),
           0.46 + r * 0.07,
-          0.42 - r * 0.08,
+          0.26 - r * 0.05,
+          r * 0.06,
         );
       }
     }
 
-    // 5 星艾莎：极光带
-    if (!reduced && fx.idle === 'snow' && tier >= 5) {
-      this._spawnAurora(x, cy + 1.15, z0 - 0.2, palette[0], 0.9);
-      this._spawnAurora(x, cy + 1.45, z0 - 0.35, palette[2] || 0xffffff, -0.7);
+    // 5) 专属大件：3 星起，角色自己的标志性大件（天雷 / 冰刺 / 金冠 / 十字光刃）
+    if (!reduced && tier >= 3) {
+      this._signature(x, y, z0, fx, tier, palette);
+    }
+
+    // 5b) 通用大件
+    if (!reduced) {
+      // 艾莎：极光带 + 冰晶竖环
+      if (fx.idle === 'snow' && tier >= 5) {
+        this._spawnAurora(x, cy + 1.15, z0 - 0.2, palette[0], 0.9);
+        this._spawnAurora(x, cy + 1.45, z0 - 0.35, palette[2] || 0xffffff, -0.7);
+        this._spawnRing(x, cy, z0 - 0.1, palette[1] || palette[0], 0.5, 2.2, 0.66, 0.4);
+      }
+      // 奥特曼：胸口再补一圈计时器式的白色脉冲
+      if (fx.motion === 'beam') {
+        this._spawnRing(x, cy, z0 - 0.12, palette[2] || 0xffffff, 0.3, 1.7, 0.4, 0.6, 0.1);
+      }
     }
   }
 
@@ -1510,14 +1770,18 @@ export class VfxSystem {
       if (p.mesh.material.transparent) p.mesh.material.opacity = Math.min(1, s * 1.6);
     }
 
-    // 光环 / 光束 / 极光：只做视觉层，不参与玩法
+    // 光环 / 光束 / 极光 / 光柱：只做视觉层，不参与玩法
     for (let i = this.overlays.length - 1; i >= 0; i--) {
       const o = this.overlays[i];
       o.t += dt;
       const k = o.t / o.dur;
+      if (k < 0) continue;                    // 还没到出场时刻
       if (k >= 1) {
         this.scene.remove(o.mesh);
-        o.mesh.material.dispose();
+        o.mesh.traverse?.((m) => {
+          if (m.material) m.material.dispose();
+        });
+        if (o.mesh.material) o.mesh.material.dispose();
         if (o.ownGeo) o.mesh.geometry.dispose();
         this.overlays.splice(i, 1);
         continue;
@@ -1528,10 +1792,35 @@ export class VfxSystem {
         o.mesh.scale.set(sc, sc, 1);
         o.mesh.material.opacity = o.opacity * (1 - k);
         o.mesh.rotation.z += dt * 0.3;
+      } else if (o.kind === 'ground') {
+        // 贴地冲击波：先快后慢，边缘一亮就淡出
+        const e = 1 - Math.pow(1 - k, 2.4);
+        o.mesh.scale.setScalar(o.from + (o.to - o.from) * e);
+        o.mesh.material.opacity = o.opacity * Math.pow(1 - k, 1.4);
+      } else if (o.kind === 'flare') {
+        // 爆闪：0.18 撑到最大，然后快速熄灭
+        const grow = Math.min(1, k / 0.18);
+        const sc = o.size * (0.35 + 0.65 * grow) * (1 + k * 0.3);
+        o.mesh.scale.set(sc, sc, 1);
+        o.mesh.material.opacity = o.opacity * Math.sin(Math.PI * Math.min(1, k * 1.15));
+      } else if (o.kind === 'pillar') {
+        // 光柱：猛地升起 → 稳住 → 收掉
+        const rise = Math.min(1, k / 0.22);
+        o.mesh.scale.set(o.radius * (1 - k * 0.25), o.height * rise, o.radius * (1 - k * 0.25));
+        o.mesh.material.opacity = o.opacity * (rise * (1 - Math.max(0, (k - 0.6) / 0.4)));
       } else if (o.kind === 'beam') {
         const grow = Math.min(1, k * 4);
         o.mesh.scale.set(o.width, o.width, o.len * (0.35 + 0.65 * grow));
         o.mesh.material.opacity = o.opacity * Math.max(0, 1 - k * 1.25);
+      } else if (o.kind === 'flash') {
+        // 实体闪现：透明度按 sin 曲线，中段最亮
+        const op = o.peak * Math.sin(Math.PI * Math.min(1, k));
+        this._makeFadable(o.mesh, op);
+      } else if (o.kind === 'grow') {
+        // 冰刺：先快速拔高，最后 30% 淡出
+        const rise = Math.min(1, k / 0.32);
+        o.mesh.scale.y = o.targetScaleY * rise;
+        this._makeFadable(o.mesh, o.peak * (k < 0.55 ? 1 : (1 - (k - 0.55) / 0.45)));
       } else if (o.kind === 'aurora') {
         o.mesh.position.x += o.driftX * dt;
         o.mesh.rotation.z += dt * 0.16;

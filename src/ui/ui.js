@@ -1496,6 +1496,18 @@ export class UIController {
     flash.classList.add('is-on');
     clearTimeout(this._ultFlashTimer);
     this._ultFlashTimer = setTimeout(() => flash.classList.remove('is-on'), 360);
+
+    // 3 星起再叠一层漫画放射线：屏幕级的「放大了」，比单纯染色烈得多
+    const lines = document.getElementById('ult-lines');
+    if (lines && tier >= 3) {
+      lines.style.setProperty('--ult-color', color);
+      lines.style.setProperty('--ult-lines-alpha', String([0, 0, 0, 0.34, 0.42, 0.5][tier]));
+      lines.classList.remove('is-on');
+      void lines.offsetWidth;
+      lines.classList.add('is-on');
+      clearTimeout(this._ultLinesTimer);
+      this._ultLinesTimer = setTimeout(() => lines.classList.remove('is-on'), 600);
+    }
   }
 
   /** 引擎回调：连击/冲刺门的完整绝招 —— 横幅 + 屏幕层 */

@@ -62,8 +62,10 @@ export class PetThumbRenderer {
     if (!renderer) return null;
 
     // 骑手要装下一整车，用更宽的长方形；宠物是单个小模型，正方形即可
-    const W = kind === 'rider' ? 256 : 256;
-    const H = kind === 'rider' ? 256 : 256;
+    // 骑手缩略图给到 384：8 位角色越做越细（宝石扣、肩线、斧头），
+    // 256 在 2x DPR 下仍会被卡片压成一片糊。
+    const W = kind === 'rider' ? 384 : 256;
+    const H = kind === 'rider' ? 384 : 256;
     renderer.setSize(W, H, false);
 
     const scene = new THREE.Scene();
@@ -85,6 +87,7 @@ export class PetThumbRenderer {
 
     let model = null;
     let url = null;
+    let flairGroup = null;
     try {
       // 骑手走 RiderRig：整辆单车 + 骑在上面那只，和赛道上是同一个装配过程。
       // 只换 rider，单车固定用第一套涂装 —— 商店这一栏卖的是「谁骑车」，
@@ -99,6 +102,11 @@ export class PetThumbRenderer {
         model = rig.group;
         scene.add(model);
         rig.petAnchor.visible = false;
+        // 商店卡片自带柔光布光：角色身上的轮廓补光和地面光晕要关掉，
+        // 否则白色角色（艾莎/奥特曼）会被叠加两盏灯烧成一片白。
+        if (rig.premiumLights) rig.premiumLights.forEach((l) => { l.intensity = 0; });
+        if (rig.premiumGround) rig.premiumGround.visible = false;
+        flairGroup = rig.flair?.group || null;
       } else if (kind === 'bike') {
         const rig = new RiderRig({
           rider: equipped?.rider || 'pikachu',
@@ -116,6 +124,12 @@ export class PetThumbRenderer {
         model = pet.root;
         scene.add(model);
       }
+
+      // 自动取景前先把「气场」摘下来：Box3 不看 visible，
+      // 光点/能量翼的包围盒会把骑手挤小、把取景中心顶到头顶上方，
+      // 卡片上就变成「人缩在下半张、上半张全是空」。
+      const flairParent = flairGroup?.parent || null;
+      if (flairParent) flairParent.remove(flairGroup);
 
       // 自动取景：不同体量差很多（一辆车 vs 一只小蜜蜂），按包围盒定距离，
       // 每张卡上的主体视觉大小才一致。
@@ -135,7 +149,7 @@ export class PetThumbRenderer {
           box.max.y - size.y * 0.34,
           sphere.center.z,
         );
-        radius = size.y * 0.44;
+        radius = size.y * 0.40;
       }
 
       // 脚下的接触阴影。白猫落在浅色卡面上没有影子就是「一片白」，
@@ -171,6 +185,10 @@ export class PetThumbRenderer {
       camera.position.copy(center).addScaledVector(dir, dist);
       camera.lookAt(center);
 
+      if (flairParent) flairParent.add(flairGroup);
+
+      // 渲染缩略图前把角色身上的「绝招气场」重新挂上但保持隐藏 ——
+      // 它只是模型的一部分，卡片上不显示（否则 5 星光点会盖住脸）。
       renderer.render(scene, camera);
       url = renderer.domElement.toDataURL('image/png');
       this.cache.set(key, url);
