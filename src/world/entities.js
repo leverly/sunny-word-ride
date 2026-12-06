@@ -810,7 +810,7 @@ export class TrackExtras {
   }
 
   /**
-   * 无限模式的生命道具：粉心 + 光环，悬在车道中央。
+   * 挑战模式的生命道具：粉心 + 光环，悬在车道中央。
    * 碰到就 +1 条命（见 TrackExtras.update 的 onHeart）。
    */
   spawnHeart(laneIdx, z) {
@@ -999,7 +999,7 @@ export class TrackExtras {
       }
     }
 
-    // 1b. Life hearts（无限模式）：和星星一样的拾取窗口，但悬得更高一点，
+    // 1b. Life hearts（挑战模式）：和星星一样的拾取窗口，但悬得更高一点，
     // 老远就能看见这局还有没有续命机会。
     for (let i = this.hearts.length - 1; i >= 0; i--) {
       const h = this.hearts[i];

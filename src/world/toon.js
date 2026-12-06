@@ -91,11 +91,16 @@ export function makeCanvasTexture(w, h, drawFn) {
 const CURVE_STRAIGHT = 14;
 const CURVE_BLEND = 18;
 const CURVE_CAP = 11;         // 相对偏移软上限（tanh 削顶）
+// 弯道节奏：只保留三条「长波长」正弦，最陡的切线角约 8°。
+//
+// 上一版还有 60/42 米两条短波，三者叠加时切线角能到 23°，在 16–19 m/s
+// 下每秒都要左右甩一次 —— 骑手和镜头跟着转，看起来像路面在抽搐。
+// 现在把短波删掉、长波也放缓：一条 240 米的大弯慢慢拐过去，偶尔补一点
+// 摆动，仍然是「顺着路走」，但不再是连续 S 弯。
 const CURVE_WAVES = [
-  { len: 168, amp: 3.2, phase: 0.6 },
-  { len: 96, amp: 1.8, phase: 2.2 },
-  { len: 60, amp: 1.0, phase: 4.3 },
-  { len: 42, amp: 0.45, phase: 1.1 },
+  { len: 240, amp: 2.6, phase: 0.6 },
+  { len: 150, amp: 1.1, phase: 2.2 },
+  { len: 88, amp: 0.3, phase: 4.3 },
 ];
 // 纵向起伏（上坡/下坡）：比横向弯小得多，避免栏板和路肩脱节
 const CURVE_LIFT = [

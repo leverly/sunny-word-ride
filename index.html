@@ -16,13 +16,9 @@
       <path d="M12 3.1l2.66 5.39 5.95.86-4.3 4.2 1.01 5.93L12 16.68l-5.32 2.8 1.01-5.93-4.3-4.2 5.95-.86z"
             fill="currentColor" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
     </symbol>
-    <!-- 无限模式：生命 + 无限符号。心形只用一个整块路径，不要拆成两个圆瓣拼 -->
+    <!-- 挑战模式的生命：心形只用一个整块路径，不要拆成两个圆瓣拼 -->
     <symbol id="ic-heart" viewBox="0 0 24 24">
       <path d="M12 20.6c-.3 0-.6-.1-.83-.3C7.7 17.1 3 13.6 3 8.8 3 6 5.2 3.8 7.9 3.8c1.7 0 3.2.8 4.1 2.1C13 4.6 14.4 3.8 16.1 3.8 18.8 3.8 21 6 21 8.8c0 4.8-4.7 8.3-8.17 11.5-.23.2-.53.3-.83.3Z" fill="currentColor"/>
-    </symbol>
-    <symbol id="ic-infinity" viewBox="0 0 24 24">
-      <ellipse cx="7.7" cy="12" rx="4.3" ry="4.1" fill="none" stroke="currentColor" stroke-width="2.2" transform="rotate(-16 7.7 12)"/>
-      <ellipse cx="16.3" cy="12" rx="4.3" ry="4.1" fill="none" stroke="currentColor" stroke-width="2.2" transform="rotate(16 16.3 12)"/>
     </symbol>
     <symbol id="ic-book-open" viewBox="0 0 24 24">
       <!-- 两页之间留出明显书脊缝，小尺寸下才不会看成「暂停键」 -->
@@ -268,20 +264,20 @@
         </div>
 
         <div class="home-cta-row">
-          <!-- 三个模式并列：普通（默认、黄色）→ 无限 → 双人。
+          <!-- 三个模式并列：普通（默认、黄色）→ 挑战 → 双人。
                普通模式排在最左，它是绝大多数学局的入口。 -->
-          <button id="btn-play" class="btn-duel btn-normal" aria-label="普通模式：15 题，按记忆曲线出题">
+          <button id="btn-play" class="btn-duel btn-normal" aria-label="普通模式：20 题，按记忆曲线出题">
             <span class="btn-duel-ic"><svg class="ic"><use href="#ic-flag"/></svg></span>
             <span class="btn-duel-text">
               <b>普通模式</b>
-              <small>15 题 · 按记忆曲线出题</small>
+              <small>20 题 · 按记忆曲线出题</small>
             </span>
           </button>
-          <button id="btn-endless" class="btn-duel btn-endless" aria-label="无限模式：初始 3 条命，答错扣命，在生命耗尽前坚持更多题">
-            <span class="btn-duel-ic"><svg class="ic"><use href="#ic-infinity"/></svg></span>
+          <button id="btn-endless" class="btn-duel btn-endless" aria-label="挑战模式：100 题，初始 3 条命，答错扣命，在生命耗尽前走完全程">
+            <span class="btn-duel-ic"><svg class="ic"><use href="#ic-flame"/></svg></span>
             <span class="btn-duel-text">
-              <b>无限模式</b>
-              <small id="endless-best">初始 3 条命 · 路上捡生命</small>
+              <b>挑战模式</b>
+              <small id="endless-best">100 题 · 3 条命 · 路上捡生命</small>
             </span>
           </button>
           <button id="btn-duel" class="btn-duel" aria-label="双人对战：15 题，左右分屏，先完成者胜">
@@ -307,7 +303,7 @@
           </button>
           <div class="hud-chip progress-chip">
             <svg class="ic chip-ic flag-ic"><use href="#ic-flag"/></svg>
-            <span id="hud-progress">1 / 15</span>
+            <span id="hud-progress">1 / 20</span>
           </div>
           <div class="hud-chip clock-chip" id="clock-chip">
             <svg class="ic chip-ic clock-ic"><use href="#ic-stopwatch"/></svg>
@@ -318,7 +314,7 @@
             <svg class="ic chip-ic bolt-ic"><use href="#ic-bolt"/></svg>
             <span id="hud-boost">1.5× 15:00</span>
           </div>
-          <!-- 无限模式的生命：其它模式隐藏（由 updateHud 按 hud.endless 切换） -->
+          <!-- 挑战模式的生命：其它模式隐藏（由 updateHud 按 hud.endless 切换） -->
           <div class="hud-chip life-chip hidden" id="life-chip" title="生命：答错扣 1 条，捡到心 +1">
             <svg class="ic chip-ic heart-ic"><use href="#ic-heart"/></svg>
             <span id="hud-lives">3</span>
@@ -498,7 +494,7 @@
 
         <div class="pause-stats">
           <div class="pause-stat">
-            <span class="ps-val" id="pause-progress">1 / 15</span>
+            <span class="ps-val" id="pause-progress">1 / 20</span>
             <span class="ps-lbl">进度</span>
           </div>
           <div class="pause-stat">
@@ -545,7 +541,7 @@
 
         <!-- P1 主指标：一次答对 + 获得星星 -->
         <p class="result-hero-line">
-          <span class="rh-correct">一次答对 <b id="res-correct">0 / 15</b></span>
+          <span class="rh-correct">一次答对 <b id="res-correct">0 / 20</b></span>
           <span class="result-dot">·</span>
           <span id="res-points" class="rh-stars"><span id="res-points-num">+0</span> <svg class="ic star-inline"><use href="#ic-star"/></svg></span>
         </p>
@@ -556,11 +552,11 @@
           <span class="result-time-inline"><svg class="ic time-ic"><use href="#ic-stopwatch"/></svg><span id="res-time">0:00.0</span></span>
         </p>
 
-        <!-- 无限模式结算：这一局坚持了多少题 / 答对多少 / 个人最佳 -->
+        <!-- 挑战模式结算：这一局走完多少题 / 答对多少 / 个人最远纪录 -->
         <div id="result-endless" class="result-endless hidden" role="status" aria-live="polite">
           <div class="re-cell">
             <b id="re-survived">0</b>
-            <span>坚持题数</span>
+            <span>本局题数</span>
           </div>
           <div class="re-cell">
             <b id="re-correct">0</b>
@@ -568,7 +564,7 @@
           </div>
           <div class="re-cell re-best">
             <b id="re-best">0</b>
-            <span>最佳纪录</span>
+            <span>最远纪录</span>
           </div>
         </div>
 

@@ -196,7 +196,7 @@ export class SoundManager {
     this._tone(988, 0.16, 'triangle', 0.14, 0.07);
   }
 
-  /** 无限模式捡到生命：温暖的三连上行，和星星的清脆声区分开 */
+  /** 挑战模式捡到生命：温暖的三连上行，和星星的清脆声区分开 */
   playLife() {
     this._tone(587.33, 0.12, 'triangle', 0.15, 0);
     this._tone(783.99, 0.12, 'triangle', 0.14, 0.08);

@@ -286,7 +286,7 @@ function shuffleFresh(fresh) {
  *                            被跳过，也能补满本局题数
  * @param {number} difficulty 0..1，只影响「到期词」先挑哪些：低难度先挑熟的，
  *                            高难度先挑最久没碰的
- * @param {Set}    [excludeIds] 这些词 id 本局不出（无限模式的「最近出过」窗口）
+ * @param {Set}    [excludeIds] 这些词 id 本局不出（挑战模式的「最近出过」窗口）
  */
 export function pickStudyWords(words, store, count = 10, buffer = 0, difficulty = 0.45, excludeIds = null) {
   if (!words || words.length === 0) return [];

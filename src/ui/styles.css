@@ -767,7 +767,7 @@ html, body {
   filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.14));
 }
 
-/* ── 无限模式的生命 chip ── */
+/* ── 挑战模式的生命 chip ── */
 .hud-chip .heart-ic {
   color: #ff4d79;
   filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.12));
@@ -785,7 +785,7 @@ html, body {
   animation: life-low-pulse 1s ease-in-out infinite;
 }
 
-/* 非无限模式：这颗生命 chip 必须真的消失。.hidden 不是全局工具类，
+/* 非挑战模式：这颗生命 chip 必须真的消失。.hidden 不是全局工具类，
    漏掉这一条会让它在单人局里一直占着 HUD 左栏的宽度。 */
 .life-chip.hidden { display: none; }
 
@@ -3306,7 +3306,7 @@ html, body {
   color: #334155;
 }
 
-/* ── 无限模式结算：坚持题数 / 答对 / 最佳纪录 ── */
+/* ── 挑战模式结算：坚持题数 / 答对 / 最佳纪录 ── */
 .result-endless {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -3392,7 +3392,7 @@ html, body {
    双人对战（同屏分屏）
    ===================================================================== */
 
-/* ── 首页：三个模式入口并排（普通 / 无限 / 双人）── */
+/* ── 首页：三个模式入口并排（普通 / 挑战 / 双人）── */
 .home-cta-row {
   display: flex;
   align-items: center;
@@ -3419,7 +3419,7 @@ html, body {
 .btn-duel:hover { transform: translateY(-2px) scale(1.03); }
 .btn-duel:active { transform: translateY(3px); box-shadow: 0 2px 0 #4c1d95; }
 
-/* 无限模式入口：橙色，和紫色的对战按钮一眼分开。
+/* 挑战模式入口：橙色，和紫色的对战按钮一眼分开。
    放在 .btn-duel 的 hover/active 之后，否则按下时会继承紫色的投影 */
 .btn-endless {
   background: linear-gradient(180deg, #ffb347 0%, #f97316 62%, #c2410c 100%);

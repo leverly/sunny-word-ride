@@ -2,6 +2,7 @@ import { WORLDS } from '../data/worlds.js';
 import { EXAMS } from '../data/wordbanks.js';
 import { RIDERS, BIKES, PETS, SPEED_BOOSTS } from '../data/customization.js';
 import { SPEED_TIERS, getSpeedTier } from '../data/speeds.js';
+import { ENDLESS_QUESTIONS } from '../game/engine.js';
 import { FireworksShow } from './fireworks.js';
 import { PetThumbRenderer, petFallbackSVG } from './petThumbs.js';
 
@@ -145,7 +146,7 @@ export class UIController {
       rmCount: byId('rm-count'),
       btnDrill: byId('btn-drill-mistakes'),
       breakTip: byId('result-break-tip'),
-      // 无限模式结算
+      // 挑战模式结算
       resultEndless: byId('result-endless'),
       reSurvived: byId('re-survived'),
       reCorrect: byId('re-correct'),
@@ -194,7 +195,7 @@ export class UIController {
       this.startSelectedRide({ duel: true });
     });
 
-    // 无限模式：初始 3 条命、答错扣命、题目不设总量（见 engine 的 endless）
+    // 挑战模式：100 题、初始 3 条命、答错扣命（见 engine 的 endless）
     document.getElementById('btn-endless').addEventListener('click', () => {
       this.startSelectedRide({ endless: true });
     });
@@ -833,12 +834,18 @@ export class UIController {
     this.renderSpeedPills();
   }
 
-  /** 无限模式入口的副标题：有纪录显示最佳题数，否则说明规则 */
+  /** 挑战模式入口的副标题：有纪录显示最远题数，否则说明规则 */
   refreshEndlessBest() {
     const el = document.getElementById('endless-best');
     if (!el) return;
     const best = this.store.getEndlessBest?.() || 0;
-    el.textContent = best > 0 ? `最佳纪录 ${best} 题` : '初始 3 条命 · 路上捡生命';
+    // 走满 100 题就是通关：副标题直接写「已通关」，别让「最远 100 / 100」这种
+    // 数字读起来像还没走完。
+    el.textContent = best >= ENDLESS_QUESTIONS
+      ? `已通关 · ${ENDLESS_QUESTIONS} 题`
+      : best > 0
+        ? `最远 ${best} / ${ENDLESS_QUESTIONS} 题`
+        : `${ENDLESS_QUESTIONS} 题 · 3 条命 · 路上捡生命`;
   }
 
   /**
@@ -962,7 +969,7 @@ export class UIController {
     document.getElementById('home-total').textContent = String(this.store.examWords.length);
     this.animateStat('home-mastered', this.store.getMasteredCount(), 'word-bank');
     this.refreshMistakePill();
-    // 无限纪录也是按考试分开的：切考试后「最佳纪录」要跟着换
+    // 挑战纪录也是按考试分开的：切考试后「最远纪录」要跟着换
     this.refreshEndlessBest();
   }
 
@@ -1007,7 +1014,7 @@ export class UIController {
 
   /**
    * 首页速度档：1 档慢骑 / 2 档标准 / 3 档快骑。
-   * 只有单人（含无限模式）生效；双人对战固定 2 档，保证两边速度一致。
+   * 只有单人（含挑战模式）生效；双人对战固定 2 档，保证两边速度一致。
    * 选中值写进存档，下一局开局时由引擎读取。
    */
   renderSpeedPills() {
@@ -1071,8 +1078,8 @@ export class UIController {
     if (isListen) card.classList.add('mode-listen');
     if (q.mode === 'spell_gap') card.classList.add('mode-spell');
 
-    // 无限模式没有总量（total = 0）：只显示「第几题」
-    this.el.hudProgress.textContent = total > 0 ? `${num} / ${total}` : `${num} 题`;
+    // 普通 / 挑战模式都有确定的总题量：一律显示「第几题 / 共几题」
+    this.el.hudProgress.textContent = `${num} / ${total}`;
 
     // 听音题：卡片里不出现任何说明文字，只留一个会呼吸的耳机图标。
     // 「听发音，选中文」这类提示对已经看到喇叭的孩子是废话，
@@ -1184,20 +1191,20 @@ export class UIController {
       : '← → 换道 · 空格/上滑跳过栏与障碍 · 障碍也能换道绕开 · R 重听';
     tip.classList.remove('hidden');
     clearTimeout(this.rideTipTimer);
-    // 无限模式的提示多一句规则，多留一会儿让人读完
+    // 挑战模式的提示多一句规则，多留一会儿让人读完
     this.rideTipTimer = setTimeout(() => tip.classList.add('hidden'), custom ? 6500 : 5000);
   }
 
   updateHud(hud) {
     // 进度只在题号变化时写 DOM（每帧写会打断滚动动画、也浪费排版）
-    // 无限模式（qTotal = 0）只显示「N 题」，不写分母
-    const progText = hud.endless ? `${hud.qNum} 题` : `${hud.qNum} / ${hud.qTotal}`;
+    // 挑战模式有固定的 100 题上限，和普通局一样显示「N / M」
+    const progText = `${hud.qNum} / ${hud.qTotal}`;
     if (this._lastProg !== progText) {
       this._lastProg = progText;
       this.el.hudProgress.textContent = progText;
     }
 
-    // 无限模式的生命 chip：只在 endless 模式出现；数字变化时红/金闪一下
+    // 挑战模式的生命 chip：只在 endless 模式出现；数字变化时红/金闪一下
     const endless = Boolean(hud.endless);
     if (this._lastEndless !== endless) {
       this._lastEndless = endless;
@@ -1270,7 +1277,7 @@ export class UIController {
   }
 
   /**
-   * 无限模式的生命数字：变化时整颗 chip 变色闪一下。
+   * 挑战模式的生命数字：变化时整颗 chip 变色闪一下。
    * 下降（撞掉一条命）和上升（捡到心）方向相反，不能共用同一种庆祝。
    */
   _updateLives(value) {
@@ -1519,13 +1526,15 @@ export class UIController {
     this.renderDuelResult(null);
 
     if (endless) {
-      // 无限模式的主指标不是星级，而是「命耗尽之前坚持到第几题」
+      // 挑战模式的主指标不是星级，而是「走到第几题」（100 题走满 = 通关）
       const answered = res.totalQuestions ?? 0;
       const best = res.endlessBest || {};
       const newRecord = Boolean(best.isBest && best.prevBest > 0);
-      this.el.resultTitle.textContent = newRecord
-        ? `新纪录！坚持了 ${answered} 题`
-        : `坚持了 ${answered} 题`;
+      this.el.resultTitle.textContent = res.challengeClear
+        ? `挑战成功！${res.totalQuestions ?? ENDLESS_QUESTIONS} 题全部走完`
+        : newRecord
+          ? `新纪录！走到第 ${answered} 题`
+          : `走到第 ${answered} 题`;
       this.el.resultEndless?.classList.remove('hidden');
       this.renderEndless(res);
     } else {
@@ -1549,15 +1558,16 @@ export class UIController {
     this.showScreen('result');
     this.playResultAnimations(res);
 
-    // 破纪录才放烟花（首局不放：人人都是第一的时候烟花就不值钱了）
+    // 破纪录才放烟花（首局不放：人人都是第一的时候烟花就不值钱了）。
+    // 挑战模式走满 100 题必须庆祝 —— 那是通关，不是「又刷了个纪录」。
     const celebrate = endless
-      ? Boolean(res.endlessBest?.isBest && res.endlessBest?.prevBest > 0)
+      ? Boolean(res.challengeClear || (res.endlessBest?.isBest && res.endlessBest?.prevBest > 0))
       : Boolean(res.rank && res.rank.isBest && res.rank.total > 1);
     if (celebrate) this.fireworks.play();
     else this.fireworks.stop();
   }
 
-  /** 无限模式结算三格：坚持题数 / 答对 / 最佳纪录 */
+  /** 挑战模式结算三格：完成题数 / 答对 / 最远纪录 */
   renderEndless(res) {
     const best = res.endlessBest || {};
     if (this.el.reSurvived) this.el.reSurvived.textContent = String(res.totalQuestions ?? 0);

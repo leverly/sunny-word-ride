@@ -80,13 +80,13 @@ function defaultState() {
     //   目标区间 85%–95%：高于区间就加难，低于就降难，区间内不动。
     //   键是 `${examId}:${mode}`，mode = solo | duel —— 分屏对战只有看词识义，
     //   和单人对局不是一个难度尺度，混用会让一边的表现把另一边调歪。
-    //   无限模式单独一档：它没有固定题量，一局出错就结束，准确率尺度和普通局不同。
+    //   挑战模式单独一档：它有命数兜底、长度 100 题，准确率尺度和普通局不同。
     difficultyByMode: {
       'ket:solo': 0.45, 'ket:duel': 0.45, 'ket:endless': 0.45,
       'pet:solo': 0.45, 'pet:duel': 0.45, 'pet:endless': 0.45,
     },
-    // 无限模式最佳纪录：按考试各存一份，记「这一局坚持到第几题」。
-    // 无限局的题量不固定，没法和固定 15 题的耗时排行榜混排，所以单独存。
+    // 挑战模式最佳纪录：按考试各存一份，记「这一局走到第几题」。
+    // 挑战局有命数兜底、题量固定 100，没法和普通局的耗时排行榜混排，所以单独存。
     endlessBest: {
       ket: { questions: 0, correct: 0 },
       pet: { questions: 0, correct: 0 },
@@ -304,7 +304,7 @@ export class GameStore {
         // 加速道具：库存清洗一次；生效区间过期就由 sanitizeActiveBoost 丢掉
         boostStock: sanitizeBoostStock(parsed.boostStock),
         activeBoost: sanitizeActiveBoost(parsed.activeBoost),
-        // 老存档没有无限模式记录，用默认空表补齐；已存的记录原样保留
+        // 老存档没有挑战模式记录，用默认空表补齐；已存的记录原样保留
         endlessBest: { ...base.endlessBest, ...(parsed.endlessBest || {}) },
         runsByExam,
         examId,
@@ -619,12 +619,12 @@ export class GameStore {
     return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : DEFAULT_DIFFICULTY;
   }
 
-  // ── 无限模式纪录（按考试各一份）────────────────────────────
+  // ── 挑战模式纪录（按考试各一份）────────────────────────────
   //
-  // 无限局没有「完成」这个终点：生命耗尽才结束。题量随机，不能和固定
-  // 题量的耗时榜一起排，所以单独记「坚持到第几题」，只和自己比。
+  // 挑战局固定 100 题、命耗尽会提前结束：它不和普通局的耗时榜一起排，
+  // 单独记「最远走到第几题」，只和自己比。
 
-  /** 当前考试（或指定考试）无限模式的最佳坚持题数；没有纪录时返回 0 */
+  /** 当前考试（或指定考试）挑战模式的最远题数；没有纪录时返回 0 */
   getEndlessBest(examId = this.data.examId) {
     const rec = this.data.endlessBest?.[examId];
     return Math.max(0, Math.round(Number(rec?.questions) || 0));
@@ -640,7 +640,7 @@ export class GameStore {
   }
 
   /**
-   * 记一局无限模式成绩。只有「比旧纪录坚持得更久」才写入。
+   * 记一局挑战模式成绩。只有「比旧纪录走得更远」才写入。
    * @returns {{prevBest:number, best:number, isBest:boolean, bestCorrect:number}}
    */
   recordEndlessRun({ questions = 0, correct = 0 } = {}) {
@@ -668,7 +668,7 @@ export class GameStore {
    *
    * 目标带 85%–95%，中心 90%。控制律是「比例 + 积分」：
    *   每局误差 e = 0.90 - acc，难度按 e × 增益 移动。
-   * 纯比例控制会在带里来回抖（15 题噪声 ≈ ±7%），所以：
+   * 纯比例控制会在带里来回抖（20 题噪声 ≈ ±6%），所以：
    *   1. 带内把步子减半（只做微调，不越过带）
    *   2. 连续同向偏差时累积（accum），让小样本也能慢慢推到位
    *   3. 单步封顶 0.10，避免一局把难度甩到极端
@@ -801,9 +801,9 @@ export class GameStore {
    */
   getRunRank(run, examId = getExamIdOfBank(run.bankId)) {
     // 只和同题量、同速度档的历史局比耗时。
-    // 15 题新局不和旧版 30 题混排；1 档慢骑也不和 3 档快骑混排，
+    // 20 题新局不和旧版 15 / 30 题混排；1 档慢骑也不和 3 档快骑混排，
     // 旧存档没有 speed 字段的局单独归为 legacy，不再和新档位比较。
-    const runTotal = Number(run.total) || 15;
+    const runTotal = Number(run.total) || 20;
     const runSpeed = run.speed || 'legacy';
     const runs = this._runsOf(examId).filter((r) => (
       (Number(r.total) || 30) === runTotal && (r.speed || 'legacy') === runSpeed

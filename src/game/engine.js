@@ -96,15 +96,19 @@ const PREJUMP_Z = -9.5;
 // 从 -9.5 往回留 26 个单位，19 m/s 下约 1.4s：够读完一道题再按下。
 const PREJUMP_MAX_Z = -35;
 
-// 每局单词数：一局固定 15 个词（约 2–3 分钟，契合小学生注意力甜蜜点）
-export const ROUND_SIZE = 15;
+// 每局单词数：普通局固定 20 个词（约 3–4 分钟）。
+// 早先是 15 词，一局偏短，孩子刚热起来就到站了；20 词仍然落在
+// 小学生注意力的可控范围内，又让「这一局学到了什么」有实感。
+export const ROUND_SIZE = 20;
 
-// ── 无限模式 ──
+// ── 挑战模式（原「无限模式」，2026-12-06 改名并定长 100 题）──
 //
-// 默认 3 条命：答错一次扣一条，命耗尽这局就结束。路面偶尔摆一颗心，
-// 捡到 +1 条命（有上限，避免无限续命）。题目不设总量 —— 从整本词库
-// 连续出题，**本局内不重复**：直到整本都出过才开新一轮。
+// 一局 100 题，默认 3 条命：答错一次扣一条，命耗尽这局提前结束。
+// 路面偶尔摆一颗心，捡到 +1 条命（有上限，避免无限续命）。
+// 题目从整本词库连续出题，**本局内不重复**：直到整本都出过才开新一轮。
+// 走完 100 题 = 通关。
 export const ENDLESS_START_LIVES = 3;
+export const ENDLESS_QUESTIONS = 100;  // 挑战模式一局的题量上限
 const ENDLESS_MAX_LIVES = 9;
 const ENDLESS_BATCH = 40;             // 一次补多长的出题队列
 // 整本词库出完之后开新一轮时，保留最近这么多词作黑名单，
@@ -207,7 +211,7 @@ export class RideEngine {
     this.recent = [];      // 最近的作答结果
     this.dda = 0;          // -1 .. +1，0 = 标称难度
 
-    // ── 无限模式 ──
+    // ── 挑战模式 ──
     this.endless = false;
     this.lives = ENDLESS_START_LIVES;
     this.maxLives = ENDLESS_MAX_LIVES;
@@ -217,7 +221,7 @@ export class RideEngine {
     this.endlessEndTimer = 0;   // > 0：命已耗尽，正在等待结算
     this.endlessFatal = false;  // 本局是否结束在「致命的那一题」上
     this.nextHeartAt = 0;       // 下一次允许摆生命道具的局内时间（秒）
-    this.difficulty = 0.45;     // 本局出题难度（无限模式逐题出题时要用）
+    this.difficulty = 0.45;     // 本局出题难度（挑战模式逐题出题时要用）
 
     // ── 当场救赎：答错的词 3 题后重现 ──
     this.redemptions = []; // [{ wordItem, at }]
@@ -232,7 +236,7 @@ export class RideEngine {
     this.worldCfg = worldCfg;
     this.lastOpts = { ...opts };
     this.isDuel = Boolean(opts.duel);
-    // 无限模式与分屏对战互斥：对战要两边同题同量，无限没有终点。
+    // 挑战模式与分屏对战互斥：对战要两边同题同量，挑战模式是单人长局。
     this.endless = Boolean(opts.endless) && !this.isDuel;
     this.silent = Boolean(opts.silent);
     // 分屏对战不写共享学习进度：两个玩家同时答同一批词，
@@ -244,11 +248,11 @@ export class RideEngine {
     this.world3d.clearEntities();
     this._clearSpeakTimers();
 
-    // 题目来自当前选中的词库，与场景主题解耦。普通局 15 词。
+    // 题目来自当前选中的词库，与场景主题解耦。普通局 20 词。
     this.bank = this.store.currentBank;
     const count = opts.count || ROUND_SIZE;
-    // 跨局自适应难度：单人 / 分屏对战 / 无限模式各用各的（见 store.getDifficulty）。
-    // 无限模式单独一档：一局出错就结束，准确率尺度和固定 15 题不同，
+    // 跨局自适应难度：单人 / 分屏对战 / 挑战模式各用各的（见 store.getDifficulty）。
+    // 挑战模式单独一档：它有命数兜底、长度 100 题，准确率尺度和固定 20 题不同，
     // 混进 'solo' 会让一局早死把普通局的难度也拉低。
     const modeKey = this.isDuel ? 'duel' : this.endless ? 'endless' : 'solo';
     const difficulty = typeof opts.difficulty === 'number'
@@ -257,7 +261,7 @@ export class RideEngine {
     this.difficulty = difficulty;
 
     if (this.endless) {
-      // 无限模式：不预生成题单，开局后逐题从队列里取（见 _nextEndlessQuestion）。
+      // 挑战模式：不预生成题单，开局后逐题从队列里取（见 _nextEndlessQuestion）。
       this.questions = [];
       this.isDrill = false;
       this.endlessQueue = [];
@@ -301,7 +305,7 @@ export class RideEngine {
     this.crashCount = 0;
 
     this.lane = 1;
-    // 双人对战固定标准档：两人同屏，速度一致才公平；单人/无限用玩家选的档
+    // 双人对战固定标准档：两人同屏，速度一致才公平；单人（含挑战）用玩家选的档
     this.speedId = this.isDuel
       ? DUEL_SPEED_ID
       : (SPEED_MAP[this.store.speed] ? this.store.speed : DEFAULT_SPEED_ID);
@@ -328,7 +332,7 @@ export class RideEngine {
     this.history = [];
     this.nextGateDelay = 0;
 
-    // 无限模式：生命从 ENDLESS_START_LIVES 条重新开始，等待结算的计时也要清掉
+    // 挑战模式：生命从 ENDLESS_START_LIVES 条重新开始，等待结算的计时也要清掉
     this.lives = ENDLESS_START_LIVES;
     this.endlessEndTimer = 0;
     this.endlessFatal = false;
@@ -458,7 +462,7 @@ export class RideEngine {
 
   get currentSpeed() {
     if (this.state !== 'riding') return 0;
-    // 无限模式生命耗尽：结算前的最后一两秒原地停住，让正解留在画面里。
+    // 挑战模式生命耗尽：结算前的最后一两秒原地停住，让正解留在画面里。
     if (this.endlessEndTimer > 0) return 0;
     // 撞击顿帧：撞上那一瞬世界几乎停住（约 0.1 秒），先让「撞」被看见，
     // 再进入冻结（答题）或减速。必须排在 await 判断之前，否则冻结会吃掉这一拍。
@@ -598,7 +602,7 @@ export class RideEngine {
       this.feverCharge = 0;
     }
 
-    // 无限模式：每一次撞栏 / 超时都扣一条命。不是「每道题扣一次」——
+    // 挑战模式：每一次撞栏 / 超时都扣一条命。不是「每道题扣一次」——
     // 同一道题反复猜，每次猜错都要付出代价，这才对得上「一条命一次机会」。
     if (this.endless) this.lives = Math.max(0, this.lives - 1);
     const outOfLives = this.endless && this.lives <= 0;
@@ -860,7 +864,7 @@ export class RideEngine {
   }
 
   /**
-   * 无限模式：补一批候选词进队列。
+   * 挑战模式：补一批候选词进队列。
    *
    * 出题队列不是「把整本词库一次性排好」：那样每个孩子都会从同一个词开始。
    * 这里按记忆曲线和难度取一批（pickStudyWords），并跳过**本局已经出过**的词，
@@ -884,7 +888,7 @@ export class RideEngine {
 
     let picked = pickStudyWords(words, this.store, ENDLESS_BATCH, 8, this.difficulty, taken);
 
-    // 无限模式要求「题目永远接得上」：排除窗口一收紧，可用词可能一次不足。
+    // 挑战模式要求「题目永远接得上」：排除窗口一收紧，可用词可能一次不足。
     // 这时按记忆曲线放回「在学但已出过」的词，仍然跳过已掌握且未到期的词；
     // 只有整本词库都被掌握时（极罕见）才退回全量随机，保证队列不卡住。
     if (picked.length < ENDLESS_BATCH) {
@@ -907,7 +911,7 @@ export class RideEngine {
     this.endlessQueue.push(...picked);
   }
 
-  /** 取下一道无限模式的题（字典序/队列都空了就返回 null，由调用方收尾） */
+  /** 取下一道挑战模式的题（字典序/队列都空了就返回 null，由调用方收尾） */
   _nextEndlessQuestion() {
     for (let tries = 0; tries < 12; tries++) {
       if (this.endlessQueue.length < 4) this._refillEndlessQueue();
@@ -922,7 +926,7 @@ export class RideEngine {
         this._endlessRecent.splice(0, this._endlessRecent.length - ENDLESS_RECENT);
       }
 
-      // 干扰项池用整场考试：无限模式不限定在小词表里，选项不能越出这套词
+      // 干扰项池用整场考试：挑战模式不限定在小词表里，选项不能越出这套词
       const q = buildQuestion(item, this.store.examWords, this.store, { difficulty: this.difficulty });
       if (q && q.options?.length >= 2) return q;
       // 极少数词凑不齐选项（如短语的拼写题）：跳过，别让这一帧卡住
@@ -936,7 +940,12 @@ export class RideEngine {
    */
   _spawnNextGate() {
     if (this.endless) {
-      // 无限模式：每一题都是现取的，整本词库可以一直考下去
+      // 挑战模式：每一题都是现取的，最多出到 ENDLESS_QUESTIONS 题。
+      // 走满就按「通关」收尾，而不是等生命耗尽。
+      if (this.qIndex >= ENDLESS_QUESTIONS) {
+        this._finishRound();
+        return;
+      }
       const next = this._nextEndlessQuestion();
       if (!next) {
         this._finishRound();
@@ -949,7 +958,10 @@ export class RideEngine {
     }
 
     const q = this.questions[this.qIndex];
-    const isBoss = !this.endless && this.qIndex === this.questions.length - 1;
+    // 挑战模式的第 100 题也是终点门：走完它才算通关
+    const isBoss = this.endless
+      ? this.qIndex === ENDLESS_QUESTIONS - 1
+      : this.qIndex === this.questions.length - 1;
     const gate = this.world3d.spawnGate(q, GATE_SPAWN_Z, isBoss);
     this.activeGate = gate;
 
@@ -962,8 +974,8 @@ export class RideEngine {
     const starLane = Math.floor(Math.random() * LANE_COUNT);
 
     const roll = Math.random();
-    // 每条星线 2 颗（原来 3 颗）：一局赛道星满额 30 颗，取值 ×5 后约 150 星，
-    // 拾取率直接决定收入高低 —— 星星要「抢」到才值钱。
+    // 每条星线 2 颗（原来 3 颗）：一局 20 题共 40 颗，单颗打底 5 星，
+    // 满额约 200 星；拾取率直接决定收入高低 —— 星星要「抢」到才值钱。
     if (roll < 0.34) {
       this.world3d.extras.spawnRamp(starLane, -22);
       this.world3d.extras.spawnStarLine(starLane, -27, 2, true);
@@ -994,7 +1006,7 @@ export class RideEngine {
       });
     }
 
-    // 无限模式：每 60 秒游戏时间才摆一颗生命（开局先给一次），
+    // 挑战模式：每 60 秒游戏时间才摆一颗生命（开局先给一次），
     // 不再按「每道题掷骰子」—— 那样十几秒就一颗，命太不值钱。
     // 生命要落在没有障碍的道上：捡命是好事，不该因为同一道前面有个路障
     // 变成「看得见、吃不到」。
@@ -1019,7 +1031,7 @@ export class RideEngine {
 
     // 分屏对战不朗读：两人同时念两个词只会互相干扰（题面已显示单词）
     if (!this.silent) this._autoSpeak(q);
-    this.cb.onQuestionChange(q, this.qIndex + 1, this.endless ? 0 : this.questions.length, isBoss);
+    this.cb.onQuestionChange(q, this.qIndex + 1, this.endless ? ENDLESS_QUESTIONS : this.questions.length, isBoss);
     this.cb.onAnswerPhase?.('approach');
   }
 
@@ -1030,7 +1042,7 @@ export class RideEngine {
    * 分叉 —— 而这一模式的规则是「同一套题，只有顺序不同」。
    */
   _scheduleRedemption(wordItem) {
-    // 无限模式也不做救赎：题单是逐题现取的，没有「后面第 3 题」可以替换；
+    // 挑战模式也不做救赎：题单是逐题现取的，没有「后面第 3 题」可以替换；
     // 答错的词本来就会被记忆曲线排到后面。
     if (this.isDuel || this.endless) return;
     if (this.redemptions.some((r) => r.wordItem.id === wordItem.id)) return;
@@ -1210,21 +1222,24 @@ export class RideEngine {
     // 结算前清掉可能还挂着的倒计时/暂停遮罩，避免盖住结算卡
     this.cb.onCountdown(null);
     document.getElementById('pause-overlay')?.classList.add('hidden');
+    // 挑战模式走满 100 题 = 通关，这是真正的胜利，值得号角与撒花
+    const challengeClear = this.endless && !this.endlessFatal && this.qIndex >= ENDLESS_QUESTIONS;
     if (!this.noBgm) {
       this.sound.stopBgm();
-      // 无限模式是「生命耗尽」收尾，不放通关号角；普通局才庆祝
-      if (!this.endless) this.sound.playWin();
+      // 命耗尽提前结束不放通关号角；普通局 / 挑战通关都庆祝
+      if (!this.endless || challengeClear) this.sound.playWin();
     }
 
-    // 无限模式：题目是逐题现取的，questions.length 只等于已出过的题数；
+    // 挑战模式：题目是逐题现取的，questions.length 只等于已出过的题数；
     // 若结束在「致命的那一题」上，qIndex 还没往前推，要手工补 1。
     const total = this.endless
-      ? this.qIndex + (this.endlessFatal ? 1 : 0)
+      ? Math.min(this.qIndex + (this.endlessFatal ? 1 : 0), ENDLESS_QUESTIONS)
       : this.questions.length;
-    // 星级：普通局按正确率换算；无限局按「坚持到第几题」，
-    // 因为无限局有生命兜底，正确率天然很高，按比例算人人 3 星就没有意义了。
+    // 星级：普通局按正确率换算；挑战局按「走到第几题」，
+    // 100 题走满才算 3 星，过半 2 星 —— 有命数兜底，正确率天然偏高，
+    // 按比例算人人 3 星就没有意义了。
     const ratingStars = this.endless
-      ? (total >= 30 ? 3 : total >= 15 ? 2 : 1)
+      ? (challengeClear ? 3 : total >= ENDLESS_QUESTIONS / 2 ? 2 : 1)
       : (this.correctCount >= Math.ceil(total * 0.9) ? 3
         : this.correctCount >= Math.ceil(total * 0.6) ? 2
           : 1);
@@ -1248,8 +1263,8 @@ export class RideEngine {
     const timeMs = Math.round(this.roundElapsed * 1000);
 
     // 记进个人排行榜，名次按「本局耗时」算，越短越强。
-    // 错题专练 / 分屏对战 / 无限模式都不参与耗时榜：
-    // 前两者题量不固定或双人同机，无限模式则是「活得越久题越多」，比耗时没有意义。
+    // 错题专练 / 分屏对战 / 挑战模式都不参与耗时榜：
+    // 前两者题量不固定或双人同机，挑战模式则是「命越多走得越远」，比耗时没有意义。
     let rank = null;
     let endlessBest = null;
     if (this.endless) {
@@ -1270,7 +1285,7 @@ export class RideEngine {
     }
 
     // 通关才撒花；生命耗尽只是「这局结束了」，别用庆祝动画盖住挫败感
-    if (!this.endless) {
+    if (!this.endless || challengeClear) {
       this.world3d.rider.triggerCheer();
       this.world3d.vfx.burst(0, 2.8, -1.5, 65);
     }
@@ -1292,6 +1307,7 @@ export class RideEngine {
       isDuel: this.isDuel,
       endless: this.endless,
       endlessBest,
+      challengeClear,
       lives: this.lives,
       finished: true,
     });
@@ -1303,10 +1319,12 @@ export class RideEngine {
     const timeLeft = this.phase === 'await' ? Math.max(0, limit - this.qTimer) : limit;
 
     return {
-      // 无限模式没有总量：qTotal = 0 表示「第 N 题」而不是「N / M」
-      qNum: this.endless ? this.qIndex + 1 : Math.min(this.qIndex + 1, this.questions.length || ROUND_SIZE),
-      qTotal: this.endless ? 0 : (this.questions.length || ROUND_SIZE),
-      // 无限模式的生命：HUD 用它画心形徽章，其余模式不显示
+      // 挑战模式：qTotal 是固定的 100 题上限，HUD 照常显示「第 N / 100 题」
+      qNum: this.endless
+        ? Math.min(this.qIndex + 1, ENDLESS_QUESTIONS)
+        : Math.min(this.qIndex + 1, this.questions.length || ROUND_SIZE),
+      qTotal: this.endless ? ENDLESS_QUESTIONS : (this.questions.length || ROUND_SIZE),
+      // 挑战模式的生命：HUD 用它画心形徽章，其余模式不显示
       endless: this.endless,
       lives: this.lives,
       maxLives: this.maxLives,
@@ -1380,7 +1398,7 @@ export class RideEngine {
         }
       }
 
-      // 无限模式生命耗尽：原地停住等正解被看清，时间一到弹出结算
+      // 挑战模式生命耗尽：原地停住等正解被看清，时间一到弹出结算
       if (this.endlessEndTimer > 0) {
         this.endlessEndTimer = Math.max(0, this.endlessEndTimer - dt);
         if (this.endlessEndTimer === 0) {
@@ -1441,7 +1459,7 @@ export class RideEngine {
           this.cb.onFloatingText(`+${val}`, '#ffe66d');
         },
         onHeart: (hx, hy) => {
-          // 无限模式的生命道具：捡到 +1 条命（有上限，避免无限续命）
+          // 挑战模式的生命道具：捡到 +1 条命（有上限，避免无限续命）
           const before = this.lives;
           this.lives = Math.min(this.maxLives, this.lives + 1);
           if (this.lives > before) {
