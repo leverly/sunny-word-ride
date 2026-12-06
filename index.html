@@ -55,6 +55,13 @@
     <symbol id="ic-arrow-up" viewBox="0 0 24 24">
       <path d="M12 4.2c.4 0 .78.16 1.06.44l5.3 5.3a1.5 1.5 0 0 1-2.12 2.12L13.5 9.32V18a1.5 1.5 0 0 1-3 0V9.32l-2.74 2.74A1.5 1.5 0 0 1 5.64 9.94l5.3-5.3c.28-.28.66-.44 1.06-.44Z" fill="currentColor"/>
     </symbol>
+    <!-- 冰冻光圈：六向冰晶，双人模式的攻击道具 -->
+    <symbol id="ic-snow" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+        <path d="M12 3.4v17.2M4.55 7.7l14.9 8.6M4.55 16.3l14.9-8.6"/>
+        <path d="M12 6.6 9.6 4.2M12 6.6l2.4-2.4M12 17.4l-2.4 2.4M12 17.4l2.4 2.4"/>
+      </g>
+    </symbol>
     <symbol id="ic-rainbow" viewBox="0 0 24 24">
       <g fill="none" stroke-width="2.1" stroke-linecap="round">
         <path d="M3.2 19.4a8.8 8.8 0 0 1 17.6 0" stroke="#ff595e"/>
@@ -394,8 +401,19 @@
                 <div class="duel-timer idle"><i></i></div>
                 <span class="duel-timer-text">--</span>
               </div>
+              <!-- 宠物冰冻光圈：答对蓄能，蓄满自动打向对面 -->
+              <div class="duel-freeze" title="答对 4 次蓄满，宠物会自动朝对面发射冰冻光圈">
+                <svg class="ic duel-freeze-ic"><use href="#ic-snow"/></svg>
+                <span class="duel-freeze-pips" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+              </div>
             </div>
-            <div class="duel-float"></div>
+          </div>
+          <!-- 飘字层挂在半屏上而不是 HUD 里：HUD 现在有 position/z-index，
+               挂进去会把飘字坐标改成相对题卡，飘字会压在单词上。 -->
+          <div class="duel-float"></div>
+          <div class="duel-frost" aria-hidden="true">
+            <svg class="duel-frost-ic"><use href="#ic-snow"/></svg>
+            <span class="duel-frost-text">冻结 2.0s</span>
           </div>
           <div class="duel-done hidden">完成！</div>
           <div class="duel-keys">A / D 换道 · W 或空格跳过</div>
@@ -422,13 +440,27 @@
                 <div class="duel-timer idle"><i></i></div>
                 <span class="duel-timer-text">--</span>
               </div>
+              <!-- 宠物冰冻光圈：答对蓄能，蓄满自动打向对面 -->
+              <div class="duel-freeze" title="答对 4 次蓄满，宠物会自动朝对面发射冰冻光圈">
+                <svg class="ic duel-freeze-ic"><use href="#ic-snow"/></svg>
+                <span class="duel-freeze-pips" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+              </div>
             </div>
-            <div class="duel-float"></div>
+          </div>
+          <!-- 同左：飘字层必须挂在半屏上，不能挂进 HUD -->
+          <div class="duel-float"></div>
+          <div class="duel-frost" aria-hidden="true">
+            <svg class="duel-frost-ic"><use href="#ic-snow"/></svg>
+            <span class="duel-frost-text">冻结 2.0s</span>
           </div>
           <div class="duel-done hidden">完成！</div>
           <div class="duel-keys">小键盘 ← / → 换道 · ↑ 跳过</div>
         </div>
       </div>
+
+      <!-- 冰环弹道：一条 line 从左半屏飞向右半屏（或反过来）。
+           两个 DOM 层而不是 3D 弹体：左右各是一块独立画布，弹体过不了中线。 -->
+      <div id="duel-ring-layer" class="duel-ring-layer" aria-hidden="true"></div>
 
       <!-- 开局前的键位说明：一块键盘左右各管一半，先把「谁按哪些键」摆明白。
            点「开始对决」才进 3-2-1 倒数，免得两个人还没找准键就先开跑了。 -->
@@ -469,6 +501,11 @@
             </div>
 
             <p class="duel-ready-note">小键盘上的 4 / 6 / 8 就是 ← / → / ↑，NumLock 开关都认；没有小键盘时方向键同样可用。</p>
+            <!-- 冰冻光圈规则：前面讲清楚，比赛中就不必再弹教学 -->
+            <p class="duel-ready-rule">
+              <span class="duel-ready-rule-ic"><svg class="ic"><use href="#ic-snow"/></svg></span>
+              每答对 <b>4</b> 题，宠物会自动朝对手发射一枚冰冻光圈，冻住对方 <b>2 秒</b>。
+            </p>
             <button id="btn-duel-start" class="duel-ready-start">开始对决</button>
             <p class="duel-ready-hint">按空格或回车也可以开始</p>
           </div>

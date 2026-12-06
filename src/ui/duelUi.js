@@ -18,6 +18,8 @@ export class DuelUI {
     this.countdownOverlay = document.getElementById('countdown-overlay');
     this.countdownText = document.getElementById('countdown-text');
     this.ready = document.getElementById('duel-ready');
+    // 冰环弹道的容器（跨两半屏，所以挂在 split 外层而不是某一侧）
+    this.ringLayer = document.getElementById('duel-ring-layer');
     this._last = [0, 1].map(() => ({}));
   }
 
@@ -37,6 +39,11 @@ export class DuelUI {
       float: q('.duel-float'),
       done: q('.duel-done'),
       keys: q('.duel-keys'),
+      // 冰冻光圈：充能格 + 被冻住时盖在本侧的冰霜层
+      freeze: q('.duel-freeze'),
+      pips: [...(root?.querySelectorAll('.duel-freeze-pips i') || [])],
+      frost: q('.duel-frost'),
+      frostText: q('.duel-frost-text'),
     };
   }
 
@@ -54,11 +61,17 @@ export class DuelUI {
       el.card?.classList.remove('awaiting', 'clearing', 'time-up');
       el.done?.classList.add('hidden');
       el.keys?.classList.remove('is-hidden');
+      el.frost?.classList.remove('is-on');
+      el.freeze?.classList.remove('is-full');
+      el.pips?.forEach((p) => p.classList.remove('is-on'));
+      el.root?.classList.remove('is-frozen', 'is-incoming');
     });
     this.hideReady();
     // 倒数是共享的一层遮罩：上一局在倒数里退出时它还开着，
     // 不清掉会盖在键位说明卡（z-index 更低）上面。
     this.countdownOverlay?.classList.add('hidden');
+    // 飞行中的冰环也要清掉（重开时不能有上一局的光圈还在飞）
+    this.ringLayer?.replaceChildren();
   }
 
   /**
@@ -215,6 +228,87 @@ export class DuelUI {
     if (loser?.done) {
       loser.done.classList.remove('hidden');
       loser.done.textContent = '冻结';
+    }
+    // 比赛结束：冰霜层和充能格都收掉，别压在结算画面上
+    this.sides.forEach((s, i) => {
+      s.frost?.classList.remove('is-on');
+      s.root?.classList.remove('is-frozen', 'is-incoming');
+      s.freeze?.classList.toggle('is-off', true);
+    });
+    this.ringLayer?.replaceChildren();
+  }
+
+  // ── 宠物冰冻光圈 ──
+
+  /** 充能格：点亮 n / need 颗雪花；满格时整行发光，告诉玩家「下一发在路上」 */
+  setFreezeCharge(side, n, need = 4) {
+    const el = this.sides[side];
+    if (!el) return;
+    const filled = Math.max(0, Math.min(el.pips.length, n));
+    el.pips.forEach((pip, i) => pip.classList.toggle('is-on', i < filled));
+    el.freeze?.classList.toggle('is-full', filled >= need && need > 0);
+    el.freeze?.classList.remove('is-off');
+  }
+
+  /**
+   * 发射冰环：一枚雪花环从发射方那半屏飞向对面。
+   *
+   * 弹道走 DOM 而不是 3D：左右两侧各是一块独立的 WebGL 画布，
+   * 3D 弹体没法跨过中线。这里用同样一段飞行时间（0.62s，见 duel.js），
+   * 和引擎里的命中判定对齐 —— 视觉到哪儿，判定就到哪儿。
+   *
+   * @param {number} from 发射方（0/1）
+   * @param {number} to   目标（0/1）
+   */
+  launchFreezeRing(from, to) {
+    const layer = this.ringLayer;
+    if (!layer) return;
+    const ring = document.createElement('div');
+    ring.className = 'duel-ring';
+    // 左半屏飞向右半屏：从左 25% 到 75%；反过来则从 75% 到 25%
+    ring.classList.add(from === 0 ? 'is-right' : 'is-left');
+    ring.innerHTML = '<svg class="ic"><use href="#ic-snow"/></svg>';
+    layer.appendChild(ring);
+    // 与 FREEZE_FLIGHT 对齐（0.62s）；多留一点余量，避免动画还没播完就被摘掉。
+    // 收尾不依赖命中回调：命中与否由 duel.js 判定，这里只管「飞完就清掉」。
+    setTimeout(() => ring.remove(), 900);
+    // 飞行途中给目标那侧一个「要来了」的预警边框
+    this.sides[to]?.root?.classList.add('is-incoming');
+    setTimeout(() => this.sides[to]?.root?.classList.remove('is-incoming'), 620);
+  }
+
+  /** 命中瞬间：目标那半屏闪一下冰蓝（真正的 2 秒冻结由引擎计时） */
+  showFrozenHit(side) {
+    const el = this.sides[side];
+    if (!el?.frost) return;
+    el.frost.classList.remove('is-on');
+    // 强制重排，让连续两次命中都能重新播一遍入场动画
+    void el.frost.offsetWidth;
+    el.frost.classList.add('is-on');
+  }
+
+  /**
+   * 被冻住时每帧更新倒计时数字。
+   *
+   * 冰霜层本身由 CSS 做（雾面 + 雪花），这里只负责「还剩几秒」这一行字，
+   * 并且挡住点击 —— 冻住时点赛道也不该换道。
+   */
+  setFrozen(side, left, total) {
+    const el = this.sides[side];
+    if (!el?.frost) return;
+    if (left > 0) {
+      if (!el.frost.classList.contains('is-on')) el.frost.classList.add('is-on');
+      el.root?.classList.add('is-frozen');
+      // 只按 0.1s 粒度改字：每帧写 textContent 会逼浏览器每帧重排
+      const tenths = Math.ceil(left * 10);
+      if (el.frostText && this._last[side].frostTenths !== tenths) {
+        this._last[side].frostTenths = tenths;
+        el.frostText.textContent = `冻结 ${(tenths / 10).toFixed(1)}s`;
+      }
+    } else {
+      if (el.frost.classList.contains('is-on')) el.frost.classList.remove('is-on');
+      el.root?.classList.remove('is-frozen');
+      this._last[side].frostTenths = 0;
     }
   }
 }

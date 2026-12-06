@@ -196,6 +196,19 @@ export class SoundManager {
     this._tone(988, 0.16, 'triangle', 0.14, 0.07);
   }
 
+  /** 宠物发射冰冻光圈：一声上滑的冰晶「叮——」 */
+  playFreezeCast() {
+    this._tone(880, 0.16, 'sine', 0.13, 0, 1560);
+    this._tone(1320, 0.22, 'triangle', 0.08, 0.06, 1760);
+  }
+
+  /** 冰环命中：先闷一下（冻结的重量）再脆一下（冰裂），高频音量压得很低 */
+  playFreezeHit() {
+    this._tone(300, 0.2, 'sine', 0.13, 0, 150);
+    this._tone(1600, 0.1, 'triangle', 0.06, 0.04);
+    this._tone(2100, 0.26, 'sine', 0.05, 0.1, 900);
+  }
+
   /** 挑战模式捡到生命：温暖的三连上行，和星星的清脆声区分开 */
   playLife() {
     this._tone(587.33, 0.12, 'triangle', 0.15, 0);

@@ -155,6 +155,15 @@ export class RideEngine {
     this.silent = false;
     this.recordLearning = true; // startWorld 会按模式重设（分屏对战不写进度）
 
+    // ── 双人对战的「冰冻光圈」命中状态 ──
+    //
+    // 对手的宠物蓄满后会朝这边发射一枚冰环（见 duel.js）。命中后：
+    //   · 车停住、世界不走、所有操作失效；
+    //   · 但本局计时照走 —— 2 秒白给就是这一下攻击的全部代价；
+    //   · 本题作答计时不走 —— 被冻住不该再被判超时。
+    this.frozen = 0;      // 剩余冻结秒数
+    this.frozenTotal = 0; // 本次冻结的总时长（HUD 画倒计时用）
+
     this.lane = 1; // 0..LANE_COUNT-1
     // 本局速度档：开局时定下，局中改设置不会影响已经开始的这一局
     this.speedId = DEFAULT_SPEED_ID;
@@ -329,6 +338,8 @@ export class RideEngine {
     this.impactStop = 0;
     this.pendingGateReturn = null;
     this.crashTaught = false;
+    this.frozen = 0;
+    this.frozenTotal = 0;
     this.history = [];
     this.nextGateDelay = 0;
 
@@ -393,11 +404,45 @@ export class RideEngine {
     this.activeGate = null;
     this.impactStop = 0;
     this.pendingGateReturn = null;
+    this.frozen = 0;
+    this.frozenTotal = 0;
   }
 
   /** 重开上一局（暂停页 / 结算页的「再骑一局」）：保留题量与对战配置 */
   restart() {
     if (this.worldCfg) this.startWorld(this.worldCfg, this.lastOpts);
+  }
+
+  get isFrozen() {
+    return this.frozen > 0;
+  }
+
+  /**
+   * 被对手的宠物冰冻光圈命中（只有分屏对战会调用）。
+   *
+   * 冻结不是「扣分」而是「烧时间」：这 2 秒里比赛时钟照走，车却一步没动，
+   * 所以它作为攻击道具才成立。已经冻着时只取更长的那一段，不叠加。
+   *
+   * @param {number} seconds 冻结秒数
+   * @returns {boolean} 是否生效
+   */
+  freeze(seconds = 2) {
+    if (!this.isDuel || this.state !== 'riding') return false;
+    // 正在跨栏（人在空中、栏正从脚下掠过）时不冻：这一刻把世界按住，
+    // 解冻后栏会从落地的骑手身上穿过去。这一发退回给发射方，下一帧再打。
+    if (this.phase === 'clearing') return false;
+    const sec = Math.max(0.4, Math.min(5, Number(seconds) || 2));
+    this.frozen = Math.max(this.frozen, sec);
+    this.frozenTotal = Math.max(this.frozenTotal, this.frozen);
+    this.pendingJump = false;
+    // 冰环砸中的那一拍：轻微震动 + 骑手发抖，很轻 —— 大震留给撞栏
+    this.world3d.shake(0.12, { duration: 0.26, roll: 0.02 });
+    this.world3d.rider.triggerWobble();
+    this.world3d.vfx.burst(LANE_X[this.lane], 1.4, -1.2, 30,
+      [0xd8f6ff, 0x9fe8ff, 0xffffff, 0x6fd8ff],
+      { up: 1.6, upSpread: 3.0, out: 4.4, vz: -1.0, size: 0.65, life: 0.8 });
+    this.cb.onFloatingText?.('❄ 被冻住了！', '#0d7fa3');
+    return true;
   }
 
   /**
@@ -464,6 +509,9 @@ export class RideEngine {
     if (this.state !== 'riding') return 0;
     // 挑战模式生命耗尽：结算前的最后一两秒原地停住，让正解留在画面里。
     if (this.endlessEndTimer > 0) return 0;
+    // 被对手冻住：车完全停下，屏幕上的冰霜层在倒数（见 duelUi / styles.css）。
+    // 排在 impactStop 之前：冰冻的「停住」要比撞击的那 0.1 秒更彻底。
+    if (this.frozen > 0) return 0;
     // 撞击顿帧：撞上那一瞬世界几乎停住（约 0.1 秒），先让「撞」被看见，
     // 再进入冻结（答题）或减速。必须排在 await 判断之前，否则冻结会吃掉这一拍。
     if (this.impactStop > 0) return this.baseSpeed * 0.06;
@@ -491,6 +539,8 @@ export class RideEngine {
 
   moveLane(dir) {
     if (this.state !== 'riding' && this.state !== 'countdown') return;
+    // 冻住了：方向键也不认，否则「被控制住」这件事只停留在画面上
+    if (this.frozen > 0) return;
     // 已经在跨栏中：这时候换道就等于「跳起来还能改选」，判定车道会飘
     if (this.phase === 'clearing') return;
     const next = Math.max(0, Math.min(LANE_COUNT - 1, this.lane + dir));
@@ -506,6 +556,7 @@ export class RideEngine {
 
   setLane(idx, submitIfSame = false) {
     if (this.state !== 'riding' && this.state !== 'countdown') return;
+    if (this.frozen > 0) return;
     if (this.phase === 'clearing') return;
     const next = Math.max(0, Math.min(LANE_COUNT - 1, idx));
     if (next !== this.lane) {
@@ -729,6 +780,8 @@ export class RideEngine {
    */
   jump() {
     if (this.state !== 'riding' || !this.activeGate) return false;
+    // 冻住了：按键不认，等解冻后世界恢复再操作
+    if (this.frozen > 0) return false;
 
     // 撞击顿帧是表演时间：这 0.1 秒不接输入，否则玩家会以为「按了没反应」
     // 再连按，撞栏提示就变成噪音。
@@ -1124,6 +1177,9 @@ export class RideEngine {
       this.correctCount++;
       this.combo++;
       if (this.combo > this.maxCombo) this.maxCombo = this.combo;
+      // 分屏对战：宠物冰冻光圈的充能（充多少、什么时候发由 duel.js 管）。
+      // 只有「首次答对」算数 —— 撞栏后再改对本来就不计入连击。
+      this.cb.onPerfect?.();
 
       const isBoss = Boolean(gate.isBoss);
 
@@ -1334,6 +1390,9 @@ export class RideEngine {
       fever: this.isFever,
       feverRatio: this.isFever ? this.feverTimer / 10.0 : this.feverCharge / 3.0,
       phase: this.phase,
+      // 被对手冻住时：HUD 画冰霜层并倒数（只有分屏对战会出现）
+      frozen: this.frozen,
+      frozenTotal: this.frozenTotal,
       // 本局比赛时钟：这就是排名依据，HUD 上要一直看得见
       elapsedSec: this.roundElapsed,
       timeLeft,
@@ -1408,6 +1467,27 @@ export class RideEngine {
       }
 
       this.roundElapsed += dt;
+
+      // ── 被对手的冰冻光圈命中：世界停住、操作失效，比赛时钟照走 ──
+      //
+      // 结论必须写清楚：这 2 秒不能停表，否则这道具毫无代价；
+      // 但本题作答计时（qTimer）要停，不然被冻着还会被判超时，等于双重惩罚。
+      if (this.frozen > 0) {
+        const wasFrozen = this.frozen;
+        this.frozen = Math.max(0, this.frozen - dt);
+        this.world3d.update(dt, time, {
+          targetLane: this.lane,
+          speed: 0,
+          fever: false,
+          inspect: this.phase === 'await' || this.camHold > 0,
+        });
+        if (wasFrozen > 0 && this.frozen === 0) {
+          this.frozenTotal = 0;
+          this.cb.onFloatingText?.('解冻！', '#5ef2ff');
+        }
+        this.cb.onHudUpdate(this.getHudState());
+        return;
+      }
 
       // ── 停在牌前作答：世界冻结，只推进题目计时 ──
       if (this.phase === 'await') {

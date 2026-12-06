@@ -823,6 +823,8 @@ export class RiderRig {
     this.fx = null;
     this.wobbleTimer = 0;
     this.petSpinTimer = 0;
+    // 宠物放大招（分屏对战的冰冻光圈）的施法计时：>0 时宠物俯冲向前 + 甩出冰环
+    this.petCastTimer = 0;
     this.flipAngle = 0;
     this.flipSpeed = 0;
     this.scarfSegs = [];
@@ -894,6 +896,7 @@ export class RiderRig {
     // 换人时不要继承上一位的绝招姿势/计时
     this.ultTimer = 0;
     this.ultPose = 'cheer';
+    this.petCastTimer = 0;
 
     // 猫骑手的「肤色」在 cat.fur 里，补一份 colors.body 供手臂/尾巴/鞋使用
     const riderColors = riderCfg.kind === 'cat'
@@ -1358,6 +1361,23 @@ export class RiderRig {
     this.petAnchor.add(this.pet.root);
     this.petAnchor.position.set(1.05, 1.85, 0.15);
 
+    // 宠物施法用的冰环：平时隐藏，triggerPetCast() 时从宠物脚下炸开一圈。
+    // 挂在 petAnchor 上，会跟着宠物俯冲的轨迹一起走。
+    const castRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.34, 0.05, 8, 20),
+      new THREE.MeshBasicMaterial({
+        color: 0xbdf3ff,
+        transparent: true,
+        opacity: 0.9,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      }),
+    );
+    castRing.rotation.x = Math.PI / 2;
+    castRing.visible = false;
+    this.petAnchor.add(castRing);
+    this.petCastRing = castRing;
+
     // ── 3D Boost Visuals ──
     // 2. Dash Boost Flames (shooting from backpack!)
     this.rocketFlames = new THREE.Group();
@@ -1431,6 +1451,17 @@ export class RiderRig {
     this.wobbleTimer = 0.75;
     // 答错立刻收招，撞一下不该还在摆绝招姿势
     this.ultTimer = 0;
+  }
+
+  /**
+   * 宠物施放冰冻光圈：从骑手肩侧俯冲向前，甩出一圈冰蓝光环。
+   * 弹道本身由 DuelUI 的 DOM 层负责（分屏两半各是一块画布，
+   * 真实 3D 弹体飞不过中线），这里只做「是谁放的」这个动作。
+   */
+  triggerPetCast() {
+    this.petCastTimer = 0.8;
+    this.petSpinTimer = 0; // 施法优先，压掉欢呼转圈
+    if (this.petCastRing) this.petCastRing.visible = true;
   }
 
   /**
@@ -1641,7 +1672,26 @@ export class RiderRig {
     let petZ = 0.08 + Math.cos(time * 2.1) * 0.16;
     let petFlipX = 0;
 
-    if (this.petSpinTimer > 0) {
+    if (this.petCastTimer > 0) {
+      // 施放冰冻光圈：先向后收势，再猛地俯冲向前（-Z），冰环在宠物身上炸开。
+      // 比欢呼转圈更「有指向性」—— 孩子一眼看出是宠物朝对面发了一招。
+      this.petCastTimer = Math.max(0, this.petCastTimer - dt);
+      const p = 1 - this.petCastTimer / 0.8;
+      const lunge = p < 0.35
+        ? -0.55 * (p / 0.35)                    // 收势（往后、往下）
+        : -0.55 + 1.75 * ((p - 0.35) / 0.65);   // 俯冲向前
+      petX = 0.55 - lunge * 0.28;
+      petY = 1.92 - lunge * 0.22 + Math.sin(p * Math.PI) * 0.12;
+      petZ = 0.06 - lunge * 0.92;
+      petFlipX = Math.sin(p * Math.PI) * -0.55;
+      if (this.petCastRing) {
+        const rp = Math.max(0, (p - 0.32) / 0.68);
+        this.petCastRing.visible = rp > 0 && rp < 1;
+        this.petCastRing.scale.setScalar(0.7 + rp * 3.2);
+        this.petCastRing.material.opacity = 0.9 * (1 - rp);
+        this.petCastRing.position.set(0, -0.1, -0.25 - rp * 0.6);
+      }
+    } else if (this.petSpinTimer > 0) {
       // 答对欢呼：开心绕骑手飞行一圈 + 空翻！
       this.petSpinTimer = Math.max(0, this.petSpinTimer - dt);
       const prog = 1 - this.petSpinTimer / 1.1;
@@ -1654,6 +1704,8 @@ export class RiderRig {
       // 撞栏安慰：飞近骑手肩膀贴贴安慰
       petX = damp(this.petAnchor.position.x, 0.72, 8, dt);
       petY = 1.82 + Math.sin(time * 10) * 0.08;
+    } else if (this.petCastRing) {
+      this.petCastRing.visible = false;
     }
     this.petAnchor.position.set(petX, petY, petZ);
 

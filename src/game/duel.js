@@ -23,6 +23,18 @@ import { generateRoundQuestions } from '../data/questions.js';
 // 一局每人多少题：15 题约 1.5–2 分钟，双人同屏不会等太久。
 export const DUEL_QUESTIONS = 15;
 
+// ── 宠物冰冻光圈 ──
+//
+// 答对（首次命中）给宠物蓄一枚冰环，蓄满自动朝对手发射：命中后对手冻结 2 秒。
+// 冻结不是扣分而是「烧时间」—— 这 2 秒里对手的比赛时钟照走、车却停着，
+// 所以它才配得上一次「攻击」。蓄 4 次要 4 次一举答对，一局 15 题最多出手 3 次，
+// 既能翻盘，又不会把比赛变成互相定身。
+export const FREEZE_CHARGE_NEED = 4;
+export const FREEZE_SECONDS = 2;
+// 光圈飞过中线的时间：给对手一个「看见了但已经躲不掉」的反应窗口。
+// 太短像瞬移，太长这 2 秒的惩罚就变成 2.6 秒。
+const FREEZE_FLIGHT = 0.62;
+
 function shuffle(arr) {
   const copy = [...arr];
   for (let i = copy.length - 1; i > 0; i--) {
@@ -78,6 +90,10 @@ export class DuelMatch {
     this.results = [null, null];
     this.result = null;
     this.endTimer = 0;
+    // 每人的宠物充能（0..FREEZE_CHARGE_NEED）：满格发一枚冰环
+    this.charge = [0, 0];
+    // 飞行中的冰环：{ from, to, t } —— t 从 0 飞到 1 就命中
+    this.projectiles = [];
   }
 
   get active() {
@@ -126,10 +142,15 @@ export class DuelMatch {
     this.results = [null, null];
     this.result = null;
     this.endTimer = 0;
+    this.charge = [0, 0];
+    this.projectiles = [];
     this.countdownTimer = 0;
     this.countdownNum = 0;
     this.state = 'ready';
     this.hud.reset?.(this.count);
+    // 双方冰环充能从 0 开始：第一发必须靠答对攒出来，不能白送
+    this.hud.setFreezeCharge?.(0, 0, FREEZE_CHARGE_NEED);
+    this.hud.setFreezeCharge?.(1, 0, FREEZE_CHARGE_NEED);
 
     // 从首页进来先停在这张键位说明卡上（不发车、不倒数、不放 BGM），
     // 两人看清各自那半边键盘后点「开始对决」，才进 3-2-1。
@@ -158,13 +179,56 @@ export class DuelMatch {
         if (side === 0) this.hud.showCountdown?.(txt);
       },
       onQuestionChange: (q, num, total, isBoss) => this.hud.setQuestion(side, q, num, total, isBoss),
-      onHudUpdate: (hud) => this.hud.updateHud(side, hud),
+      onHudUpdate: (hud) => {
+        this.hud.updateHud(side, hud);
+        // 冰霜层 / 倒计时由引擎的 hud.frozen 驱动：引擎说冻几秒，屏幕就显示几秒，
+        // 不需要 UI 自己再跑一个计时器（两边各算一份迟早对不上）。
+        this.hud.setFrozen?.(side, hud.frozen || 0, hud.frozenTotal || 0);
+      },
       onFeedback: (fb) => this.hud.showFeedback(side, fb),
       onAnswerPhase: (phase) => this.hud.setAnswerPhase(side, phase),
       onFloatingText: (text, color) => this.hud.showFloating(side, text, color),
       onLaneChange: () => {},
+      // 首次答对 = 宠物蓄一枚冰环
+      onPerfect: () => this._chargeFreeze(side),
       onResult: (res) => this._onEngineResult(side, res),
     };
+  }
+
+  /**
+   * 答对蓄能：蓄满就尝试发射。
+   *
+   * 蓄满的那一刻发（而不是「随时可以手动放」）是为了不让两个孩子陷入
+   * 「攒着等关键时刻」的心算 —— 竞技乐趣在答题，不在资源管理。
+   */
+  _chargeFreeze(side) {
+    if (this.state !== 'racing') return;
+    this.charge[side] = Math.min(FREEZE_CHARGE_NEED, this.charge[side] + 1);
+    this.hud.setFreezeCharge?.(side, this.charge[side], FREEZE_CHARGE_NEED);
+    this._tryFire(side);
+  }
+
+  /**
+   * 满格就发射。对手正被冻着时先不浪费这一发 —— 等它解冻，
+   * 在 update 里每帧重试（见 _tryFire）。
+   */
+  _tryFire(side) {
+    if (this.state !== 'racing') return;
+    if (this.charge[side] < FREEZE_CHARGE_NEED) return;
+    const target = 1 - side;
+    // 对手已经冲线、或正在冰里：这一发先扣在手上，留到能生效的那一刻
+    if (this.results[target] || this.engines[target]?.isFrozen) return;
+    // 自己已经有一发在飞：不叠发，免得两圈冰环糊在一起看不清
+    if (this.projectiles.some((p) => p.from === side)) return;
+
+    this.charge[side] = 0;
+    // 这里**不**立刻把充能格清零：让它保持满格伴飞，孩子能看见
+    // 「这一发是刚攒满的能量打出去的」。冰环落地那一刻才归零（见 _advanceProjectiles）。
+    this.projectiles.push({ from: side, to: target, t: 0 });
+    this.worlds[side]?.playPetCast?.();
+    this.hud.launchFreezeRing?.(side, target);
+    this.sound.playFreezeCast?.();
+    this.hud.showFloating?.(side, '❄ 冰冻光圈！', '#0d7fa3');
   }
 
   _onEngineResult(side, res) {
@@ -205,6 +269,10 @@ export class DuelMatch {
       }
     } else if (this.state === 'racing') {
       for (const e of this.engines) e.update(dt, time);
+      // 蓄满但当时被「对手正在冻结中」挡下的一发，在这一帧重新尝试
+      this._tryFire(0);
+      this._tryFire(1);
+      this._advanceProjectiles(dt);
       this._settle();
     } else if (this.state === 'over') {
       // 比赛已分胜负：两侧画面冻结，等「获胜」提示停一会儿再出结算。
@@ -249,6 +317,40 @@ export class DuelMatch {
     });
   }
 
+  /**
+   * 冰环飞行：t 走完 1 就命中对手（冻结 FREEZE_SECONDS 秒）。
+   *
+   * 命中判定放在飞行动画结束，而不是发射即判定 —— 对手看得见那圈冰过来，
+   * 就不会觉得「莫名其妙被定住」。反过来，飞行途中对手冲线了，这一发作废。
+   */
+  _advanceProjectiles(dt) {
+    if (!this.projectiles.length) return;
+    const keep = [];
+    for (const p of this.projectiles) {
+      p.t += dt / FREEZE_FLIGHT;
+      if (p.t < 1) {
+        keep.push(p);
+        continue;
+      }
+      const victim = this.engines[p.to];
+      // 对手正处于「跨栏中」：这一帧不能按暂停（栏会从落地的骑手身上穿过去）。
+      // 冰环停在他门前等一拍，落地那一刻再结算 —— 不吞掉这一发。
+      if (victim && victim.phase === 'clearing') {
+        p.t = 1;
+        keep.push(p);
+        continue;
+      }
+      if (victim && this.state === 'racing' && !this.results[p.to] && victim.freeze(FREEZE_SECONDS)) {
+        this.hud.showFrozenHit?.(p.to);
+        this.sound.playFreezeHit?.();
+      }
+      // 冰环落地（命中或作废）之后才把发射方的充能格清零。
+      // 若他在这 0.6 秒里又答对一题，_chargeFreeze 已经写进新值，这里按真实值刷新。
+      this.hud.setFreezeCharge?.(p.from, this.charge[p.from], FREEZE_CHARGE_NEED);
+    }
+    this.projectiles = keep;
+  }
+
   _settle() {
     const done = this.results.filter(Boolean);
     if (!done.length || this.state !== 'racing') return;
@@ -261,6 +363,8 @@ export class DuelMatch {
 
     // 输的一方立即冻结（先冲线的一刻比赛就结束了）
     this.engines[loserSide]?.pause();
+    // 还在飞的那圈冰环也一并作废：比赛已经分胜负，别再往冻结的画面上砸东西
+    this.projectiles = [];
 
     this.state = 'over';
     this.endTimer = 1.5;
@@ -325,6 +429,8 @@ export class DuelMatch {
   stop() {
     for (const e of this.engines) e.stop();
     this.engines = [];
+    this.projectiles = [];
+    this.charge = [0, 0];
     this.worlds.forEach((w) => w.clearEntities());
     this.state = 'idle';
     this.sound.stopBgm();

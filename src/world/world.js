@@ -164,6 +164,20 @@ export class World3D {
     return { scale: this.splitView ? 0.65 : 1, reduced: false };
   }
 
+  /**
+   * 宠物发招（分屏对战的冰冻光圈）：宠物俯冲 + 冰环扩散。
+   * 粒子按发挥手端的预算给：分屏只有半屏，太多冰屑会糊住题卡。
+   */
+  playPetCast() {
+    const rig = this.rider;
+    if (!rig) return;
+    rig.triggerPetCast?.();
+    const budget = this._fxBudget();
+    this.vfx.burst(rig.group.position.x + 0.85, 2.0, rig.group.position.z - 0.35,
+      Math.round(22 * budget.scale), [0xd8f6ff, 0x9fe8ff, 0xffffff, 0x6fd8ff],
+      { up: 1.4, upSpread: 2.4, out: 3.4, vz: -3.2, size: 0.55, life: 0.6 });
+  }
+
   /** 小绝招：每次首次答对，短促一圈，不挡题板 */
   playMini() {
     const rig = this.rider;
