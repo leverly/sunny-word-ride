@@ -120,6 +120,84 @@ html, body {
   100% { opacity: 0; transform: translate(-50%, -10px) scale(1); }
 }
 
+/* ── 启动状态 / 3D 初始化失败 ──
+   页面底色就是天空蓝，WebGL 建不起来时只剩 UI 骨架和 0/0 的空数字，
+   看起来像「游戏坏了」而且没有任何解释。这层在场景建好前显示，
+   main.js 成功后移除；失败时改成原因 + 修复办法 + 重新加载按钮。
+   用 inset:0 居中，不用 vw/vh —— 竖屏时整页会旋转 90°。 */
+.boot-status {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  pointer-events: none;
+}
+
+.boot-status-card {
+  max-width: 560px;
+  padding: 18px 24px;
+  border-radius: 18px;
+  background: rgba(255, 253, 247, 0.92);
+  box-shadow: var(--shadow-md);
+  text-align: center;
+  color: var(--navy);
+  pointer-events: auto;
+}
+
+.boot-status-title {
+  font-family: var(--font-main);
+  font-size: 19px;
+  font-weight: 800;
+  line-height: 1.35;
+}
+
+.boot-status-detail {
+  margin-top: 8px;
+  font-size: 14px;
+  line-height: 1.65;
+  opacity: 0.82;
+}
+
+/* 失败时整屏铺底色，把底下的空骨架完全盖住 */
+.boot-status.is-error {
+  background: var(--sky);
+}
+
+.boot-status.is-error .boot-status-card {
+  max-width: 640px;
+  padding: 26px 30px;
+  background: var(--cream);
+  box-shadow: var(--shadow-lg);
+}
+
+.boot-status.is-error .boot-status-detail {
+  font-size: 15px;
+  opacity: 1;
+}
+
+.boot-retry {
+  display: none;
+  margin: 16px auto 0;
+  padding: 10px 24px;
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(160deg, #ffd166, var(--gold));
+  box-shadow: 0 5px 0 rgba(160, 98, 0, 0.28);
+  font-family: var(--font-main);
+  font-size: 15px;
+  font-weight: 800;
+  color: #7a4a00;
+  cursor: pointer;
+}
+
+/* 不用 [hidden]：它会和上面的 display 规则打架，显式类更可靠 */
+.boot-retry.is-shown {
+  display: inline-flex;
+}
+
 #ui-root {
   position: fixed;
   inset: 0;

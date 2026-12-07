@@ -10,6 +10,16 @@
   <link rel="stylesheet" href="./src/ui/styles.css" />
 </head>
 <body>
+  <!-- 启动状态：3D 场景建好之前盖在最上层，建好后由 main.js 撤掉。
+       没有这层的话，WebGL 建不起来时整页只剩蓝色背景 + 0/0 的空数字，
+       用户分不清是「加载慢」还是「坏了」。失败时这里会改写成原因和修复办法。 -->
+  <div id="boot-status" class="boot-status" role="status" aria-live="polite">
+    <div class="boot-status-card">
+      <p class="boot-status-title">正在加载 3D 场景…</p>
+      <p class="boot-status-detail">首次打开需要下载约 1.5 MB，通常几秒内完成。</p>
+      <button id="boot-retry" class="boot-retry" type="button">重新加载</button>
+    </div>
+  </div>
   <!-- 图标精灵表：统一矢量图标，替代各平台渲染差异很大的 emoji -->
   <svg class="icon-sprite" aria-hidden="true" focusable="false">
     <symbol id="ic-star" viewBox="0 0 24 24">
