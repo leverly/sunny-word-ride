@@ -596,8 +596,24 @@ export class SceneryManager {
     this.backdropAnims = [];
     this.curveTravel = 0;
     this.scrollZ = 0;
+    // 远景太阳光晕的强度系数：1 = 原样，0 = 完全关掉（首页用 0）
+    this._sunGlow = 1;
+    this.sunHalos = [];
 
     this.buildTheme(theme);
+  }
+
+  /** 太阳光晕强度：首页镜头正对天空，光晕会压住标题，所以首页设为 0 */
+  setSunGlow(scale = 1) {
+    this._sunGlow = Math.max(0, Math.min(1, Number(scale) || 0));
+    this._applySunGlow();
+  }
+
+  _applySunGlow() {
+    for (const h of this.sunHalos || []) {
+      h.mesh.material.opacity = h.base * this._sunGlow;
+      h.mesh.visible = h.base * this._sunGlow > 0.001;
+    }
   }
 
   buildTheme(theme) {
@@ -611,6 +627,7 @@ export class SceneryManager {
     this.props = [];
     this.accents = [];
     this.backdropAnims = [];
+    this.sunHalos = [];
 
     // 1. Sky dome + Sun/Moon with layered warm glow
     this.skyDome = createSkyDome(theme);
@@ -623,6 +640,9 @@ export class SceneryManager {
     sun.position.set(-48, 56, -210);
     this.group.add(sun);
 
+    // 远景太阳的暖光晕。首页镜头正对这段天空，光晕太大片会把标题
+    //「Words Game」冲得发灰，所以首页模式下由 World3D 把它调低/关掉
+    //（见 setSunGlow）；骑行时的天空保持原来的暖光氛围。
     const sunHalo = new THREE.Mesh(
       new THREE.SphereGeometry(18, 16, 14),
       new THREE.MeshBasicMaterial({ color: theme.sunColor, transparent: true, opacity: 0.24, depthWrite: false }),
@@ -636,6 +656,12 @@ export class SceneryManager {
     );
     sunHaloOuter.position.copy(sun.position);
     this.group.add(sunHaloOuter);
+
+    this.sunHalos = [
+      { mesh: sunHalo, base: 0.24 },
+      { mesh: sunHaloOuter, base: 0.10 },
+    ];
+    this._applySunGlow();
 
     // 1.5 Horizon fairy-tale backdrop (hills, castles, aurora, balloons, airship!)
     const backdrop = createHorizonBackdrop(theme);

@@ -97,6 +97,8 @@ export class World3D {
 
     // Camera & track state
     this.mode = 'home'; // 'home' | 'garage' | 'ride'
+    // 首页镜头正对天空：远景太阳光晕会压住标题，首页先关掉（骑行时恢复）
+    this.scenery.setSunGlow(0);
     this.garageYaw = Math.PI - 0.45; // Front 3/4 hero view so kids see the cute face!
     this.riderX = 0;
     this.prevRiderX = 0;
@@ -231,6 +233,9 @@ export class World3D {
 
   setMode(mode) {
     this.mode = mode;
+    // 首页与骑行共用同一片天空，但首页镜头正对太阳、光晕会糊住标题；
+    // 其余模式保留原来的暖光晕。
+    this.scenery.setSunGlow(mode === 'home' ? 0 : 1);
     if (mode !== 'ride') {
       this.clearEntities();
     }
