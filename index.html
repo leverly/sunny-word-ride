@@ -355,10 +355,6 @@
         </div>
 
         <div class="hud-right">
-          <button id="btn-cam-view" class="hud-cam-btn" type="button" title="切换角色正面视角 (快捷键 V)" aria-label="切换视角">
-            <span class="cam-dot"></span>
-            <span id="hud-cam-label">双视角</span>
-          </button>
           <div class="hud-chip combo-chip" id="combo-chip">
             <svg class="ic chip-ic flame-ic"><use href="#ic-flame"/></svg>
             <span id="hud-combo">0</span>
@@ -382,15 +378,10 @@
         </div>
       </div>
 
-      <!-- 实时 3D 角色正面特写小窗框（WebGL 第二镜头自动对齐此框渲染） -->
-      <div id="hero-cam-frame" class="hero-cam-frame" aria-hidden="true">
-        <span class="hero-cam-tag">正面特写</span>
-      </div>
-
       <!-- 底部没有按钮了：答案在路面立牌上，换好道、向上跳过去就是作答。
            跳跃本身就是提交，所以既不需要 SUBMIT，也不需要独立的 JUMP。
            停稳再跳和提前预跳都行，后者更省时间（耗时就是成绩）。 -->
-      <div id="ride-tip" class="ride-tip hidden">← → 换道 · 空格/上滑跳过栏与障碍 · V 切正面视角 · R 重听</div>
+      <div id="ride-tip" class="ride-tip hidden">← → 换道 · 空格/上滑跳过栏与障碍 · R 重听</div>
     </section>
 
     <!-- 3b. 双人对战：左右分屏，各自操控自己那一半 -->

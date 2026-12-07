@@ -69,29 +69,6 @@ function main() {
       detail.textContent = '如果 30 秒后仍停在这里，请检查浏览器是否启用了「使用图形加速」；chrome://gpu 页面能看到 WebGL2 是否被加速。';
     }
   }, 12000);
-  const heroCamFrame = document.getElementById('hero-cam-frame');
-  const camBtn = document.getElementById('btn-cam-view');
-  const camLabel = document.getElementById('hud-cam-label');
-  const CAM_VIEWS = [
-    { id: 'pip', label: '双视角' },
-    { id: 'front', label: '正面跟拍' },
-    { id: 'rear', label: '经典追尾' },
-  ];
-  let camViewIdx = Math.max(0, CAM_VIEWS.findIndex((v) => v.id === (localStorage.getItem('swr_cam_view') || 'pip')));
-  function applyCamView() {
-    const cur = CAM_VIEWS[camViewIdx];
-    world3d.setCameraView(cur.id);
-    world3d.setPipFrameEl(heroCamFrame);
-    if (camLabel) camLabel.textContent = cur.label;
-    if (camBtn) camBtn.dataset.view = cur.id;
-    if (heroCamFrame) heroCamFrame.classList.toggle('hidden', cur.id !== 'pip');
-    try { localStorage.setItem('swr_cam_view', cur.id); } catch {}
-  }
-  applyCamView();
-  camBtn?.addEventListener('click', () => {
-    camViewIdx = (camViewIdx + 1) % CAM_VIEWS.length;
-    applyCamView();
-  });
 
   let ui = null;
 
@@ -308,10 +285,6 @@ function main() {
       e.preventDefault();
     } else if (k === 'r') {
       engine.replayAudio();
-      e.preventDefault();
-    } else if (k === 'v') {
-      camViewIdx = (camViewIdx + 1) % CAM_VIEWS.length;
-      applyCamView();
       e.preventDefault();
     } else if (k === 'escape' || k === 'p') {
       if (engine.state === 'riding') {
