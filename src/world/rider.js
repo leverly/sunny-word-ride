@@ -1077,26 +1077,28 @@ export class RiderRig {
         : glossMat(h.cape, { side: THREE.DoubleSide, roughness: 0.48, metalness: 0.05 });
       for (let i = 0; i < SEGS; i++) {
         const segPivot = new THREE.Group();
-        segPivot.position.set(0, i === 0 ? 0 : -0.13, i === 0 ? 0 : 0.014);
-        // 越往下越窄，收成一件披风该有的梯形
-        const w = (isIceCape ? 0.44 : 0.4) - i * 0.032;
-        const segMesh = new THREE.Mesh(
-          new THREE.BoxGeometry(w, 0.16, 0.032),
-          capeMat,
-        );
+        segPivot.position.set(0, i === 0 ? 0 : -0.14, i === 0 ? 0 : 0.016);
+        // 艾莎薄纱披风向下优雅展开成宽大雪花拖尾，其他披风保持梯形收窄
+        const w = isIceCape ? (0.34 + i * 0.072) : (0.4 - i * 0.032);
+        const segGeo = isIceCape
+          ? new THREE.PlaneGeometry(w, 0.17)
+          : new THREE.BoxGeometry(w, 0.16, 0.032);
+        const segMesh = new THREE.Mesh(segGeo, capeMat);
         segMesh.position.set(0, -0.08, 0);
         segPivot.add(segMesh);
         parentCape.add(segPivot);
         this.scarfSegs.push(segPivot);
         parentCape = segPivot;
       }
-      // 领口：肩上一条横片，把披风和脖子连起来，抬头看不到「披风凭空长出来」
-      const collar = new THREE.Mesh(
-        new THREE.BoxGeometry(0.42, 0.07, 0.1),
-        toonMat(h.cape, { side: THREE.DoubleSide }),
-      );
-      collar.position.set(0, 0.55, 0.13);
-      this.riderGroup.add(collar);
+      if (!isIceCape) {
+        // 领口：肩上一条横片，把披风和脖子连起来，抬头看不到「披风凭空长出来」
+        const collar = new THREE.Mesh(
+          new THREE.BoxGeometry(0.42, 0.07, 0.1),
+          toonMat(h.cape, { side: THREE.DoubleSide }),
+        );
+        collar.position.set(0, 0.55, 0.13);
+        this.riderGroup.add(collar);
+      }
     } else if (!isHero) {
       let parentScarf = this.riderGroup;
       for (let i = 0; i < 4; i++) {

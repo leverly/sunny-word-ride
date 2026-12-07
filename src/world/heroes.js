@@ -532,32 +532,75 @@ function getPlaidTex() {
   });
 }
 
-/** 艾莎冰晶礼服与雪花薄纱披风 */
+/** 艾莎冰晶丝缎抹胸与礼服贴图（柔和冰蓝渐变 + 精致雪花暗纹 + 细闪珠光，告别渔网纹） */
 function getElsaBodiceTex() {
-  return cachedTex('elsa_bodice_v2', 256, 256, (ctx, w, h) => {
+  return cachedTex('elsa_bodice_v3', 512, 512, (ctx, w, h) => {
+    // 柔美冰蓝丝缎渐变（肩颈浅雪白薄纱 → 胸腰清透水蓝 → 下摆冰川蓝）
     const g = ctx.createLinearGradient(0, 0, 0, h);
-    g.addColorStop(0, '#9cf0ff');
-    g.addColorStop(0.5, '#3ec7f2');
-    g.addColorStop(1, '#1d8fd4');
+    g.addColorStop(0, '#eefcff');
+    g.addColorStop(0.22, '#c8f5ff');
+    g.addColorStop(0.45, '#7adff8');
+    g.addColorStop(0.78, '#46bbe8');
+    g.addColorStop(1, '#2d9ad6');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = 'rgba(255,255,255,0.68)';
-    ctx.lineWidth = 2;
-    for (let y = 0; y < h; y += 22) {
-      for (let x = 0; x < w; x += 22) {
+
+    // 柔和纵向丝绸光泽褶皱（模拟真丝冰蓝长裙垂坠感）
+    for (let x = 0; x < w; x += 32) {
+      const pg = ctx.createLinearGradient(x, 0, x + 32, 0);
+      pg.addColorStop(0, 'rgba(20, 95, 160, 0.10)');
+      pg.addColorStop(0.5, 'rgba(255, 255, 255, 0.22)');
+      pg.addColorStop(1, 'rgba(20, 95, 160, 0.10)');
+      ctx.fillStyle = pg;
+      ctx.fillRect(x, 0, 32, h);
+    }
+
+    // 心形抹胸亮银冰霜滚边
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(0, h * 0.24);
+    ctx.quadraticCurveTo(w * 0.25, h * 0.18, w * 0.5, h * 0.27);
+    ctx.quadraticCurveTo(w * 0.75, h * 0.18, w, h * 0.24);
+    ctx.stroke();
+
+    // 精致六角冰晶雪花暗纹
+    const drawFlake = (cx, cy, r, alpha) => {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.strokeStyle = `rgba(255, 255, 255, ${alpha})`;
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 6; i++) {
+        ctx.rotate(Math.PI / 3);
         ctx.beginPath();
-        ctx.moveTo(x + 11, y);
-        ctx.lineTo(x + 22, y + 11);
-        ctx.lineTo(x + 11, y + 22);
-        ctx.lineTo(x, y + 11);
-        ctx.closePath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(0, -r);
+        ctx.moveTo(0, -r * 0.55);
+        ctx.lineTo(r * 0.24, -r * 0.76);
+        ctx.moveTo(0, -r * 0.55);
+        ctx.lineTo(-r * 0.24, -r * 0.76);
         ctx.stroke();
       }
-    }
-    ctx.fillStyle = '#ffffff';
-    for (let i = 0; i < 40; i++) {
+      ctx.restore();
+    };
+    [
+      [w * 0.50, h * 0.44, 24, 0.75],
+      [w * 0.22, h * 0.62, 20, 0.55],
+      [w * 0.78, h * 0.62, 20, 0.55],
+      [w * 0.36, h * 0.82, 26, 0.65],
+      [w * 0.66, h * 0.84, 22, 0.60],
+      [w * 0.12, h * 0.86, 18, 0.50],
+      [w * 0.88, h * 0.86, 18, 0.50],
+    ].forEach(([x, y, r, a]) => drawFlake(x, y, r, a));
+
+    // 细腻冰晶星芒细闪
+    for (let i = 0; i < 55; i++) {
+      const sx = (i * 97 + 19) % w;
+      const sy = (i * 61 + 31) % h;
+      const sr = 1.5 + (i % 3) * 1.1;
+      ctx.fillStyle = `rgba(255, 255, 255, ${0.45 + (i % 4) * 0.14})`;
       ctx.beginPath();
-      ctx.arc((i * 73) % w, (i * 41) % h, 2.5, 0, Math.PI * 2);
+      ctx.arc(sx, sy, sr, 0, Math.PI * 2);
       ctx.fill();
     }
   });
@@ -647,7 +690,7 @@ export function buildHeroTorso(riderCfg) {
       { pos: [0, 0.31, -0.02], rx: 0.11, rz: 0.095 },
     ], 28, true);
     mat = id === 'elsa'
-      ? heroMat(0xffffff, { map: getElsaBodiceTex(), roughness: 0.18, metalness: 0.22, emissive: 0x1a75b8, emissiveIntensity: 0.16 })
+      ? heroMat(0xffffff, { map: getElsaBodiceTex(), roughness: 0.24, metalness: 0.12, emissive: 0x3ab8ec, emissiveIntensity: 0.14 })
       : heroMat(0x1b4594, { roughness: 0.48 });
     pos = [0, 0.28, -0.04];
     rotX = -0.14;
@@ -745,6 +788,15 @@ export function getHeroLimbMaterials(riderCfg) {
       shoeMat: heroMat(h.shoes, { roughness: 0.24, metalness: 0.18 }),
       soleMat: heroMat(0x0c0e14, { roughness: 0.55 }),
       handMat: heroMat(h.hand, { roughness: 0.26, metalness: 0.16 }),
+    };
+  }
+  if (id === 'elsa') {
+    return {
+      armMat: heroMat(0xc5f2ff, { roughness: 0.30, metalness: 0.04, emissive: 0x78dcfa, emissiveIntensity: 0.32 }),
+      legMat: heroMat(0x9ce3fa, { roughness: 0.34, metalness: 0.06, emissive: 0x52c2ee, emissiveIntensity: 0.22 }),
+      shoeMat: heroMat(0xb8f0ff, { roughness: 0.16, metalness: 0.22, emissive: 0x70dcff, emissiveIntensity: 0.36 }),
+      soleMat: heroMat(0x52a8d8, { roughness: 0.35 }),
+      handMat: heroMat(0xffece0, { roughness: 0.48, metalness: 0.0, emissive: 0xffdfd2, emissiveIntensity: 0.40 }),
     };
   }
   return {
@@ -1413,108 +1465,220 @@ function buildUltraman(head, h) {
   head.add(mouth);
 }
 
-// ── 8. 艾莎（Elsa · 冰雪奇缘迪士尼 3D 电影质感）───────────────
+// ── 8. 艾莎（Elsa · 冰雪奇缘柔美 3D 动画电影重塑）────────────
+function getElsaFaceTex() {
+  return cachedTex('elsa_face_v4', 512, 512, (ctx, w, h) => {
+    ctx.fillStyle = '#fff0e6';
+    ctx.fillRect(0, 0, w, h);
+
+    // 柔润瓷白暖肌立体光感
+    const g = ctx.createRadialGradient(w * 0.5, h * 0.48, 22, w * 0.5, h * 0.50, 185);
+    g.addColorStop(0, 'rgba(255,254,252,0.42)');
+    g.addColorStop(0.68, 'rgba(255,236,225,0.0)');
+    g.addColorStop(1, 'rgba(232,182,168,0.20)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+
+    // 柔和樱花粉双颊腮红 + 淡紫丁香眼影 + 浅金棕纤细弯眉
+    [-1, 1].forEach((s) => {
+      const cx = w * (0.5 + s * 0.118);
+      const cy = h * 0.565;
+      const bg = ctx.createRadialGradient(cx, cy, 4, cx, cy, 44);
+      bg.addColorStop(0, 'rgba(255, 130, 162, 0.62)');
+      bg.addColorStop(1, 'rgba(255, 130, 162, 0)');
+      ctx.fillStyle = bg;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 44, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 淡紫丁香眼影
+      const ex = w * (0.5 + s * 0.078);
+      const ey = h * 0.485;
+      const eg = ctx.createRadialGradient(ex, ey, 4, ex, ey, 32);
+      eg.addColorStop(0, 'rgba(196, 126, 224, 0.58)');
+      eg.addColorStop(1, 'rgba(196, 126, 224, 0)');
+      ctx.fillStyle = eg;
+      ctx.beginPath();
+      ctx.ellipse(ex, ey, 32, 18, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 柔美浅金棕拱形柳叶眉（精准位于眼睛上方）
+      ctx.strokeStyle = '#9e7c4c';
+      ctx.lineWidth = 5.5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(w * (0.5 + s * 0.036), h * 0.438);
+      ctx.quadraticCurveTo(w * (0.5 + s * 0.078), h * 0.412, w * (0.5 + s * 0.118), h * 0.436);
+      ctx.stroke();
+    });
+
+    // 甜美微笑玫瑰红唇（轻扬嘴角 + 柔和下唇高光）
+    const mx = w * 0.5;
+    const my = h * 0.635;
+    ctx.fillStyle = '#e54d7c';
+    ctx.beginPath();
+    ctx.moveTo(mx - 28, my - 6);
+    ctx.quadraticCurveTo(mx - 11, my - 11, mx, my - 4);
+    ctx.quadraticCurveTo(mx + 11, my - 11, mx + 28, my - 6);
+    ctx.quadraticCurveTo(mx, my + 18, mx - 28, my - 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(150, 26, 65, 0.55)';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(mx - 25, my - 5);
+    ctx.quadraticCurveTo(mx, my + 6, mx + 25, my - 5);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.62)';
+    ctx.beginPath();
+    ctx.ellipse(mx, my + 4.5, 9, 2.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }, false);
+}
+
 function buildElsa(head, h) {
-  const faceTex = getPrincessFaceTex('elsa_v2', {
-    skinHex: '#ffece0',
-    cheekHex: 'rgba(255, 145, 172, 0.46)',
-    shadowHex: 'rgba(182, 118, 224, 0.48)',
-    browHex: '#c2a972',
-    lipHex: '#dd4a78',
-  });
+  const elsaFaceTex = getElsaFaceTex();
   const skinMat = heroMat(0xffffff, {
-    map: faceTex, roughness: 0.32,
-    emissive: 0x3a221a, emissiveIntensity: 0.15,
+    map: elsaFaceTex,
+    roughness: 0.52,
+    metalness: 0.0,
+    // 使用 emissiveMap 同步贴图自发光：既彻底防绿光偏色，又 100% 保留红唇、腮红、眉眼妆容饱和度！
+    emissive: 0xffffff,
+    emissiveMap: elsaFaceTex,
+    emissiveIntensity: 0.38,
   });
 
-  // 3D 冰雪女王迪士尼精致瓜子脸：高挑眉弓、精致颧骨、纤细下巴
+  // 柔和甜美迪士尼少女心形脸（协调饱满头身比例）
   const skullGeo = createSculptedHead({
-    rx: 0.240, ry: 0.272, rz: 0.238,
+    rx: 0.242, ry: 0.246, rz: 0.236,
     deform(p) {
       const front = Math.max(0, -p.nz);
-      if (p.ny < -0.14) {
-        const t = (-p.ny - 0.14) / 0.86;
-        p.x *= 1 - t * 0.38;
+      if (p.ny < -0.22) {
+        const t = (-p.ny - 0.22) / 0.78;
+        p.x *= 1 - t * 0.30;
+        p.z *= 1 - t * 0.06;
       }
-      const nose = gauss(p.nx, 0, 0.085) * gauss(p.ny, -0.05, 0.11) * Math.pow(front, 2.2);
-      p.z -= nose * 0.034;
-      const eyeL = gauss(p.nx, -0.34, 0.16) * gauss(p.ny, 0.09, 0.15) * front;
-      const eyeR = gauss(p.nx, 0.34, 0.16) * gauss(p.ny, 0.09, 0.15) * front;
-      p.z += (eyeL + eyeR) * 0.022;
+      const cheek = gauss(Math.abs(p.nx), 0.50, 0.24) * gauss(p.ny, -0.20, 0.20) * front;
+      p.z -= cheek * 0.016;
+      const nose = gauss(p.nx, 0, 0.08) * gauss(p.ny, -0.10, 0.10) * Math.pow(front, 2.2);
+      p.z -= nose * 0.026;
+      const eyeL = gauss(p.nx, -0.35, 0.17) * gauss(p.ny, -0.02, 0.16) * front;
+      const eyeR = gauss(p.nx, 0.35, 0.17) * gauss(p.ny, -0.02, 0.16) * front;
+      p.z += (eyeL + eyeR) * 0.026;
     },
   });
   const skull = new THREE.Mesh(skullGeo, skinMat);
   skull.castShadow = true;
   head.add(skull);
 
-  // 清澈冰蓝电影大眼 + 精致睫毛
+  // 温柔优雅的杏仁状冰蓝大眼（内嵌贴合眼窝绝不外凸，柔和紫粉上眼睑 + 纤翘睫毛）
   [-1, 1].forEach((side) => {
     addCinemaEye(head, {
-      x: side * 0.086, y: 0.024, z: -0.212, r: 0.058,
-      irisHex: '#3ec7f5', rimHex: '#155685',
-      scale: [1.0, 1.08, 0.50], rotY: -side * 0.18, lashes: true,
+      x: side * 0.084, y: -0.006, z: -0.202, r: 0.052,
+      irisHex: '#4bc6f9', rimHex: '#1f649c',
+      scale: [1.08, 0.96, 0.34], rotY: -side * 0.20,
+      eyelidRatio: 0.38, eyelidColor: 0xe8bce0,
+      lashes: true,
     });
   });
 
-  // 铂金白金丝滑蓬松大背头 + 标志性搭在左肩的丰盈鱼骨麻花辫
-  const hairMat = heroMat(h.hair, { roughness: 0.28, metalness: 0.10 });
-  const backCap = new THREE.Mesh(
-    new THREE.SphereGeometry(0.268, 28, 22, -Math.PI * 0.10, Math.PI * 1.20, 0, Math.PI * 0.78),
-    hairMat,
-  );
-  backCap.position.set(0, 0.025, 0.042);
-  head.add(backCap);
-
-  // 多层蓬松侧分背梳大波浪发束（渐细丝带质感）
-  [
-    [[-0.14, 0.22, -0.14], [-0.04, 0.32, -0.10], [0.12, 0.30, 0.02], [0.22, 0.14, 0.14]],
-    [[-0.08, 0.24, -0.16], [0.06, 0.33, -0.06], [0.20, 0.24, 0.08], [0.22, 0.04, 0.18]],
-    [[-0.18, 0.18, -0.10], [-0.24, 0.10, 0.02], [-0.20, -0.08, 0.14], [-0.08, -0.18, 0.19]],
-    [[0.12, 0.24, -0.12], [0.23, 0.15, -0.04], [0.25, -0.02, 0.09], [0.16, -0.16, 0.17]],
-  ].forEach((pts) => lock(head, pts, (t) => [0.058 * (1 - 0.45 * t), 0.036 * (1 - 0.4 * t)], hairMat, 18, 8));
-
-  // 搭在左肩外侧的丝滑鱼骨麻花长辫（沿肩颈外侧自然垂落，绝不穿模手臂与胸前！）
-  const braidPts = [
-    [0.09, -0.10, 0.23],
-    [0.19, -0.20, 0.16],
-    [0.24, -0.32, 0.06],
-    [0.25, -0.46, -0.02],
-    [0.23, -0.60, -0.06],
-    [0.20, -0.74, -0.07],
-  ];
-  const crystalMat = heroMat(0xb8f3ff, {
-    roughness: 0.08, metalness: 0.25, emissive: 0x45d0ff, emissiveIntensity: 0.65,
+  // 冰雪奇缘标志性「月光雪白铂金」柔亮秀发（明亮自发光暖白金，任何角度都绝不发绿发灰！）
+  const hairMat = heroMat(0xfef9e8, {
+    roughness: 0.48,
+    metalness: 0.0,
+    emissive: 0xfff5d8,
+    emissiveIntensity: 0.48,
   });
-  // 连续麻花辫主芯（带自然编织起伏半径）
+
+  // 完整饱满的后脑与头顶雕塑发壳（从前后左右看都饱满蓬松，绝不露秃脑勺！）
+  const hairHelmetGeo = createSculptedHead({
+    rx: 0.266, ry: 0.262, rz: 0.258,
+    segU: 36, segV: 26,
+    deform(p) {
+      // 后脑微蓬松、头顶微高挑，正脸区域自然向后让出精致五官
+      if (p.nz < -0.18 && p.ny < 0.42) {
+        const mask = Math.min(1, (-p.nz - 0.18) * 1.45) * Math.min(1, (0.42 - p.ny) * 2.2);
+        p.z += mask * 0.125;
+      }
+      if (p.ny > 0.25) {
+        p.y += (p.ny - 0.25) * 0.048;
+      }
+      if (p.nz > 0.2 && p.ny < 0.15) {
+        p.z += (p.nz - 0.2) * 0.035;
+      }
+    },
+  });
+  const hairHelmet = new THREE.Mesh(hairHelmetGeo, hairMat);
+  hairHelmet.position.set(0, 0.022, 0.032);
+  hairHelmet.castShadow = true;
+  head.add(hairHelmet);
+
+  // 标志性高蓬松优雅侧分大背头 + 柔美弧形斜刘海（厚实顺滑丝带包裹额角与双鬓）
+  [
+    // 1) 主侧分蓬松流线大刘海（丰盈遮盖发际线）
+    [[-0.19, 0.15, -0.17], [-0.06, 0.23, -0.218], [0.10, 0.26, -0.16], [0.23, 0.17, -0.01], [0.24, 0.02, 0.15]],
+    [[-0.14, 0.20, -0.16], [0.02, 0.29, -0.165], [0.16, 0.28, -0.06], [0.25, 0.14, 0.09], [0.20, -0.04, 0.19]],
+    [[-0.04, 0.25, -0.11], [0.10, 0.31, -0.06], [0.21, 0.25, 0.07], [0.21, 0.05, 0.20]],
+    // 2) 额前柔美弧形斜刘海
+    [[-0.19, 0.13, -0.17], [-0.11, 0.14, -0.222], [0.00, 0.17, -0.228], [0.12, 0.19, -0.195]],
+    // 3) 两侧蓬松耳鬓弧形发缕（修饰脸颊轮廓）
+    [[-0.17, 0.18, -0.15], [-0.24, 0.08, -0.08], [-0.25, -0.05, 0.04], [-0.17, -0.15, 0.16]],
+    [[0.15, 0.19, -0.14], [0.24, 0.09, -0.07], [0.26, -0.05, 0.05], [0.18, -0.15, 0.17]],
+  ].forEach((pts, idx) => {
+    const w0 = idx < 3 ? 0.068 : (idx === 3 ? 0.048 : 0.056);
+    const h0 = idx < 3 ? 0.044 : 0.034;
+    lock(head, pts, (t) => [w0 * (0.88 + 0.18 * Math.sin(t * Math.PI)) * (1 - 0.34 * t), h0 * (1 - 0.32 * t)], hairMat, 22, 10);
+  });
+
+  // 标志性丰盈雪白鱼骨麻花长辫（沿肩颈外侧优雅垂落，绝不穿模手臂与胸前）
+  const braidPts = [
+    [0.08, -0.11, 0.22],
+    [0.19, -0.19, 0.16],
+    [0.25, -0.31, 0.06],
+    [0.26, -0.45, -0.03],
+    [0.24, -0.59, -0.07],
+    [0.21, -0.72, -0.08],
+  ];
+  const crystalMat = heroMat(0xe6fbff, {
+    roughness: 0.10, metalness: 0.18, emissive: 0x7ce2ff, emissiveIntensity: 0.72,
+  });
+  // 连续丰盈编织主辫 + 立体交叉麻花瓣
   lock(
     head,
     braidPts,
     (t) => [
-      (0.058 * (1 - 0.62 * t)) * (1 + 0.14 * Math.sin(t * Math.PI * 10)),
-      (0.044 * (1 - 0.60 * t)) * (1 + 0.14 * Math.cos(t * Math.PI * 10)),
+      (0.066 * (1 - 0.52 * t)) * (1 + 0.18 * Math.sin(t * Math.PI * 12)),
+      (0.050 * (1 - 0.52 * t)) * (1 + 0.18 * Math.cos(t * Math.PI * 12)),
     ],
     hairMat,
-    28,
+    30,
     10,
   );
-  // 沿辫身点缀 2 颗冰晶雪花发饰
-  [[0.255, -0.36, 0.03], [0.245, -0.54, -0.05]].forEach(([fx, fy, fz]) => {
-    const flake = new THREE.Mesh(new THREE.OctahedronGeometry(0.024, 0), crystalMat);
+  lock(head, [
+    [0.21, -0.70, -0.08],
+    [0.20, -0.79, -0.07],
+    [0.18, -0.86, -0.05],
+  ], (t) => 0.036 * (1 - t * 0.85), hairMat, 10, 6);
+
+  // 沿辫身点缀 3 枚精致冰晶雪花发饰
+  [[0.258, -0.33, 0.04], [0.264, -0.49, -0.05], [0.230, -0.64, -0.09]].forEach(([fx, fy, fz]) => {
+    const flake = new THREE.Mesh(new THREE.OctahedronGeometry(0.019, 0), crystalMat);
+    flake.scale.set(1.1, 1.1, 0.45);
     flake.position.set(fx, fy, fz);
     head.add(flake);
   });
 
-  // 冰晶女王皇冠
+  // 精致冰雪女王发冠
   const tiara = new THREE.Group();
-  tiara.position.set(0, 0.275, -0.095);
-  tiara.rotation.x = -0.18;
-  const tiaraBase = new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.012, 10, 26, Math.PI * 0.86), crystalMat);
+  tiara.position.set(0.02, 0.285, -0.105);
+  tiara.rotation.x = -0.20;
+  const tiaraBase = new THREE.Mesh(new THREE.TorusGeometry(0.120, 0.008, 10, 26, Math.PI * 0.82), crystalMat);
   tiaraBase.rotation.x = Math.PI / 2;
-  tiaraBase.rotation.z = Math.PI * 0.07;
+  tiaraBase.rotation.z = Math.PI * 0.09;
   tiara.add(tiaraBase);
-  [[0, 0.068, -0.088, 0.068], [-0.055, 0.044, -0.074, 0.046], [0.055, 0.044, -0.074, 0.046]].forEach(([x, y, z, ht]) => {
-    const sp = new THREE.Mesh(new THREE.OctahedronGeometry(ht * 0.45, 0), crystalMat);
-    sp.scale.set(0.55, 1.55, 0.45);
+  [[0, 0.048, -0.078, 0.048], [-0.045, 0.032, -0.068, 0.034], [0.045, 0.032, -0.068, 0.034]].forEach(([x, y, z, ht]) => {
+    const sp = new THREE.Mesh(new THREE.OctahedronGeometry(ht * 0.40, 0), crystalMat);
+    sp.scale.set(0.55, 1.45, 0.40);
     sp.position.set(x, y, z);
     tiara.add(sp);
   });
@@ -1768,24 +1932,31 @@ export function buildHeroGear(riderCfg, riderGroup) {
 
   if (riderCfg.id === 'elsa') {
     const skirtMat = heroMat(0xffffff, {
-      map: getElsaBodiceTex(), roughness: 0.16, metalness: 0.24,
-      emissive: 0x1d88d8, emissiveIntensity: 0.20,
+      map: getElsaBodiceTex(), roughness: 0.24, metalness: 0.12,
+      emissive: 0x3ab8ec, emissiveIntensity: 0.14,
     });
+    // 修身优雅 A 字冰蓝丝缎礼服长裙（流畅自然垂坠，不僵硬鼓包）
     const skirt = new THREE.Mesh(createLoftedSpine([
-      { pos: [0, -0.24, 0], rx: 0.39, rz: 0.35 },
-      { pos: [0, -0.06, 0], rx: 0.32, rz: 0.29 },
-      { pos: [0, 0.10, 0], rx: 0.22, rz: 0.20 },
-      { pos: [0, 0.19, 0], rx: 0.15, rz: 0.13 },
+      { pos: [0, -0.25, 0], rx: 0.36, rz: 0.32 },
+      { pos: [0, -0.08, 0], rx: 0.29, rz: 0.26 },
+      { pos: [0, 0.08, 0], rx: 0.21, rz: 0.19 },
+      { pos: [0, 0.19, 0], rx: 0.145, rz: 0.125 },
     ], 32, false), skirtMat);
     skirt.position.set(0, 0.0, -0.03);
     skirt.castShadow = true;
-    const gem = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.052, 0),
-      heroMat(h.gem, { roughness: 0.06, metalness: 0.25, emissive: h.gem, emissiveIntensity: 0.92 }),
-    );
-    gem.scale.set(0.85, 1.35, 0.55);
-    gem.position.set(0, 0.39, -0.205);
-    riderGroup.add(skirt, gem);
+
+    // 精致银白冰晶腰带 + 胸前小巧雪花冰晶胸针
+    const frostMat = heroMat(0xe6fbff, {
+      roughness: 0.12, metalness: 0.28, emissive: 0x72e0ff, emissiveIntensity: 0.65,
+    });
+    const belt = new THREE.Mesh(new THREE.TorusGeometry(0.148, 0.016, 10, 28), frostMat);
+    belt.rotation.x = Math.PI / 2;
+    belt.position.set(0, 0.185, -0.03);
+
+    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.036, 0), frostMat);
+    gem.scale.set(0.9, 1.35, 0.45);
+    gem.position.set(0, 0.39, -0.195);
+    riderGroup.add(skirt, belt, gem);
   }
 }
 
