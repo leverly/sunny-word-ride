@@ -1426,7 +1426,12 @@ export class RideEngine {
         if (!this.noBgm) this.sound.startBgm(false);
         this._spawnNextGate();
       }
-      this.world3d.update(dt, time, { targetLane: this.lane, speed: 6, fever: false });
+      this.world3d.update(dt, time, {
+        targetLane: this.lane,
+        speed: 6,
+        fever: false,
+        countdown: this.countdownTimer > 0.15,
+      });
       return;
     }
 

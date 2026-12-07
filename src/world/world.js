@@ -31,6 +31,8 @@ export class World3D {
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(54, vp0.w / vp0.h, 0.15, 520);
+    // 实时正面特写第二镜头（用于练习时左下角 Hero-Cam 画中画，随时看到角色正脸与完整动作）
+    this.frontCamera = new THREE.PerspectiveCamera(42, 184 / 156, 0.15, 220);
 
     // Lighting
     this.hemiLight = new THREE.HemisphereLight(0xd4f1ff, 0x62b850, 0.95);
@@ -49,8 +51,14 @@ export class World3D {
     this.sunLight.shadow.camera.bottom = -d;
     this.scene.add(this.sunLight);
 
+    // 前向暖光补光：让角色正脸、眼眸高光、战甲与服饰在正面视角/商店/特写小窗中更有电影级立体光影
+    this.frontFillLight = new THREE.DirectionalLight(0xfff9f0, 1.18);
+    this.frontFillLight.position.set(-6, 10, -14);
+    this.scene.add(this.frontFillLight);
+
     // World components
     this.currentWorld = WORLDS[0];
+    this.scene.background = new THREE.Color(this.currentWorld.theme.skyTop ?? this.currentWorld.theme.fogColor);
     this.scene.fog = new THREE.Fog(this.currentWorld.theme.fogColor, 65, 225);
 
     this.scenery = new SceneryManager(this.scene, this.currentWorld.theme);
@@ -117,8 +125,23 @@ export class World3D {
     this.camYaw = 0;
     // 绝招的短促 FOV 脉冲（0 表示没有；随镜头 damp 自动回落）
     this.fovKick = 0;
+    // 练习视角模式：'pip'（后方主镜 + 左下角实时正面特写小窗）| 'front'（主镜正面3/4跟拍，答题自动切后方）| 'rear'（纯追尾）
+    this.cameraView = 'pip';
+    this.camFrontBlend = 0;
+    this.heroSweepTimer = 0;
+    this._pipFrameEl = null;
 
     window.addEventListener('resize', () => this.resize());
+  }
+
+  setCameraView(view) {
+    if (view === 'pip' || view === 'front' || view === 'rear') {
+      this.cameraView = view;
+    }
+  }
+
+  setPipFrameEl(el) {
+    this._pipFrameEl = el || null;
   }
 
   /** 实际渲染尺寸：分屏时由 sizeFn 给出半边尺寸 */
@@ -142,6 +165,7 @@ export class World3D {
     if (this.currentWorld?.id === worldCfg.id) return;
     this.currentWorld = worldCfg;
     const t = worldCfg.theme;
+    this.scene.background = new THREE.Color(t.skyTop ?? t.fogColor);
     this.scene.fog.color.setHex(t.fogColor);
     this.hemiLight.color.setHex(t.hemiSky);
     this.hemiLight.groundColor.setHex(t.hemiGround);
@@ -202,6 +226,10 @@ export class World3D {
     if (!budget.reduced) {
       const tier = rig.fx.tier || 1;
       this.fovKick = 4.5 + tier * 1.1;
+      // 触发绝招时短暂切出正面 3/4 英雄特写运镜（安全非答题阶段生效）
+      if (!this.splitView && this.cameraView !== 'rear') {
+        this.heroSweepTimer = 1.05;
+      }
       // 一记短促的镜头震动：只在大招那一拍，幅度远小于撞栏
       this.shake(0.03 + tier * 0.012, { duration: 0.18, roll: 0.06 + tier * 0.02 });
     }
@@ -259,6 +287,7 @@ export class World3D {
       fever = false,
       dashing = false,
       inspect = false,
+      countdown = false,
       onStar = () => {},
       onHeart = () => {},
       onRamp = () => {},
@@ -393,33 +422,31 @@ export class World3D {
       this.camera.position.lerp(new THREE.Vector3(1.15, 1.85, 4.1), Math.min(1, dt * 6));
       this.camera.lookAt(0.75, 1.15, 0);
     } else if (this.mode === 'home') {
-      // 首页取景：跟随骑手顺着赛道正向巡航，镜头位于正后方略抬高并稍抬头看远景，
-      // 让骑手与伴飞宠物落在下方按钮区之下、完整露出身影，同时道路笔直延伸向童话天际线。
-      this.camera.fov = damp(this.camera.fov, 52 + fovKick, 6, dt);
+      // 首页取景：正面 3/4 英雄巡航视角，一进主页就能看清角色完整正脸、服饰与座驾！
+      this.camera.fov = damp(this.camera.fov, 46 + fovKick, 6, dt);
       this.camera.updateProjectionMatrix();
-      const sway = Math.sin(time * 0.65) * 0.22;
-      this.camera.position.lerp(new THREE.Vector3(sway, 3.1, 6.35), Math.min(1, dt * 4));
-      this.camera.lookAt(0, 2.35, -14);
+      const sway = Math.sin(time * 0.65) * 0.28;
+      this.camera.position.lerp(new THREE.Vector3(-2.15 + sway, 2.05, -4.25), Math.min(1, dt * 4));
+      this.camera.lookAt(0.15, 1.32, 0.35);
     } else {
-      // Exhilarating third-person riding camera with banking roll & dash FOV!
-      //
-      // 停在路牌前作答时（inspect），镜头抬高后撤成「停车抬头看路牌」的视角：
-      // 骑手正好站在中间两条道前面，平视镜头会被他的头和身体挡住一半选项，
-      // 而选项被挡住就等于这道题无解。抬高约 3 个单位后，
-      // 视线在骑手头顶上方掠过，四块牌子全部露出。
+      // Exhilarating third-person riding camera with banking roll, dash FOV & front-hero sweep!
       this.camInspect = damp(this.camInspect ?? 0, inspect ? 1 : 0, 6, dt);
       const ins = this.camInspect;
 
-      // 矮屏（手机横屏 / 小窗口）的垂直视野更小，同样的抬高量会把路牌推得很远。
-      // 按逻辑视口高度补偿：矮屏抬得少、也不后撤，牌才保持够大。
-      const { w: vpW, h: vpH } = this._viewSize();
-      const roomy = THREE.MathUtils.clamp((vpH - 360) / 300, 0, 1);   // 360 → 0，660+ → 1
-      const lift = 1.5 + roomy * 1.4;      // 1.5 .. 2.9
-      const back = roomy * 2.4;            // 0 .. 2.4（矮屏不后撤）
+      if (this.heroSweepTimer > 0) this.heroSweepTimer = Math.max(0, this.heroSweepTimer - dt);
+      const wantFront = !this.splitView && !inspect && (
+        this.cameraView === 'front'
+        || (countdown && this.cameraView !== 'rear')
+        || this.heroSweepTimer > 0
+      );
+      this.camFrontBlend = damp(this.camFrontBlend ?? 0, wantFront ? 1 : 0, wantFront ? 7.5 : 9.5, dt);
+      const fb = this.camFrontBlend;
 
-      // 分屏的一侧比整屏窄得多：水平视野按比例缩水，四块栏板会挤出画面。
-      // 按「整屏宽高比」反算一个拉远系数，把镜头和目标点一起等比后移，
-      // 视觉上等于缩小取景，车道与栏板始终完整。
+      const { w: vpW, h: vpH } = this._viewSize();
+      const roomy = THREE.MathUtils.clamp((vpH - 360) / 300, 0, 1);
+      const lift = 1.5 + roomy * 1.4;
+      const back = roomy * 2.4;
+
       const aspect = vpW / Math.max(1, vpH);
       const frameZoom = this.splitView
         ? THREE.MathUtils.clamp(1.55 / Math.max(0.55, aspect), 1, 1.9)
@@ -430,7 +457,8 @@ export class World3D {
         + (dashing ? 11 : 0)
         + Math.min(5, Math.max(0, (speed - 18) * 0.4))
         + this.rider.jumpY * 1.4;
-      this.camera.fov = damp(this.camera.fov, targetFov + ins * 3 + fovKick, 7, dt);
+      const finalFov = (targetFov + ins * 3) * (1 - fb) + 46 * fb;
+      this.camera.fov = damp(this.camera.fov, finalFov + fovKick, 7, dt);
       this.camera.updateProjectionMatrix();
 
       this.camX = damp(this.camX, this.riderX, 7, dt);
@@ -438,40 +466,110 @@ export class World3D {
       const targetRoll = THREE.MathUtils.clamp(-totalVel * 0.0042, -0.052, 0.052);
       this.camRoll = damp(this.camRoll, targetRoll, 9, dt);
 
-      // 镜头切线角对骑手有一点点滞后：转弯时车身会相对画面偏出来一点，
-      // 否则镜头和车身同角度转，看起来像整条路在转、骑手原地没动。
       this.camYaw = damp(this.camYaw, bikeYaw, 4.2, dt);
       const cosY = Math.cos(this.camYaw);
       const sinY = Math.sin(this.camYaw);
       const nx = cosY;
       const nz = -sinY;
 
-      // 镜头沿「弯道切线」后退，而不是永远在世界 z 轴上 —— 路拐弯时镜头跟着拐
       const rideX = this.rider.group.position.x;
       const rideZ = this.rider.group.position.z;
-      // 镜头横向位置对骑手有一点滞后（不是固定偏 0.78 倍）：稳态时镜头
-      // 正对车尾，栏板和骑手才在同一车道线上；换道时车身会短暂偏出来。
       const localX = (this.camX - this.riderX + sx) * frameZoom;
       const localZ = (5.85 + ins * back) * frameZoom;
-      this.camera.position.set(
-        rideX + localX * cosY + localZ * sinY,
-        (this.camY + ins * lift + sy) * frameZoom,
-        rideZ - localX * sinY + localZ * cosY,
-      );
+      const rearPosX = rideX + localX * cosY + localZ * sinY;
+      const rearPosY = (this.camY + ins * lift + sy) * frameZoom;
+      const rearPosZ = rideZ - localX * sinY + localZ * cosY;
 
-      // 视线沿本车道的前方（-本地 Z）；作答时收回到道路中心，四块栏板居中
       const lookDist = (ins ? 12 : 16) * frameZoom;
       const laneShift = ins ? -this.riderX : 0;
-      this.camera.lookAt(
-        rideX - sinY * lookDist + nx * laneShift,
-        ((1.55 + this.rider.jumpY * 0.25) * (1 - ins) + 0.75 * ins) * frameZoom,
-        rideZ - cosY * lookDist + nz * laneShift,
-      );
-      this.camera.rotation.z += this.camRoll + shakeRoll;
+      const rearLookX = rideX - sinY * lookDist + nx * laneShift;
+      const rearLookY = ((1.55 + this.rider.jumpY * 0.25) * (1 - ins) + 0.75 * ins) * frameZoom;
+      const rearLookZ = rideZ - cosY * lookDist + nz * laneShift;
+
+      if (fb > 0.002) {
+        const fLocalX = -2.05 + sx * 0.5;
+        const fLocalZ = -4.15;
+        const frontPosX = rideX + fLocalX * cosY + fLocalZ * sinY;
+        const frontPosY = 2.05 + this.rider.jumpY * 0.45 + sy * 0.5;
+        const frontPosZ = rideZ - fLocalX * sinY + fLocalZ * cosY;
+
+        const frontLookX = rideX;
+        const frontLookY = 1.38 + this.rider.jumpY * 0.4;
+        const frontLookZ = rideZ;
+
+        const lookFb = Math.min(1, fb * 1.65);
+        const arcOut = Math.sin(fb * Math.PI) * 1.8;
+        this.camera.position.set(
+          THREE.MathUtils.lerp(rearPosX, frontPosX, fb) - cosY * arcOut,
+          THREE.MathUtils.lerp(rearPosY, frontPosY, fb),
+          THREE.MathUtils.lerp(rearPosZ, frontPosZ, fb) + sinY * arcOut,
+        );
+        this.camera.lookAt(
+          THREE.MathUtils.lerp(rearLookX, frontLookX, lookFb),
+          THREE.MathUtils.lerp(rearLookY, frontLookY, lookFb),
+          THREE.MathUtils.lerp(rearLookZ, frontLookZ, lookFb),
+        );
+      } else {
+        this.camera.position.set(rearPosX, rearPosY, rearPosZ);
+        this.camera.lookAt(rearLookX, rearLookY, rearLookZ);
+      }
+      this.camera.rotation.z += this.camRoll * (1 - fb) + shakeRoll;
+
+      if (!this.splitView && this.cameraView === 'pip') {
+        const pCos = Math.cos(bikeYaw);
+        const pSin = Math.sin(bikeYaw);
+        const pLocalX = -1.12;
+        const pLocalZ = -2.65;
+        this.frontCamera.position.set(
+          rideX + pLocalX * pCos + pLocalZ * pSin,
+          1.76 + this.rider.jumpY * 0.55,
+          rideZ - pLocalX * pSin + pLocalZ * pCos,
+        );
+        this.frontCamera.lookAt(
+          rideX,
+          1.42 + this.rider.jumpY * 0.45,
+          rideZ,
+        );
+      }
     }
   }
 
   render() {
+    const { w, h } = this._viewSize();
+    this.renderer.setScissorTest(false);
+    this.renderer.setViewport(0, 0, w, h);
     this.renderer.render(this.scene, this.camera);
+
+    // 练习中实时 3D 角色正面特写小窗（WebGL Scissor 双镜头）
+    if (
+      this.mode === 'ride'
+      && !this.splitView
+      && this.cameraView === 'pip'
+      && this._pipFrameEl
+      && this.camFrontBlend < 0.5
+    ) {
+      const cRect = this.canvas.getBoundingClientRect();
+      const fRect = this._pipFrameEl.getBoundingClientRect();
+      if (fRect.width > 20 && fRect.height > 20 && cRect.width > 0 && cRect.height > 0) {
+        const sx = w / cRect.width;
+        const sy = h / cRect.height;
+        const pad = 3;
+        const vx = Math.max(0, Math.round((fRect.left - cRect.left + pad) * sx));
+        const vw = Math.min(w - vx, Math.round((fRect.width - pad * 2) * sx));
+        const vh = Math.round((fRect.height - pad * 2) * sy);
+        const vy = Math.max(0, Math.round(h - (fRect.bottom - cRect.top - pad) * sy));
+        if (vw > 10 && vh > 10) {
+          this.frontCamera.aspect = vw / vh;
+          this.frontCamera.updateProjectionMatrix();
+          this.renderer.setScissorTest(true);
+          this.renderer.setViewport(vx, vy, vw, vh);
+          this.renderer.setScissor(vx, vy, vw, vh);
+          this.renderer.clear();
+          this.renderer.render(this.scene, this.frontCamera);
+          this.renderer.setScissorTest(false);
+          this.renderer.setViewport(0, 0, w, h);
+        }
+      }
+    }
   }
 }
