@@ -1,6 +1,8 @@
 import { WORLDS } from '../data/worlds.js';
 import { EXAMS } from '../data/wordbanks.js';
-import { RIDERS, BIKES, PETS } from '../data/customization.js';
+import { RIDERS, BIKES, PETS, SPEED_BOOSTS } from '../data/customization.js';
+import { SPEED_TIERS, getSpeedTier } from '../data/speeds.js';
+import { ENDLESS_QUESTIONS } from '../game/engine.js';
 import { FireworksShow } from './fireworks.js';
 import { PetThumbRenderer, petFallbackSVG } from './petThumbs.js';
 
@@ -25,6 +27,22 @@ function formatClockMs(ms) {
   return formatClock((Number(ms) || 0) / 1000);
 }
 
+/**
+ * 加速道具的剩余时间：m:ss（向上取整到秒）。
+ * 不用 formatClock 的十分位 —— 15 分钟的道具看「还剩几分」就够了。
+ */
+function formatBoostClock(ms) {
+  const total = Math.max(0, Math.ceil((Number(ms) || 0) / 1000));
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+/** 倍率显示：1.5 保留小数，2 不补 ".0" */
+function formatMul(mul) {
+  return `${Math.round((Number(mul) || 1) * 10) / 10}`;
+}
+
 export class UIController {
   constructor({ store, sound, world3d, onStartWorld, onLanePick, onReplayAudio, onPause, onResume, onRestart, onQuitToMap }) {
     this.store = store;
@@ -35,10 +53,13 @@ export class UIController {
     this.screens = {
       home: document.getElementById('screen-home'),
       hud: document.getElementById('screen-hud'),
+      duel: document.getElementById('screen-duel'),
       result: document.getElementById('screen-result'),
     };
     this.currentScreen = 'home';
     this.lastPlayedWorld = WORLDS[0];
+    // 上一局的启动参数：对战局重开时必须带上 duel，否则会退回单人局
+    this.lastStartOpts = {};
     this.feedbackTimer = null;
 
     // ── DOM 缓存：updateHud 每帧调用，绝不能在帧循环里 querySelector ──
@@ -51,6 +72,12 @@ export class UIController {
     // 商店缩略图渲染器：懒初始化（打开商店才建 WebGL 上下文）
     this.thumbs = new PetThumbRenderer();
     this.shopTab = 'hero';
+    // 刚买/刚换的骑手：关店后要放一次绝招（见 closeShop）
+    this._pendingUltId = null;
+    // 限时加速的倒计时：首页徽章、HUD chip 和商店卡片每秒刷一次。
+    // 生效状态（有 → 无）切换时记一下，好让商店卡片整格重画。
+    this._lastBoostId = null;
+    this._boostTicker = setInterval(() => this.refreshBoostUI(), 1000);
 
     this._bindEvents();
     this._applyAccessibility();
@@ -71,6 +98,13 @@ export class UIController {
     return {
       hudProgress: byId('hud-progress'),
       hudStars: byId('hud-stars'),
+      hudLives: byId('hud-lives'),
+      lifeChip: byId('life-chip'),
+      // 限时加速：首页徽章 + 骑行中的 HUD chip
+      homeBoost: byId('home-boost'),
+      homeBoostText: byId('home-boost-text'),
+      boostChip: byId('boost-chip'),
+      hudBoost: byId('hud-boost'),
       hudCombo: byId('hud-combo'),
       hudClock: byId('hud-clock'),
       clockChip: byId('clock-chip'),
@@ -85,12 +119,14 @@ export class UIController {
       feedbackMark: byId('feedback-mark'),
       feedbackTitle: byId('feedback-title'),
       feedbackDetail: byId('feedback-detail'),
+      impactFlash: byId('impact-flash'),
       promptCard: byId('prompt-card'),
       promptModeTag: byId('prompt-mode-tag'),
       promptMain: byId('prompt-main'),
       promptSub: byId('prompt-sub'),
       countdownOverlay: byId('countdown-overlay'),
       countdownText: byId('countdown-text'),
+      countdownHint: byId('countdown-hint'),
       pauseOverlay: byId('pause-overlay'),
       resultStarsRow: byId('result-stars-row'),
       resultTitle: byId('result-title'),
@@ -110,6 +146,14 @@ export class UIController {
       rmCount: byId('rm-count'),
       btnDrill: byId('btn-drill-mistakes'),
       breakTip: byId('result-break-tip'),
+      // 挑战模式结算
+      resultEndless: byId('result-endless'),
+      reSurvived: byId('re-survived'),
+      reCorrect: byId('re-correct'),
+      reBest: byId('re-best'),
+      // 双人对战结算
+      resultDuel: byId('result-duel'),
+      duelResultBody: byId('duel-result-body'),
     };
   }
 
@@ -141,24 +185,19 @@ export class UIController {
   }
 
   _bindEvents() {
-    // Home: 模式切换（竞速大赛 / 自由练习）
-    const modeSwitch = document.getElementById('home-mode-switch');
-    if (modeSwitch) {
-      modeSwitch.querySelectorAll('.mode-pill').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const mode = btn.dataset.mode === 'practice' ? 'practice' : 'race';
-          if (mode === this.store.raceMode) return;
-          this.sound.unlock();
-          this.sound.playClick();
-          this.store.setRaceMode(mode);
-          this.refreshRaceModeUI();
-        });
-      });
-    }
-
     // Home: 场景 + 词库都选好后直接开始骑行
     document.getElementById('btn-play').addEventListener('click', () => {
       this.startSelectedRide();
+    });
+
+    // 双人对战：同屏左右分屏，同一套题、两边顺序不同，先完成者胜
+    document.getElementById('btn-duel').addEventListener('click', () => {
+      this.startSelectedRide({ duel: true });
+    });
+
+    // 挑战模式：100 题、初始 3 条命、答错扣命（见 engine 的 endless）
+    document.getElementById('btn-endless').addEventListener('click', () => {
+      this.startSelectedRide({ endless: true });
     });
 
     // 设置面板（词库档位 + 三路音量 + 动效偏好）
@@ -201,7 +240,6 @@ export class UIController {
     document.getElementById('btn-replay-audio').addEventListener('click', () => {
       this.handlers.onReplayAudio();
     });
-
     // Pause overlay
     document.getElementById('btn-resume').addEventListener('click', () => {
       this.sound.playClick();
@@ -223,12 +261,12 @@ export class UIController {
     // Result screen buttons
     document.getElementById('btn-replay-world').addEventListener('click', () => {
       this.sound.playClick();
-      this.startWorldFromResult(this.lastPlayedWorld);
+      this.startWorldFromResult(this.lastPlayedWorld, this.lastStartOpts);
     });
     document.getElementById('btn-next-world').addEventListener('click', () => {
       this.sound.playClick();
       const idx = WORLDS.findIndex((w) => w.id === this.lastPlayedWorld.id);
-      this.startWorldFromResult(WORLDS[(idx + 1) % WORLDS.length]);
+      this.startWorldFromResult(WORLDS[(idx + 1) % WORLDS.length], this.lastStartOpts);
     });
 
     // 错题专练：只跑错题本里的词
@@ -246,7 +284,8 @@ export class UIController {
   }
 
   /** 结算页直接开局：顺手把场景写回存档，返回首页时场景胶囊与刚才玩的一致 */
-  startWorldFromResult(world, opts) {
+  startWorldFromResult(world, opts = {}) {
+    this.lastStartOpts = { ...opts };
     this.store.setWorldId(world.id);
     this.handlers.onStartWorld(world, opts);
   }
@@ -310,6 +349,27 @@ export class UIController {
 
   closeShop() {
     document.getElementById('shop-overlay').classList.add('hidden');
+
+    // 刚买/刚换的骑手：关店后回到首页，让它在 3D 里放一次完整绝招。
+    // 延后一帧，等遮罩真正撤掉再放；否则特效会被商店盖住。
+    if (this._pendingUltId) {
+      const id = this._pendingUltId;
+      this._pendingUltId = null;
+      setTimeout(() => this.showcaseRiderUlt(id), 120);
+    }
+  }
+
+  /** 首页展示某位骑手的完整绝招（商店关掉后调用） */
+  showcaseRiderUlt(riderId) {
+    if (this.currentScreen !== 'home') return;
+    const cfg = RIDERS.find((r) => r.id === riderId);
+    if (!cfg?.fx || this.store.equipped.rider !== riderId) return;
+    this.world3d.rider.triggerCheer(); // 开心小跳，和赛道上的答对一致
+    const played = this.world3d.playUltimate();
+    if (!played) return;
+    this.sound.playUltimate(cfg.fx.tier);
+    this.showUltimateBanner(cfg.fx);
+    this.showUltimateFlash(cfg.fx);
   }
 
   /** 商店主角区：分类标签 + 卡片网格 + 钱包 */
@@ -327,20 +387,23 @@ export class UIController {
   renderShopTabs() {
     const wrap = document.getElementById('shop-tabs');
     if (!wrap) return;
-    // 四栏：兔子家族 / 动物骑手 / 明星骑手 / 飞行伙伴。
+    // 四栏：明星骑手 / 酷炫单车 / 飞行伙伴 / 加速道具。
     //
-    // 「动物骑手」这一栏装的是开局三只元老（元气小兔、熊猫、恐龙）+ 6 只猫。
-    // 不叫「猫咪家族」是因为元气小兔本身就是兔子、熊猫和恐龙也不是猫 ——
-    // 标签必须和里面的东西对得上，否则孩子会以为进错了分类。
+    // 前三栏是永久装扮，标签上的「已解锁 / 总数」告诉孩子还差多少可收集；
+    // 最后一栏是可重复兑换的消耗品，数字改显示库存总数（×N）。
     const tabs = [
       { id: 'hero', label: '明星骑手', icon: 'ic-star', list: RIDERS, cat: 'riders' },
-      { id: 'bike', label: '酷炫座驾', icon: 'ic-flag', list: BIKES, cat: 'bikes' },
+      { id: 'bike', label: '酷炫单车', icon: 'ic-flag', list: BIKES, cat: 'bikes' },
       { id: 'pal', label: '飞行伙伴', icon: 'ic-sparkle', list: PETS, cat: 'pets' },
+      { id: 'prop', label: '加速道具', icon: 'ic-bolt', list: SPEED_BOOSTS, cat: null },
     ];
     wrap.innerHTML = '';
     tabs.forEach((t) => {
       // 已解锁数 / 总数：让孩子知道这一栏还剩多少可收集
-      const owned = t.list.filter((p) => this.store.isUnlocked(t.cat, p.id)).length;
+      const owned = t.cat
+        ? t.list.filter((p) => this.store.isUnlocked(t.cat, p.id)).length
+        : this.store.getBoostStockTotal();
+      const countText = t.cat ? `${owned}/${t.list.length}` : `×${owned}`;
       const btn = document.createElement('button');
       btn.className = `shop-tab${this.shopTab === t.id ? ' active' : ''}`;
       btn.setAttribute('role', 'tab');
@@ -348,7 +411,7 @@ export class UIController {
       btn.innerHTML = `
         <svg class="ic"><use href="#${t.icon}"/></svg>
         <span>${t.label}</span>
-        <small>${owned}/${t.list.length}</small>
+        <small>${countText}</small>
       `;
       btn.addEventListener('click', () => {
         if (this.shopTab === t.id) return;
@@ -363,6 +426,9 @@ export class UIController {
 
   /** 当前分栏对应的：物品列表 / 存档分类 / 装备槽 / 缩略图类型 */
   _shopSection() {
+    if (this.shopTab === 'prop') {
+      return { list: SPEED_BOOSTS, kind: 'boost' };
+    }
     if (this.shopTab === 'pal') {
       return { list: PETS, category: 'pets', slot: 'pet', thumbKind: 'pet' };
     }
@@ -382,8 +448,6 @@ export class UIController {
 
     const section = this._shopSection();
     const list = section.list;
-    const equippedId = this.store.equipped[section.slot];
-    const stars = this.store.stars;
 
     // 列数按数量算，目标是「最多两排」：
     //   3 只 → 2 列   4 只 → 2 列   6 只 → 3 列
@@ -411,10 +475,23 @@ export class UIController {
     grid.style.setProperty('--shop-cols', String(cols));
     grid.style.setProperty('--shop-card-w', `${cardW}px`);
 
+    // 加速道具是「消耗品」：不穿戴、可重复兑换，卡片里要放「兑换 / 使用」
+    // 两颗按钮，所以单独构建（普通商品整张卡就是一个按钮）。
+    if (section.kind === 'boost') {
+      list.forEach((item, i) => grid.appendChild(this._buildBoostCard(item, i)));
+      this._shopFresh = false;
+      return;
+    }
+
+    const equippedId = this.store.equipped[section.slot];
+    const stars = this.store.stars;
+
     list.forEach((item, i) => {
       const owned = this.store.isUnlocked(section.category, item.id);
       const equipped = owned && item.id === equippedId;
       const affordable = owned || stars >= item.cost;
+      // 骑手专属：绝招星级决定卡片左下角的「排面徽章」，价格越高星越多
+      const ult = section.thumbKind === 'rider' ? item.fx : null;
 
       const card = document.createElement('button');
       card.className = [
@@ -424,17 +501,23 @@ export class UIController {
         affordable ? '' : 'is-poor',
       ].filter(Boolean).join(' ');
       card.style.setProperty('--i', String(i));
+      if (ult) card.dataset.ult = String(ult.tier);
       // 每件商品自带一块底色：白猫（雪球、花花）落在浅色卡面上会整个糊掉，
       // 底色要按毛色挑，而不是所有卡共用一块白。
       if (item.bg != null) card.style.setProperty('--pet-bg', `#${item.bg.toString(16).padStart(6, '0')}`);
       card.dataset.item = item.id;
       card.disabled = equipped;
       card.setAttribute('aria-label', this._shopAriaLabel(item, owned, equipped, affordable));
-      card.title = item.desc || item.name;
+      card.title = ult
+        ? `${item.desc || item.name} — 绝招：${ult.name}（${ult.tier} 星）`
+        : (item.desc || item.name);
 
       // 缩略图：优先用真 3D 渲染（见 petThumbs.js），拿不到 WebGL 就退剪影。
       // 骑手渲染整辆车 + 骑手，宠物渲染本体 —— 卡片上必须是游戏里会看到的东西。
       const thumb = this.thumbs.render(item, section.thumbKind, this.store.equipped) || null;
+      const ultStars = ult
+        ? Array.from({ length: ult.tier }, () => '<svg class="ic"><use href="#ic-star"/></svg>').join('')
+        : '';
 
       card.innerHTML = `
         <span class="shop-thumb ${section.thumbKind === 'rider' ? 'is-rider' : section.thumbKind === 'bike' ? 'is-bike' : ''}">
@@ -443,9 +526,13 @@ export class UIController {
             : petFallbackSVG(item)}
           ${equipped ? `<span class="shop-flag">${section.slot === 'rider' ? '骑手中' : section.slot === 'bike' ? '骑乘中' : '同行中'}</span>` : ''}
           ${!owned ? '<span class="shop-lock"><svg class="ic"><use href="#ic-lock"/></svg></span>' : ''}
+          ${ult ? `<span class="shop-ult tier-${ult.tier}" title="绝招：${ult.name}">
+            <svg class="ic shop-ult-bolt"><use href="#ic-bolt"/></svg>
+            <span class="shop-ult-stars">${ultStars}</span>
+          </span>` : ''}
         </span>
         <span class="shop-name">${item.name}</span>
-        <span class="shop-breed">${item.breed || ''}</span>
+        <span class="shop-breed">${item.breed || ''}${ult ? ` · ${ult.name}` : ''}</span>
         <span class="shop-cost ${owned ? 'is-owned' : ''}">
           ${owned
             ? `<span class="shop-owned-text">${equipped ? '已换上' : '点我换上'}</span>`
@@ -462,10 +549,177 @@ export class UIController {
   }
 
   _shopAriaLabel(item, owned, equipped, affordable) {
-    if (equipped) return `${item.name} — 已装备`;
-    if (owned) return `${item.name} — 已拥有，点击换上`;
-    if (!affordable) return `${item.name} — 需要 ${item.cost} 颗星星，星星还不够`;
-    return `${item.name} — 花费 ${item.cost} 颗星星解锁`;
+    const ult = item.fx ? `，绝招 ${item.fx.name}（${item.fx.tier} 星）` : '';
+    if (equipped) return `${item.name} — 已装备${ult}`;
+    if (owned) return `${item.name} — 已拥有，点击换上${ult}`;
+    if (!affordable) return `${item.name} — 需要 ${item.cost} 颗星星，星星还不够${ult}`;
+    return `${item.name} — 花费 ${item.cost} 颗星星解锁${ult}`;
+  }
+
+  /**
+   * 加速道具卡片：消耗品不走「解锁 → 换上」那一套，卡片里直接放两颗按钮。
+   *   · 兑换：扣星 + 库存 +1（可反复点，攒着以后用）
+   *   · 使用：库存 -1，开始 15 分钟生效（同一时间只允许一张）
+   */
+  _buildBoostCard(item, i) {
+    const active = this.store.getActiveBoost();
+    const stock = this.store.getBoostStock(item.id);
+    const maxed = stock >= this.store.boostMaxStock;
+    const affordable = this.store.stars >= item.cost;
+    const activeThis = Boolean(active && active.id === item.id);
+    const otherActive = Boolean(active && !activeThis);
+    const usable = !active && stock > 0;
+
+    const card = document.createElement('div');
+    card.className = [
+      'shop-card-item',
+      'boost-card',
+      activeThis ? 'is-equipped' : '',
+      affordable ? '' : 'is-poor',
+    ].filter(Boolean).join(' ');
+    card.dataset.item = item.id;
+    card.style.setProperty('--i', String(i));
+    card.style.setProperty('--boost-color', item.color);
+    if (item.bg != null) card.style.setProperty('--pet-bg', `#${item.bg.toString(16).padStart(6, '0')}`);
+    card.setAttribute('role', 'group');
+    card.setAttribute('aria-label', `${item.name}：${item.desc}`);
+    card.title = item.desc || item.name;
+
+    card.innerHTML = `
+      <span class="shop-thumb is-boost">
+        <span class="boost-art">
+          <svg class="ic boost-bolt"><use href="#ic-bolt"/></svg>
+          <b>${item.short}</b>
+        </span>
+        ${activeThis ? '<span class="shop-flag">生效中</span>' : ''}
+        <span class="boost-duration">${item.minutes} 分钟</span>
+      </span>
+      <span class="shop-name">${item.name}</span>
+      <span class="boost-meta">${this._boostMetaText(item, active, stock)}</span>
+      <span class="boost-actions">
+        <button type="button" class="boost-btn buy" aria-label="兑换一张${item.name}">
+          <svg class="ic"><use href="#ic-star"/></svg><b>${item.cost}</b>
+        </button>
+        <button type="button" class="boost-btn use" aria-label="使用一张${item.name}">使用</button>
+      </span>
+    `;
+
+    const buyBtn = card.querySelector('.buy');
+    const useBtn = card.querySelector('.use');
+    buyBtn.disabled = !affordable || maxed;
+    if (maxed) buyBtn.innerHTML = '<span>已满</span>';
+    useBtn.disabled = !usable;
+    if (activeThis) useBtn.textContent = '生效中';
+    else if (otherActive) useBtn.textContent = '另种中';
+    else if (stock <= 0) useBtn.textContent = '先兑换';
+
+    buyBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this._buyBoost(item, card);
+    });
+    useBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this._useBoost(item, card);
+    });
+
+    return card;
+  }
+
+  /** 卡片中间那行状态：库存 / 正在生效的倒计时 */
+  _boostMetaText(item, active, stock) {
+    if (active && active.id === item.id) {
+      return `生效中 ${formatBoostClock(active.remainMs)}`;
+    }
+    if (active) return `持有 ×${stock}`;
+    if (stock >= this.store.boostMaxStock) return `×${stock}（满）`;
+    if (stock > 0) return `持有 ×${stock}`;
+    return '未兑换';
+  }
+
+  _buyBoost(item, card) {
+    const before = this.store.stars;
+    const res = this.store.buyBoost(item);
+    if (!res.ok) {
+      this.sound.playWrong();
+      if (res.reason === 'not_enough_stars') {
+        this._shopToast(`还差 ${Math.max(0, item.cost - before)} 颗星星`, null);
+      } else if (res.reason === 'full') {
+        this._shopToast(`最多囤 ${this.store.boostMaxStock} 张，先用一张吧`, null);
+      }
+      this._nope(card);
+      return;
+    }
+
+    this.sound.playCorrect(2);
+    this._shopToast(`兑到 1 张${item.name}！`, null, 'pet', 'win');
+    this.renderShopGrid();
+    this.renderShopWallet();
+    this.renderShopTabs();
+    this.animateStat('home-stars', this.store.stars, 'star-bank');
+    this.refreshBoostUI();
+  }
+
+  _useBoost(item, card) {
+    const res = this.store.useBoost(item);
+    if (!res.ok) {
+      this.sound.playWrong();
+      this._shopToast(
+        res.reason === 'active' ? '另一种加速还在生效，等它结束再用' : '还没有库存，先兑换一张',
+        null,
+      );
+      this._nope(card);
+      return;
+    }
+
+    // 加速启动用「疾风加速」的同一段音效 —— 孩子已经知道那代表「要变快了」
+    this.sound.playBoostPad();
+    this._shopToast(`${item.name} 生效，${item.minutes} 分钟后消失`, null, 'pet', 'win');
+    // 生效状态变了，refreshBoostUI 会把整格重画（按钮/标记一起更新）
+    this.refreshBoostUI();
+    this.renderShopTabs();
+    this.renderShopWallet();
+  }
+
+  _nope(el) {
+    if (!el) return;
+    el.classList.remove('nope');
+    void el.offsetWidth;
+    el.classList.add('nope');
+  }
+
+  /**
+   * 限时加速每秒一次的轻量刷新：首页徽章、HUD chip、商店卡片倒计时。
+   * 不重建整架商店 —— 只改正在生效那一张的剩余时间；
+   * 生效状态切换（开始 / 过期）时才重画一次，让按钮和标记跟上。
+   */
+  refreshBoostUI() {
+    const active = this.store.getActiveBoost();
+    const id = active ? active.id : null;
+    const text = active ? `${formatMul(active.mul)}× ${formatBoostClock(active.remainMs)}` : '';
+    const changed = id !== this._lastBoostId;
+    this._lastBoostId = id;
+
+    if (this.el.homeBoost) {
+      this.el.homeBoost.classList.toggle('hidden', !active);
+      if (active && this.el.homeBoostText) this.el.homeBoostText.textContent = text;
+    }
+    if (this.el.boostChip) {
+      this.el.boostChip.classList.toggle('hidden', !active);
+      if (active && this.el.hudBoost) this.el.hudBoost.textContent = text;
+    }
+
+    const shopOpen = !document.getElementById('shop-overlay')?.classList.contains('hidden');
+    if (shopOpen && this.shopTab === 'prop') {
+      if (changed) {
+        this.renderShopGrid();
+      } else if (active) {
+        document.querySelectorAll('.boost-card').forEach((card) => {
+          if (card.dataset.item !== id) return;
+          const meta = card.querySelector('.boost-meta');
+          if (meta) meta.textContent = `生效中 ${formatBoostClock(active.remainMs)}`;
+        });
+      }
+    }
   }
 
   /**
@@ -500,6 +754,10 @@ export class UIController {
 
     // 立即生效：3D 骑手旁的伴飞模型同步换掉，首页就是活预览
     this.world3d.setEquipped(this.store.equipped);
+
+    // 骑手换装后，关店时在首页放一次完整绝招 —— 「买了就秀」，
+    // 让孩子一眼看到这笔星星买到了什么排面。
+    if (section.slot === 'rider' && item.fx) this._pendingUltId = item.id;
 
     // 商店内部只重画卡片与钱包，不整页刷新首页（那会重播所有数字动画）
     this.renderShopGrid();
@@ -543,13 +801,17 @@ export class UIController {
   }
 
   /** 打开暂停弹窗，并把本局实时数据填进去 */
-  showPause() {
+  showPause({ duel = false } = {}) {
     const ov = this.el.pauseOverlay;
     if (!ov) return;
     const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
-    set('pause-progress', this.el.hudProgress?.textContent || '');
-    set('pause-clock', this.el.hudClock?.textContent || '0:00.0');
-    set('pause-stars', this.el.hudStars?.textContent || '0');
+    // 双人对战没有单一的「星级 / 进度」，直接收掉统计行，只留继续与退出。
+    ov.querySelector('.pause-card')?.classList.toggle('is-duel', duel);
+    if (!duel) {
+      set('pause-progress', this.el.hudProgress?.textContent || '');
+      set('pause-clock', this.el.hudClock?.textContent || '0:00.0');
+      set('pause-stars', this.el.hudStars?.textContent || '0');
+    }
     ov.classList.remove('hidden');
   }
 
@@ -565,25 +827,25 @@ export class UIController {
     this.refreshShopDot();
     this.animateStat('home-mastered', this.store.getMasteredCount(), 'word-bank');
     this.refreshMistakePill();
+    this.refreshEndlessBest();
+    this.refreshBoostUI(); // 首页顶栏的限时加速徽章
     this.renderBankPills(); // 内含考试切换器 + 档位药丸
     this.renderWorldPills();
-    this.refreshRaceModeUI();
+    this.renderSpeedPills();
   }
 
-  refreshRaceModeUI() {
-    const mode = this.store.raceMode;
-    const wrap = document.getElementById('home-mode-switch');
-    if (wrap) {
-      wrap.querySelectorAll('.mode-pill').forEach((btn) => {
-        const active = btn.dataset.mode === mode;
-        btn.classList.toggle('active', active);
-        btn.setAttribute('aria-pressed', String(active));
-      });
-    }
-    const playBtnSpan = document.querySelector('#btn-play span');
-    if (playBtnSpan) {
-      playBtnSpan.textContent = mode === 'race' ? '出发竞速！' : '出发骑行！';
-    }
+  /** 挑战模式入口的副标题：有纪录显示最远题数，否则说明规则 */
+  refreshEndlessBest() {
+    const el = document.getElementById('endless-best');
+    if (!el) return;
+    const best = this.store.getEndlessBest?.() || 0;
+    // 走满 100 题就是通关：副标题直接写「已通关」，别让「最远 100 / 100」这种
+    // 数字读起来像还没走完。
+    el.textContent = best >= ENDLESS_QUESTIONS
+      ? `已通关 · ${ENDLESS_QUESTIONS} 题`
+      : best > 0
+        ? `最远 ${best} / ${ENDLESS_QUESTIONS} 题`
+        : `${ENDLESS_QUESTIONS} 题 · 3 条命 · 路上捡生命`;
   }
 
   /**
@@ -707,6 +969,8 @@ export class UIController {
     document.getElementById('home-total').textContent = String(this.store.examWords.length);
     this.animateStat('home-mastered', this.store.getMasteredCount(), 'word-bank');
     this.refreshMistakePill();
+    // 挑战纪录也是按考试分开的：切考试后「最远纪录」要跟着换
+    this.refreshEndlessBest();
   }
 
   /**
@@ -748,36 +1012,102 @@ export class UIController {
     });
   }
 
-  startSelectedRide(opts) {
+  /**
+   * 首页速度档：1 档慢骑 / 2 档标准 / 3 档快骑。
+   * 只有单人（含挑战模式）生效；双人对战固定 2 档，保证两边速度一致。
+   * 选中值写进存档，下一局开局时由引擎读取。
+   */
+  renderSpeedPills() {
+    const wrap = document.getElementById('home-speed-pills');
+    if (!wrap) return;
+    wrap.innerHTML = '';
+    const selected = this.store.speed;
+
+    SPEED_TIERS.forEach((t) => {
+      const active = t.id === selected;
+      const btn = document.createElement('button');
+      btn.className = `speed-pill${active ? ' active' : ''}`;
+      btn.dataset.speed = t.id;
+      btn.setAttribute('role', 'radio');
+      btn.setAttribute('aria-checked', String(active));
+      btn.setAttribute('aria-label', `${t.name} ${t.label}：${t.desc}`);
+      btn.title = t.desc;
+      btn.innerHTML = `<b>${t.level}</b><span>${t.label}</span>`;
+      btn.addEventListener('click', () => {
+        if (this.store.speed === t.id) return;
+        this.sound.unlock();
+        this.sound.playClick();
+        this.store.setSpeed(t.id);
+        this.renderSpeedPills();
+      });
+      wrap.appendChild(btn);
+    });
+  }
+
+  startSelectedRide(opts = {}) {
     const w = WORLDS.find((x) => x.id === this.store.worldId) || WORLDS[0];
     this.sound.unlock();
     this.sound.playClick();
     this.lastPlayedWorld = w;
+    // 记住这次是普通局还是 PK，结算页的「再骑一局 / 换个场景」要沿用
+    this.lastStartOpts = { ...opts };
     this.handlers.onStartWorld(w, opts);
   }
 
   showCountdown(text) {
     const ov = this.el.countdownOverlay;
+    const hint = this.el.countdownHint;
     if (!text) {
-      ov.classList.add('hidden');
+      ov?.classList.add('hidden');
+      hint?.classList.add('hidden');
       return;
     }
-    ov.classList.remove('hidden');
-    this.el.countdownText.textContent = text;
+    ov?.classList.remove('hidden');
+    if (this.el.countdownText) this.el.countdownText.textContent = text;
+    // 单人倒计时在数字下补一句操作说明；对战用的是 DuelUI 自己的倒计时，
+    // 不经过这里，所以不会出现这行。
+    hint?.classList.remove('hidden');
   }
 
   setQuestion(q, num, total, isBoss = false) {
     const card = this.el.promptCard;
+    const isListen = q.mode === 'listen_zh';
     card.classList.remove('boss', 'mode-listen', 'mode-spell');
+    card.classList.toggle('listen-card', isListen);
     if (isBoss) card.classList.add('boss');
-    if (q.mode === 'listen_zh') card.classList.add('mode-listen');
+    if (isListen) card.classList.add('mode-listen');
     if (q.mode === 'spell_gap') card.classList.add('mode-spell');
 
+    // 普通 / 挑战模式都有确定的总题量：一律显示「第几题 / 共几题」
     this.el.hudProgress.textContent = `${num} / ${total}`;
-    this.el.promptModeTag.textContent = isBoss ? `终点冲刺 · ${q.modeTag}` : q.modeTag;
-    this.el.promptMain.textContent = q.promptMain;
 
-    const subText = q.promptSub || (isBoss ? '最后一题，全速冲线！' : '');
+    // 听音题：卡片里不出现任何说明文字，只留一个会呼吸的耳机图标。
+    // 「听发音，选中文」这类提示对已经看到喇叭的孩子是废话，
+    // 大字还会压住题卡、抢走对赛道的注意力。
+    const tag = this.el.promptModeTag;
+    tag.classList.toggle('icon-only', isListen);
+    // 听音题连模式标签也收起：主体已经有一个大耳机图标，再放一个小耳机只是重复
+    tag.classList.toggle('tag-hidden', isListen);
+    if (isListen) {
+      tag.innerHTML = '<svg class="ic"><use href="#ic-ear"/></svg>';
+      tag.setAttribute('aria-label', isBoss ? '终点冲刺 · 听音辨义' : '听音辨义');
+    } else {
+      tag.textContent = isBoss ? `终点冲刺 · ${q.modeTag}` : q.modeTag;
+      tag.removeAttribute('aria-label');
+    }
+
+    if (isListen) {
+      this.el.promptMain.style.fontSize = '';
+      this.el.promptMain.innerHTML = `
+        <span class="listen-badge" role="img" aria-label="听发音，选中文">
+          <svg class="ic listen-ic"><use href="#ic-ear"/></svg>
+        </span>`;
+    } else {
+      this.el.promptMain.textContent = q.promptMain;
+    }
+
+    // 听音题不再显示副标题（连 Boss 的「全速冲线」也不显示）
+    const subText = isListen ? '' : (q.promptSub || (isBoss ? '最后一题，全速冲线！' : ''));
     if (subText) {
       this.el.promptSub.textContent = subText;
       this.el.promptSub.classList.remove('sub-off');
@@ -836,6 +1166,9 @@ export class UIController {
     if (!el) return;
     el.style.fontSize = '';
 
+    // 听音题卡片里是图标不是文字，字号自适应没有意义（还会把图标缩掉）
+    if (this.el.promptCard?.classList.contains('mode-listen')) return;
+
     // 尚未布局（不在 HUD 上）时量出来全是 0，跳过，下次布局后再量
     if (!el.clientWidth) return;
 
@@ -849,21 +1182,35 @@ export class UIController {
     }
   }
 
-  showRideTip() {
+  showRideTip(text) {
     const tip = document.getElementById('ride-tip');
     if (!tip) return;
+    const custom = typeof text === 'string' && text.length > 0;
+    tip.textContent = custom
+      ? text
+      : '← → 换道 · 空格/上滑跳过栏与障碍 · 障碍也能换道绕开 · R 重听';
     tip.classList.remove('hidden');
     clearTimeout(this.rideTipTimer);
-    this.rideTipTimer = setTimeout(() => tip.classList.add('hidden'), 5000);
+    // 挑战模式的提示多一句规则，多留一会儿让人读完
+    this.rideTipTimer = setTimeout(() => tip.classList.add('hidden'), custom ? 6500 : 5000);
   }
 
   updateHud(hud) {
     // 进度只在题号变化时写 DOM（每帧写会打断滚动动画、也浪费排版）
+    // 挑战模式有固定的 100 题上限，和普通局一样显示「N / M」
     const progText = `${hud.qNum} / ${hud.qTotal}`;
     if (this._lastProg !== progText) {
       this._lastProg = progText;
       this.el.hudProgress.textContent = progText;
     }
+
+    // 挑战模式的生命 chip：只在 endless 模式出现；数字变化时红/金闪一下
+    const endless = Boolean(hud.endless);
+    if (this._lastEndless !== endless) {
+      this._lastEndless = endless;
+      this.el.lifeChip?.classList.toggle('hidden', !endless);
+    }
+    if (endless) this._updateLives(hud.lives);
 
     // 星星 / 连击：只在数值增加时闪一下，避免每帧重播动画
     this._pulseOnIncrease(this.el.hudStars, hud.stars, { duration: 420, showDelta: true });
@@ -927,54 +1274,29 @@ export class UIController {
       this.el.speedLines.classList.toggle('active', Boolean(hud.boosted));
     }
 
-    // 实时 4 人竞速大赛赛况条
-    const raceBar = document.getElementById('hud-race-bar');
-    if (raceBar) {
-      if (hud.race) {
-        raceBar.classList.remove('hidden');
-        const rankPill = document.getElementById('hud-race-rank');
-        const rankText = document.getElementById('hud-race-rank-text');
-        const sprintTag = document.getElementById('hud-race-sprint');
-        const dotsWrap = document.getElementById('hud-race-dots');
-        if (rankText && this._lastRaceRank !== hud.race.rank) {
-          this._lastRaceRank = hud.race.rank;
-          rankText.textContent = `第 ${hud.race.rank} 名`;
-          if (rankPill) {
-            rankPill.classList.toggle('is-first', hud.race.rank === 1);
-            rankPill.classList.toggle('is-behind', hud.race.rank >= 3);
-          }
-        }
-        if (sprintTag) {
-          sprintTag.classList.toggle('hidden', !hud.race.finalSprint);
-        }
-        if (dotsWrap) {
-          if (!this._raceDotEls) {
-            this._raceDotEls = new Map();
-            dotsWrap.innerHTML = '';
-            hud.race.racers.forEach((r) => {
-              const dot = document.createElement('div');
-              dot.className = `race-dot ${r.isPlayer ? 'is-player' : 'is-bot'}`;
-              dot.style.setProperty('--r-color', r.colorHex);
-              dot.innerHTML = `<span class="race-dot-lbl">${r.shortName}</span>`;
-              dotsWrap.appendChild(dot);
-              this._raceDotEls.set(r.id, dot);
-            });
-          }
-          hud.race.racers.forEach((r) => {
-            const dot = this._raceDotEls.get(r.id);
-            if (!dot) return;
-            const pct = Math.min(96, Math.max(2, r.ratio * 94 + 2));
-            dot.style.left = `${pct}%`;
-            dot.classList.toggle('is-boost', Boolean(r.boosting));
-            dot.style.zIndex = r.isPlayer ? '6' : String(5 - (r.rank || 2));
-          });
-        }
-      } else {
-        raceBar.classList.add('hidden');
-        this._raceDotEls = null;
-        this._lastRaceRank = null;
-      }
-    }
+  }
+
+  /**
+   * 挑战模式的生命数字：变化时整颗 chip 变色闪一下。
+   * 下降（撞掉一条命）和上升（捡到心）方向相反，不能共用同一种庆祝。
+   */
+  _updateLives(value) {
+    const el = this.el.hudLives;
+    if (!el) return;
+    const next = Math.max(0, Number(value) || 0);
+    const prev = el.dataset.val === undefined ? null : Number(el.dataset.val);
+    el.dataset.val = String(next);
+    const chip = this.el.lifeChip;
+    // 只剩 1 条命时让心形呼吸：这是「再错一次就结束」的唯一提示
+    chip?.classList.toggle('is-low', next <= 1);
+    if (prev === next) return;
+    el.textContent = String(next);
+    if (prev === null || !chip) return;
+    chip.classList.remove('is-up', 'is-down');
+    void chip.offsetWidth;
+    chip.classList.add(next > prev ? 'is-up' : 'is-down');
+    clearTimeout(chip._lifeTimer);
+    chip._lifeTimer = setTimeout(() => chip.classList.remove('is-up', 'is-down'), 700);
   }
 
   /**
@@ -1060,13 +1382,28 @@ export class UIController {
     el._rollRaf = requestAnimationFrame(step);
   }
 
-  showFeedback({ correct, title, detail }) {
+  /**
+   * 答题/撞击反馈胶囊。
+   *
+   * 撞栏、撞障碍、超时都走这里（飘字只留给加分）：一条短句 + 图标 + 一句
+   * 可选的操作提示。以前「错」有三种外观（飘长句 / 另一套横幅 / 无），
+   * 玩家得重新学一次才知道是什么意思。
+   *
+   * @param {object} fb
+   * @param {boolean} fb.correct
+   * @param {'hit'|'time'} [fb.tone]  撞（暗红 + 屏幕边缘闪）/ 超时（琥珀）
+   * @param {string} [fb.icon]        主题图标（bolt 撞、stopwatch 超时）
+   * @param {string} fb.title         短句，≤6 个字
+   * @param {string} [fb.detail]      第二行说明，空则收起
+   */
+  showFeedback({ correct, title, detail = '', tone = '', icon = '' }) {
     const banner = this.el.feedbackBanner;
-    banner.classList.remove('hidden', 'wrong', 'right');
+    banner.classList.remove('hidden', 'wrong', 'right', 'tone-hit', 'tone-time');
     banner.classList.add(correct ? 'right' : 'wrong');
+    if (tone) banner.classList.add(`tone-${tone}`);
     // 色觉障碍友好：保留有魅力的庆祝表情（Appeal），同时叠加 ✓/✗ 图标，
     // 使「对/错」在灰度或色盲下依然可辨——不依赖颜色单一通道。
-    const fbIcon = correct ? 'ic-star' : 'ic-leaf';
+    const fbIcon = correct ? 'ic-star' : (icon || 'ic-bolt');
     this.el.feedbackEmoji.innerHTML = `<svg class="ic"><use href="#${fbIcon}"/></svg>`;
     // ✓/✗ 用矢量图标（与全站图标系统一致），不依赖 emoji 字体渲染
     const mark = correct ? 'ic-check' : 'ic-cross';
@@ -1074,11 +1411,110 @@ export class UIController {
     this.el.feedbackMark.className = `feedback-mark ${correct ? 'ok' : 'no'}`;
     this.el.feedbackTitle.textContent = title;
     this.el.feedbackDetail.textContent = detail;
+    this.el.feedbackDetail.classList.toggle('is-none', !detail);
+
+    // 撞击的第二通道：屏幕边缘闪一下。只用文字说「撞了」太慢，
+    // 孩子先看到画面红了，再读到字。
+    if (!correct && tone === 'hit') this.showImpactFlash();
+
+    // 撞击会把本题计时清零（可以重新想）：让计时条亮一下，
+    // 孩子才看得出「时间回来了」，而不是以为进度条出了 bug。
+    if (!correct && this.el.gateFill) {
+      const fill = this.el.gateFill;
+      fill.classList.remove('refill');
+      void fill.offsetWidth;
+      fill.classList.add('refill');
+    }
 
     clearTimeout(this.feedbackTimer);
     this.feedbackTimer = setTimeout(() => {
       banner.classList.add('hidden');
-    }, correct ? 1400 : 2100);
+    }, correct ? 1400 : (detail ? 1800 : 1300));
+  }
+
+  /** 撞击时屏幕边缘的一次暗红脉冲（solo 专用：对战分屏下两边会互相干扰） */
+  showImpactFlash() {
+    const flash = this.el.impactFlash;
+    if (!flash) return;
+    // 防连闪（WCAG 2.3.1）：连续撞栏时最多 1.6 次/秒。
+    // 不加冷却的话，快速连撞会让边缘红脉冲变成频闪。
+    const now = performance.now();
+    if (now - (this._lastFlash || 0) < 650) return;
+    this._lastFlash = now;
+    flash.classList.remove('is-on');
+    void flash.offsetWidth;
+    flash.classList.add('is-on');
+    clearTimeout(this.impactFlashTimer);
+    this.impactFlashTimer = setTimeout(() => flash.classList.remove('is-on'), 420);
+  }
+
+  /** 完整绝招的名字横幅：一颗闪电 + 星级 + 绝招名，1.1 秒后自动消失 */
+  showUltimateBanner(fx) {
+    if (!fx) return;
+    const layer = document.getElementById('fx-layer');
+    if (!layer) return;
+    const tier = Math.max(1, Math.min(5, fx.tier || 1));
+    const color = `#${(fx.accent || 0xffffff).toString(16).padStart(6, '0')}`;
+    const el = document.createElement('div');
+    el.className = `ult-banner tier-${tier}`;
+    el.style.setProperty('--ult-color', color);
+    const stars = Array.from({ length: tier }, () => '<svg class="ic"><use href="#ic-star"/></svg>').join('');
+    el.innerHTML = `
+      <span class="ult-banner-kicker">
+        <svg class="ic"><use href="#ic-bolt"/></svg>
+        绝招
+      </span>
+      <span class="ult-banner-name">${fx.name}</span>
+      <span class="ult-banner-stars">${stars}</span>
+    `;
+    layer.appendChild(el);
+    setTimeout(() => el.remove(), 1150);
+  }
+
+  /**
+   * 完整绝招的屏幕染色。3 星起才有，5 星最亮也只到 18%：
+   * 题卡必须始终可读，而且不参与任何玩法。
+   */
+  showUltimateFlash(fx) {
+    if (!fx) return;
+    // 对战分屏：两边同时闪会互相干扰，直接不放屏幕层
+    if (document.body.classList.contains('is-duel')) return;
+    if (this.store.reducedMotion || document.documentElement.classList.contains('reduce-motion')) return;
+    const flash = document.getElementById('ult-flash');
+    if (!flash) return;
+    const now = performance.now();
+    // WCAG 2.3.1：屏幕闪光最多约 1 次/秒
+    if (now - (this._lastUltFlash || 0) < 900) return;
+    const tier = Math.max(1, Math.min(5, fx.tier || 1));
+    if (tier < 3) return;
+    this._lastUltFlash = now;
+    const color = `#${(fx.flash || fx.accent || 0xffffff).toString(16).padStart(6, '0')}`;
+    flash.style.setProperty('--ult-color', color);
+    flash.style.setProperty('--ult-alpha', String([0, 0, 0, 0.1, 0.14, 0.18][tier]));
+    flash.classList.remove('is-on');
+    void flash.offsetWidth;
+    flash.classList.add('is-on');
+    clearTimeout(this._ultFlashTimer);
+    this._ultFlashTimer = setTimeout(() => flash.classList.remove('is-on'), 360);
+
+    // 3 星起再叠一层漫画放射线：屏幕级的「放大了」，比单纯染色烈得多
+    const lines = document.getElementById('ult-lines');
+    if (lines && tier >= 3) {
+      lines.style.setProperty('--ult-color', color);
+      lines.style.setProperty('--ult-lines-alpha', String([0, 0, 0, 0.34, 0.42, 0.5][tier]));
+      lines.classList.remove('is-on');
+      void lines.offsetWidth;
+      lines.classList.add('is-on');
+      clearTimeout(this._ultLinesTimer);
+      this._ultLinesTimer = setTimeout(() => lines.classList.remove('is-on'), 600);
+    }
+  }
+
+  /** 引擎回调：连击/冲刺门的完整绝招 —— 横幅 + 屏幕层 */
+  onUltimate(fx, isBoss) {
+    if (!fx) return;
+    this.showUltimateBanner(fx, isBoss);
+    this.showUltimateFlash(fx);
   }
 
   showFloatingText(text, color = '#ffd166') {
@@ -1087,39 +1523,44 @@ export class UIController {
     el.className = 'float-pop';
     el.style.color = color;
     el.textContent = text;
-    // 长句（「撞上了！换条道再跳」/ 超车提示）不往上飘，且新提示替换旧长句避免文字叠印
-    if (text.length > 8) {
-      fx.querySelectorAll('.float-pop--long').forEach((n) => n.remove());
-      el.classList.add('float-pop--long');
-    }
+    // 长句（「撞上了！换条道再跳」）不往上飘：上飘会撞进题卡被糊掉，
+    // 而且长句本来就该停住让人读完。短的加分飘字保持原来的抛物线。
+    if (text.length > 8) el.classList.add('float-pop--long');
     fx.appendChild(el);
     setTimeout(() => el.remove(), text.length > 8 ? 1500 : 1100);
   }
 
   showResult(res) {
     this.lastPlayedWorld = res.worldCfg;
+    const endless = Boolean(res.endless);
 
-    if (res.playerRank) {
-      this.el.resultTitle.textContent =
-        res.playerRank === 1
-          ? '🏆 竞速总冠军！无人能挡！'
-          : res.playerRank === 2
-            ? '🥈 亚军冲线！差一点夺冠！'
-            : res.playerRank === 3
-              ? '🥉 季军完赛！继续加油！'
-              : '冲过终点！下次反超他们！';
+    document.querySelector('.result-card')?.classList.remove('is-duel');
+    this.renderDuelResult(null);
+
+    if (endless) {
+      // 挑战模式的主指标不是星级，而是「走到第几题」（100 题走满 = 通关）
+      const answered = res.totalQuestions ?? 0;
+      const best = res.endlessBest || {};
+      const newRecord = Boolean(best.isBest && best.prevBest > 0);
+      this.el.resultTitle.textContent = res.challengeClear
+        ? `挑战成功！${res.totalQuestions ?? ENDLESS_QUESTIONS} 题全部走完`
+        : newRecord
+          ? `新纪录！走到第 ${answered} 题`
+          : `走到第 ${answered} 题`;
+      this.el.resultEndless?.classList.remove('hidden');
+      this.renderEndless(res);
     } else {
-      this.el.resultTitle.textContent =
-        res.ratingStars === 3 ? '太棒啦！满星通关！' : res.ratingStars === 2 ? '表现超赞！' : '顺利完成！';
+      this.el.resultTitle.textContent = res.ratingStars === 3
+        ? '太棒啦！满星通关！'
+        : res.ratingStars === 2 ? '表现超赞！' : '顺利完成！';
+      this.el.resultEndless?.classList.add('hidden');
     }
 
     if (this.el.resStarBreakdown) {
-      const bonusTxt = res.raceBonusStars ? ` · 竞速奖 +${res.raceBonusStars} ⭐` : '';
-      this.el.resStarBreakdown.textContent = `答题 +${res.answerStars ?? 0} ⭐ · 赛道 +${res.roadStars ?? 0} ⭐${bonusTxt}`;
+      this.el.resStarBreakdown.textContent = `答题 +${res.answerStars ?? 0} ⭐ · 赛道 +${res.roadStars ?? 0} ⭐`;
     }
 
-    this.renderPodium(res.racePodium, res.raceBonusStars, res.overtakeCount);
-    this.renderRank(res.rank);
+    this.renderRank(endless ? null : res.rank);
     this.renderMistakes(res.history || []);
 
     if (this.el.resTime) {
@@ -1129,48 +1570,87 @@ export class UIController {
     this.showScreen('result');
     this.playResultAnimations(res);
 
-    // 夺冠或破纪录放烟花！
-    if (res.playerRank === 1 || (res.rank && res.rank.isBest && res.rank.total > 1)) this.fireworks.play();
+    // 破纪录才放烟花（首局不放：人人都是第一的时候烟花就不值钱了）。
+    // 挑战模式走满 100 题必须庆祝 —— 那是通关，不是「又刷了个纪录」。
+    const celebrate = endless
+      ? Boolean(res.challengeClear || (res.endlessBest?.isBest && res.endlessBest?.prevBest > 0))
+      : Boolean(res.rank && res.rank.isBest && res.rank.total > 1);
+    if (celebrate) this.fireworks.play();
     else this.fireworks.stop();
   }
 
-  renderPodium(podium, bonusStars, overtakeCount) {
-    const box = document.getElementById('result-podium');
-    const list = document.getElementById('podium-list');
-    const bonusEl = document.getElementById('podium-bonus');
-    const headline = document.getElementById('podium-headline');
-    if (!box || !list) return;
-    if (!podium || !podium.length) {
+  /** 挑战模式结算三格：完成题数 / 答对 / 最远纪录 */
+  renderEndless(res) {
+    const best = res.endlessBest || {};
+    if (this.el.reSurvived) this.el.reSurvived.textContent = String(res.totalQuestions ?? 0);
+    if (this.el.reCorrect) this.el.reCorrect.textContent = String(res.correctCount ?? 0);
+    if (this.el.reBest) {
+      this.el.reBest.textContent = String(best.best ?? res.totalQuestions ?? 0);
+      this.el.reBest.classList.toggle('is-new', Boolean(best.isBest && best.prevBest > 0));
+    }
+  }
+
+  /**
+   * 双人对战结算：两侧各一行（用时 · 完成/进度），胜者高亮。
+   * 单人结算只走 showResult；这里单独一套，避免星级与个人榜在对战里出现。
+   */
+  showDuelResult(result) {
+    const players = result?.players || [];
+    const winner = players[result?.winner] || players[0];
+
+    document.querySelector('.result-card')?.classList.add('is-duel');
+    this.el.resultEndless?.classList.add('hidden');
+    this.el.resultTitle.textContent = `${winner?.name || '玩家 1'} 获胜！`;
+    this.el.resultStarsRow.innerHTML = '';
+    if (this.el.resCorrect) this.el.resCorrect.textContent = `${winner?.correct ?? 0} / ${winner?.total ?? 0}`;
+    const points = document.getElementById('res-points-num');
+    if (points) points.textContent = '+0';
+    if (this.el.resStarBreakdown) {
+      this.el.resStarBreakdown.textContent = `共 ${result?.count ?? 0} 题 · 同一套题，两边顺序不同`;
+    }
+    if (this.el.resTime) {
+      this.el.resTime.textContent = formatClockMs(winner?.timeMs || 0);
+    }
+
+    this.renderDuelResult(result);
+    this.renderRank(null);
+    this.renderMistakes([]);
+
+    this.showScreen('result');
+    const card = document.querySelector('.result-card');
+    if (card) {
+      card.classList.remove('result-in');
+      void card.offsetWidth;
+      card.classList.add('result-in');
+    }
+    this.fireworks.play();
+  }
+
+  renderDuelResult(result) {
+    const box = this.el.resultDuel;
+    const body = this.el.duelResultBody;
+    if (!box || !body) return;
+    if (!result || !result.players?.length) {
       box.classList.add('hidden');
-      list.innerHTML = '';
+      body.innerHTML = '';
       return;
     }
     box.classList.remove('hidden');
-    if (headline) {
-      headline.textContent = overtakeCount > 0 ? `竞速大赛总榜 · 反超 ${overtakeCount} 次` : '竞速大赛总榜';
-    }
-    if (bonusEl) {
-      if (bonusStars > 0) {
-        bonusEl.textContent = `名次奖金 +${bonusStars}★`;
-        bonusEl.classList.remove('hidden');
-      } else {
-        bonusEl.classList.add('hidden');
-      }
-    }
-    const medals = ['🥇', '🥈', '🥉', '#4'];
-    list.innerHTML = '';
-    podium.forEach((r) => {
-      const li = document.createElement('li');
-      li.className = `podium-row ${r.isPlayer ? 'is-player' : ''} rank-${r.rank}`;
+
+    const frag = document.createDocumentFragment();
+    for (const p of result.players) {
+      const li = document.createElement('div');
+      const isWin = p.side === result.winner;
+      li.className = `duel-row${isWin ? ' is-winner' : ''}`;
       li.innerHTML = `
-        <span class="podium-rank">${medals[r.rank - 1] || `#${r.rank}`}</span>
-        <span class="podium-dot" style="background:${r.colorHex}"></span>
-        <span class="podium-name">${r.name}${r.isPlayer ? '（你）' : ''}</span>
-        <span class="podium-veh">${r.vehicleName}</span>
-        <span class="podium-time">${formatClockMs(r.finishTimeMs)}</span>
+        <span class="dr-flag">${isWin ? '🏆' : ''}</span>
+        <span class="dr-name"><span class="dr-dot" style="--c:${p.side === 0 ? '#38b6ff' : '#ff9f1c'}"></span>${p.name}</span>
+        <span class="dr-time">${p.finished ? formatClockMs(p.timeMs) : `${p.progress}/${p.total} 题`}</span>
+        <span class="dr-sub">${p.finished ? '完成' : '未完成'}</span>
       `;
-      list.appendChild(li);
-    });
+      frag.appendChild(li);
+    }
+    body.replaceChildren(frag);
   }
 
   /**
@@ -1195,7 +1675,9 @@ export class UIController {
     box.classList.toggle('is-best', hero);
     this.el.rankLabel.textContent = hero ? '刷新纪录！' : '速度排名';
     this.el.rankPos.textContent = `#${rank.rank}`;
-    this.el.rankOf.textContent = `共 ${rank.total} 局`;
+    // 排行榜按速度档分开（1 档不能和 3 档比耗时），这里把档位说清楚
+    const tierName = rank.speed === 'legacy' ? '旧纪录' : getSpeedTier(rank.speed).name;
+    this.el.rankOf.textContent = `共 ${rank.total} 局 · ${tierName}`;
     this.el.rankBest.textContent =
       rank.best != null ? `最快 ${formatClockMs(rank.best)}` : '首局纪录';
     // 冠军用奖杯、其余用奖牌：形状差异让「第几名」不靠颜色也能看懂

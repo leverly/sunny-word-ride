@@ -149,6 +149,28 @@ export class SoundManager {
     this._tone(1046.5 * mul, 0.28, 'sine', 0.12, 0.22);
   }
 
+  /**
+   * 绝招音效：一声上滑 + 一串越贵越厚的和弦。
+   * 和 playCorrect 同时响，所以音量压得比答对音更低，避免糊成一片。
+   */
+  playUltimate(tier = 1) {
+    const t = Math.max(1, Math.min(5, tier));
+    // 起手：短促上滑（像能量聚拢）
+    this._tone(220 + t * 30, 0.16, 'triangle', 0.08, 0, 660 + t * 90);
+    // 和弦：3 星起加一颗，5 星满 5 颗；越贵越亮但不刺耳
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+    const count = 2 + t;
+    for (let i = 0; i < count; i++) {
+      this._tone(
+        notes[i % notes.length],
+        0.18 + i * 0.015,
+        i > 2 ? 'sine' : 'triangle',
+        0.07,
+        0.1 + i * 0.045,
+      );
+    }
+  }
+
   playWrong() {
     // Gentle, non-scary wooden boop-boop（禁用刺耳蜂鸣/报警音）
     this._tone(330, 0.14, 'sine', 0.13, 0, 260);
@@ -172,6 +194,26 @@ export class SoundManager {
   playConeJump() {
     this._tone(659, 0.1, 'sine', 0.14, 0);
     this._tone(988, 0.16, 'triangle', 0.14, 0.07);
+  }
+
+  /** 宠物发射冰冻光圈：一声上滑的冰晶「叮——」 */
+  playFreezeCast() {
+    this._tone(880, 0.16, 'sine', 0.13, 0, 1560);
+    this._tone(1320, 0.22, 'triangle', 0.08, 0.06, 1760);
+  }
+
+  /** 冰环命中：先闷一下（冻结的重量）再脆一下（冰裂），高频音量压得很低 */
+  playFreezeHit() {
+    this._tone(300, 0.2, 'sine', 0.13, 0, 150);
+    this._tone(1600, 0.1, 'triangle', 0.06, 0.04);
+    this._tone(2100, 0.26, 'sine', 0.05, 0.1, 900);
+  }
+
+  /** 挑战模式捡到生命：温暖的三连上行，和星星的清脆声区分开 */
+  playLife() {
+    this._tone(587.33, 0.12, 'triangle', 0.15, 0);
+    this._tone(783.99, 0.12, 'triangle', 0.14, 0.08);
+    this._tone(1174.66, 0.2, 'sine', 0.09, 0.16);
   }
 
   playCountdown(go = false) {

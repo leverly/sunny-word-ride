@@ -635,6 +635,142 @@ export function buildHeroHead(riderCfg) {
 }
 
 /**
+ * 价格档的「精细度」：3 星起加金属扣，4 星加金色肩线与腰扣，
+ * 5 星再加悬浮宝石和领口描边。只加小件、不改剪影，
+ * 让贵角色的「做工」明显更细，而不是堆成圣诞树。
+ */
+export function buildHeroPremium(riderCfg, riderGroup) {
+  const tier = riderCfg.fx?.tier || 1;
+  if (tier < 3) return;
+
+  const accent = riderCfg.fx?.accent ?? 0xffd166;
+  const goldMat = glossMat(0xffd166, { metalness: 0.75, roughness: 0.22 });
+  const silverMat = glossMat(0xdfe6f0, { metalness: 0.7, roughness: 0.25 });
+
+  // 3★ 起：胸前一颗小宝石扣（不是大徽章，只是「做工」）
+  ball(riderGroup, {
+    r: 0.035, color: accent, pos: [0, 0.50, -0.30],
+    scale: [1, 1.15, 0.45],
+    gloss: { metalness: 0.5, roughness: 0.15 },
+    emissive: accent, emissiveIntensity: 0.35,
+  });
+
+  // 4★ 起：双肩金色肩线 + 腰侧扣
+  if (tier >= 4) {
+    [-1, 1].forEach((side) => {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.014, 6, 18), goldMat);
+      ring.position.set(side * 0.235, 0.455, -0.11);
+      ring.rotation.set(0.4, side * 0.5, 0);
+      ring.scale.set(1, 0.6, 1);
+      riderGroup.add(ring);
+      ball(riderGroup, {
+        r: 0.022, color: 0xffd166, pos: [side * 0.19, 0.19, -0.26],
+        scale: [1, 1, 0.5], gloss: { metalness: 0.8, roughness: 0.2 },
+      });
+    });
+  }
+
+  // 5★：悬浮宝石 + 领口描边
+  if (tier >= 5) {
+    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.05, 0), glossMat(accent, {
+      metalness: 0.3, roughness: 0.08, emissive: accent, emissiveIntensity: 0.7,
+    }));
+    gem.position.set(0, 0.68, -0.12);
+    gem.scale.set(0.8, 1.3, 0.5);
+    riderGroup.add(gem);
+    [-1, 1].forEach((side) => {
+      const trim = new THREE.Mesh(new THREE.TorusGeometry(0.115, 0.008, 5, 16, Math.PI * 1.1), silverMat);
+      trim.position.set(side * 0.18, 0.54, -0.11);
+      trim.rotation.set(0.5, side * 0.35, 0);
+      riderGroup.add(trim);
+    });
+  }
+
+  // 角色专属小件：把「这个角色」的做工再推一格
+  switch (riderCfg.id) {
+    case 'minion': {
+      // 腰间香蕉挂坠
+      const banana = new THREE.Mesh(
+        new THREE.TorusGeometry(0.055, 0.016, 5, 10, Math.PI * 0.9),
+        toonMat(0xffe14d, { emissive: 0xffe14d, emissiveIntensity: 0.15 }),
+      );
+      banana.position.set(0.2, 0.26, -0.17);
+      banana.rotation.set(0.3, 0.2, 1.1);
+      riderGroup.add(banana);
+      break;
+    }
+    case 'qiqiang': {
+      // 背上的小斧头：森林导游的身份符号
+      rod(riderGroup, [0.18, 0.30, 0.24], [0.34, 0.62, 0.30], 0.018, 0x8a5a2b);
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.13, 0.03), silverMat);
+      blade.position.set(0.35, 0.63, 0.31);
+      blade.rotation.set(0.1, 0.35, 0.6);
+      riderGroup.add(blade);
+      break;
+    }
+    case 'snowwhite': {
+      // 裙摆金边 + 红苹果胸针
+      const hem = new THREE.Mesh(new THREE.TorusGeometry(0.37, 0.012, 5, 28), goldMat);
+      hem.position.set(0, -0.25, 0.01);
+      hem.rotation.x = Math.PI / 2;
+      hem.scale.set(1, 1, 0.7);
+      riderGroup.add(hem);
+      ball(riderGroup, {
+        r: 0.045, color: 0xd91c34, pos: [0.17, 0.50, -0.27],
+        scale: [1, 1.1, 0.5], gloss: { metalness: 0.1, roughness: 0.15 },
+      });
+      break;
+    }
+    case 'spiderman': {
+      // 腰带上的银色蛛丝弹匣
+      [-0.14, 0.14].forEach((x) => {
+        box(riderGroup, [0.075, 0.09, 0.05], 0xdbe4ee, [x, 0.14, -0.255]);
+      });
+      break;
+    }
+    case 'ultraman': {
+      // 肩甲发光条：光之巨人的「能量线」
+      [-1, 1].forEach((side) => {
+        box(riderGroup, [0.09, 0.02, 0.02], 0xbdfcff, [side * 0.23, 0.475, -0.19], [0.1, 0, side * 0.1], {
+          emissive: 0x8ff8ff, emissiveIntensity: 0.8,
+        });
+      });
+      break;
+    }
+    case 'elsa': {
+      // 双肩冰晶饰件 + 裙摆冰蓝微光
+      [-1, 1].forEach((side) => {
+        const shard = new THREE.Mesh(new THREE.OctahedronGeometry(0.055, 0), glossMat(0xbef0ff, {
+          metalness: 0.2, roughness: 0.08, emissive: 0x7ad7ff, emissiveIntensity: 0.55,
+        }));
+        shard.position.set(side * 0.235, 0.52, -0.08);
+        shard.scale.set(0.7, 1.4, 0.5);
+        shard.rotation.z = side * 0.35;
+        riderGroup.add(shard);
+      });
+      const hem = new THREE.Mesh(new THREE.TorusGeometry(0.37, 0.01, 5, 30), glossMat(0x9ce2ff, {
+        metalness: 0.1, roughness: 0.05, emissive: 0x38d9ff, emissiveIntensity: 0.4,
+      }));
+      hem.position.set(0, -0.25, 0.01);
+      hem.rotation.x = Math.PI / 2;
+      hem.scale.set(1, 1, 0.7);
+      riderGroup.add(hem);
+      break;
+    }
+    case 'nick': {
+      // 腰带上的银色手铐圈（警察身份）
+      const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.012, 5, 12), silverMat);
+      cuff.position.set(-0.19, 0.19, -0.16);
+      cuff.rotation.set(0.4, 0.3, 0.8);
+      riderGroup.add(cuff);
+      break;
+    }
+    default:
+      break;
+  }
+}
+
+/**
  * 8 位经典明星的专属服饰、战甲与标志性背部/身侧配件
  * （正面商店 3/4 视图与骑行背面视图都同样惊艳！）
  */

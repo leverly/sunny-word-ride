@@ -6,7 +6,6 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="color-scheme" content="light" />
     <meta name="description" content="Words Game — 骑车穿越单词之门，在骑行中巩固英语词汇。" />
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><circle cx='32' cy='32' r='30' fill='%23ff9f1c'/><text x='32' y='43' font-size='34' text-anchor='middle'>🏆</text></svg>" />
     <title>背单词这么有趣 · Words Game</title>
   <link rel="stylesheet" href="./src/ui/styles.css" />
 </head>
@@ -16,6 +15,10 @@
     <symbol id="ic-star" viewBox="0 0 24 24">
       <path d="M12 3.1l2.66 5.39 5.95.86-4.3 4.2 1.01 5.93L12 16.68l-5.32 2.8 1.01-5.93-4.3-4.2 5.95-.86z"
             fill="currentColor" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+    </symbol>
+    <!-- 挑战模式的生命：心形只用一个整块路径，不要拆成两个圆瓣拼 -->
+    <symbol id="ic-heart" viewBox="0 0 24 24">
+      <path d="M12 20.6c-.3 0-.6-.1-.83-.3C7.7 17.1 3 13.6 3 8.8 3 6 5.2 3.8 7.9 3.8c1.7 0 3.2.8 4.1 2.1C13 4.6 14.4 3.8 16.1 3.8 18.8 3.8 21 6 21 8.8c0 4.8-4.7 8.3-8.17 11.5-.23.2-.53.3-.83.3Z" fill="currentColor"/>
     </symbol>
     <symbol id="ic-book-open" viewBox="0 0 24 24">
       <!-- 两页之间留出明显书脊缝，小尺寸下才不会看成「暂停键」 -->
@@ -51,6 +54,13 @@
     </symbol>
     <symbol id="ic-arrow-up" viewBox="0 0 24 24">
       <path d="M12 4.2c.4 0 .78.16 1.06.44l5.3 5.3a1.5 1.5 0 0 1-2.12 2.12L13.5 9.32V18a1.5 1.5 0 0 1-3 0V9.32l-2.74 2.74A1.5 1.5 0 0 1 5.64 9.94l5.3-5.3c.28-.28.66-.44 1.06-.44Z" fill="currentColor"/>
+    </symbol>
+    <!-- 冰冻光圈：六向冰晶，双人模式的攻击道具 -->
+    <symbol id="ic-snow" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+        <path d="M12 3.4v17.2M4.55 7.7l14.9 8.6M4.55 16.3l14.9-8.6"/>
+        <path d="M12 6.6 9.6 4.2M12 6.6l2.4-2.4M12 17.4l-2.4 2.4M12 17.4l2.4 2.4"/>
+      </g>
     </symbol>
     <symbol id="ic-rainbow" viewBox="0 0 24 24">
       <g fill="none" stroke-width="2.1" stroke-linecap="round">
@@ -185,22 +195,36 @@
     <symbol id="ic-sparkle" viewBox="0 0 24 24">
       <path d="M12 2.6c.36 2.4 1.2 4.2 2.6 5.5 1.4 1.3 3.3 2 5.8 2.3-2.5.4-4.4 1.1-5.8 2.4-1.4 1.3-2.24 3.1-2.6 5.5-.36-2.4-1.2-4.2-2.6-5.5C8.6 11.5 6.7 10.8 4.2 10.4c2.5-.4 4.4-1.1 5.8-2.4C11.4 6.8 12.24 5 12 2.6Z" fill="currentColor"/>
     </symbol>
+    <symbol id="ic-rocket" viewBox="0 0 24 24">
+      <!-- 火箭：PK 模式的入口。机头向上，尾焰用暖色，和普通出发按钮分开 -->
+      <path d="M12 2.1c2.8 1.9 4.5 5.2 4.5 9 0 2.4-.7 4.6-2 6.4h-5c-1.3-1.8-2-4-2-6.4 0-3.8 1.7-7.1 4.5-9Z" fill="currentColor"/>
+      <circle cx="12" cy="8.4" r="1.65" fill="#ffffff"/>
+      <path d="M8.2 12.5 5.4 15.3c-.5.5-.6 1.2-.35 1.8l1.15 2.3 2.75-2.75zM15.8 12.5l2.8 2.8c.5.5.6 1.2.35 1.8l-1.15 2.3-2.75-2.75z"
+            fill="currentColor" opacity="0.62"/>
+      <path d="M10.2 18.3h3.6L12 22z" fill="#ff9f1c"/>
+    </symbol>
   </svg>
 
   <canvas id="game-canvas"></canvas>
 
+  <!-- 双人对战：两块并排的 3D 画布，左右各一位玩家 -->
+  <div id="duel-stage" class="duel-stage hidden" aria-hidden="true">
+    <canvas id="duel-canvas-1" class="duel-canvas"></canvas>
+    <canvas id="duel-canvas-2" class="duel-canvas"></canvas>
+  </div>
+
   <!-- Floating celebration / score popups -->
   <div id="fx-layer"></div>
+  <!-- 完整绝招的屏幕层：低透明度染色，不挡题卡；reduce-motion 下隐藏 -->
+  <div id="ult-flash" class="ult-flash" aria-hidden="true"></div>
+  <!-- 完整绝招的漫画放射线：3 星起出现，只做屏幕氛围，不挡题卡 -->
+  <div id="ult-lines" class="ult-lines" aria-hidden="true"></div>
 
   <!-- Top-level UI screens -->
   <div id="ui-root">
     <!-- 1. Home / Title Screen -->
     <section id="screen-home" class="screen active">
       <div class="home-top-bar">
-        <div class="pill-badge star-bank" title="我的星星余额">
-          <span class="pill-icon ic-badge gold"><svg class="ic"><use href="#ic-star"/></svg></span>
-          <span id="home-stars">0</span>
-        </div>
         <div class="pill-badge word-bank" title="当前词库已掌握单词数">
           <span class="pill-icon ic-badge mint"><svg class="ic"><use href="#ic-book-open"/></svg></span>
           <span id="home-mastered">0</span>/<span id="home-total">0</span>
@@ -209,7 +233,16 @@
           <span class="pill-icon ic-badge coral"><svg class="ic"><use href="#ic-book-mark"/></svg></span>
           <span id="home-mistakes">0</span>
         </div>
-        <button id="btn-shop" class="pill-badge shop-entry" title="星星商店：兑换明星骑手、单车与飞行伙伴" aria-label="打开星星商店">
+        <div class="pill-badge star-bank" title="我的星星余额">
+          <span class="pill-icon ic-badge gold"><svg class="ic"><use href="#ic-star"/></svg></span>
+          <span id="home-stars">0</span>
+        </div>
+        <!-- 限时加速：只在生效时出现，倒计时每秒刷新（见 ui.js 的 refreshBoostUI） -->
+        <div id="home-boost" class="pill-badge boost-bank hidden" title="加速生效中，到点自动消失">
+          <span class="pill-icon ic-badge teal"><svg class="ic"><use href="#ic-bolt"/></svg></span>
+          <span id="home-boost-text">1.5× 15:00</span>
+        </div>
+        <button id="btn-shop" class="pill-badge shop-entry" title="星星商店：兑换明星骑手、单车、飞行伙伴与加速道具" aria-label="打开星星商店">
           <span class="pill-icon ic-badge purple"><svg class="ic"><use href="#ic-shop"/></svg></span>
           <span class="shop-entry-name">商店</span>
           <span id="shop-entry-dot" class="shop-entry-dot hidden" aria-hidden="true"></span>
@@ -233,28 +266,45 @@
           <div id="home-world-pills" class="world-pills" role="group" aria-label="选择骑行场景"></div>
         </div>
 
-        <div class="home-mode-switch" id="home-mode-switch" role="group" aria-label="选择比赛模式">
-          <button type="button" class="mode-pill active" data-mode="race" aria-pressed="true">
-            <svg class="ic"><use href="#ic-trophy"/></svg>
-            <span>竞速大赛</span>
-            <small>4人同场抢冠军</small>
-          </button>
-          <button type="button" class="mode-pill" data-mode="practice" aria-pressed="false">
-            <svg class="ic"><use href="#ic-leaf"/></svg>
-            <span>自由练习</span>
-            <small>轻松刷词</small>
-          </button>
+        <!-- 速度档：单人骑行节奏，默认 1 档慢骑。双人对战固定标准档。 -->
+        <div class="home-section home-section-speed">
+          <div class="home-section-title"><svg class="ic"><use href="#ic-bolt"/></svg>骑行速度 · 单人</div>
+          <div id="home-speed-pills" class="speed-pills" role="group" aria-label="选择单人骑行速度"></div>
         </div>
 
-        <button id="btn-play" class="btn-primary btn-xl pulse-btn">
-          <span>出发竞速！</span>
-        </button>
+        <div class="home-cta-row">
+          <!-- 三个模式并列：普通（默认、黄色）→ 挑战 → 双人。
+               普通模式排在最左，它是绝大多数学局的入口。 -->
+          <button id="btn-play" class="btn-duel btn-normal" aria-label="普通模式：20 题，按记忆曲线出题">
+            <span class="btn-duel-ic"><svg class="ic"><use href="#ic-flag"/></svg></span>
+            <span class="btn-duel-text">
+              <b>普通模式</b>
+              <small>20 题 · 按记忆曲线出题</small>
+            </span>
+          </button>
+          <button id="btn-endless" class="btn-duel btn-endless" aria-label="挑战模式：100 题，初始 3 条命，答错扣命，在生命耗尽前走完全程">
+            <span class="btn-duel-ic"><svg class="ic"><use href="#ic-flame"/></svg></span>
+            <span class="btn-duel-text">
+              <b>挑战模式</b>
+              <small id="endless-best">100 题 · 3 条命 · 路上捡生命</small>
+            </span>
+          </button>
+          <button id="btn-duel" class="btn-duel" aria-label="双人对战：15 题，左右分屏，先完成者胜">
+            <span class="btn-duel-ic"><svg class="ic"><use href="#ic-rocket"/></svg></span>
+            <span class="btn-duel-text">
+              <b>双人对战</b>
+              <small>同题不同序 · 先完成者胜</small>
+            </span>
+          </button>
+        </div>
       </div>
     </section>
 
     <!-- 3. Riding HUD -->
     <section id="screen-hud" class="screen">
       <div id="speed-lines" class="speed-lines"></div>
+      <!-- 撞击时的屏幕边缘脉冲：先让画面「疼」一下，文字只管说明 -->
+      <div id="impact-flash" class="impact-flash" aria-hidden="true"></div>
       <div class="hud-top">
         <div class="hud-left">
           <button id="btn-pause" class="icon-btn sm" title="暂停" aria-label="暂停">
@@ -262,11 +312,21 @@
           </button>
           <div class="hud-chip progress-chip">
             <svg class="ic chip-ic flag-ic"><use href="#ic-flag"/></svg>
-            <span id="hud-progress">1 / 15</span>
+            <span id="hud-progress">1 / 20</span>
           </div>
           <div class="hud-chip clock-chip" id="clock-chip">
             <svg class="ic chip-ic clock-ic"><use href="#ic-stopwatch"/></svg>
             <span id="hud-clock">0:00.0</span>
+          </div>
+          <!-- 限时加速：只在生效时出现（由 refreshBoostUI 每秒刷新剩余时间） -->
+          <div class="hud-chip boost-chip hidden" id="boost-chip" title="限时加速生效中，到点自动消失">
+            <svg class="ic chip-ic bolt-ic"><use href="#ic-bolt"/></svg>
+            <span id="hud-boost">1.5× 15:00</span>
+          </div>
+          <!-- 挑战模式的生命：其它模式隐藏（由 updateHud 按 hud.endless 切换） -->
+          <div class="hud-chip life-chip hidden" id="life-chip" title="生命：答错扣 1 条，捡到心 +1">
+            <svg class="ic chip-ic heart-ic"><use href="#ic-heart"/></svg>
+            <span id="hud-lives">3</span>
           </div>
           <div class="hud-chip star-chip">
             <svg class="ic chip-ic star-ic"><use href="#ic-star"/></svg>
@@ -308,21 +368,6 @@
         </div>
       </div>
 
-      <!-- 实时竞速大赛赛况条：4 人同场实时进度与名次 -->
-      <div id="hud-race-bar" class="hud-race-bar hidden" aria-live="off">
-        <div class="race-rank-pill" id="hud-race-rank">
-          <svg class="ic"><use href="#ic-trophy"/></svg>
-          <span id="hud-race-rank-text">第 1 名</span>
-        </div>
-        <div class="race-track-wrap">
-          <div class="race-track-line">
-            <div class="race-track-finish" title="终点">🏁</div>
-            <div id="hud-race-dots" class="race-dots"></div>
-          </div>
-        </div>
-        <span id="hud-race-sprint" class="race-sprint-tag hidden">🔥 末段冲刺</span>
-      </div>
-
       <!-- Gentle non-blocking feedback toast tucked under prompt card -->
       <div id="feedback-banner" class="feedback-banner hidden" role="status" aria-live="polite">
         <span id="feedback-emoji" class="feedback-emoji" aria-hidden="true">🎉</span>
@@ -336,12 +381,145 @@
       <!-- 底部没有按钮了：答案在路面立牌上，换好道、向上跳过去就是作答。
            跳跃本身就是提交，所以既不需要 SUBMIT，也不需要独立的 JUMP。
            停稳再跳和提前预跳都行，后者更省时间（耗时就是成绩）。 -->
-      <div id="ride-tip" class="ride-tip hidden">← → 换道 · 空格/上滑跳过对的那道栏 · 不用等停稳，骑到跟前按也来得及 · R 重听</div>
+      <div id="ride-tip" class="ride-tip hidden">← → 换道 · 空格/上滑跳过栏与障碍 · 障碍也能换道绕开 · R 重听</div>
+    </section>
+
+    <!-- 3b. 双人对战：左右分屏，各自操控自己那一半 -->
+    <section id="screen-duel" class="screen">
+      <div class="duel-split">
+        <div id="duel-half-1" class="duel-half is-p1">
+          <div class="duel-hud">
+            <div class="duel-top">
+              <span class="duel-name">玩家 1</span>
+              <span class="duel-prog">1 / 15</span>
+              <span class="duel-clock">0:00.0</span>
+            </div>
+            <div class="duel-card">
+              <div class="duel-mode">看词识义</div>
+              <div class="duel-word"></div>
+              <div class="duel-timer-row">
+                <div class="duel-timer idle"><i></i></div>
+                <span class="duel-timer-text">--</span>
+              </div>
+              <!-- 宠物冰冻光圈：答对蓄能，蓄满自动打向对面 -->
+              <div class="duel-freeze" title="答对 4 次蓄满，宠物会自动朝对面发射冰冻光圈">
+                <svg class="ic duel-freeze-ic"><use href="#ic-snow"/></svg>
+                <span class="duel-freeze-pips" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+              </div>
+            </div>
+          </div>
+          <!-- 飘字层挂在半屏上而不是 HUD 里：HUD 现在有 position/z-index，
+               挂进去会把飘字坐标改成相对题卡，飘字会压在单词上。 -->
+          <div class="duel-float"></div>
+          <div class="duel-frost" aria-hidden="true">
+            <svg class="duel-frost-ic"><use href="#ic-snow"/></svg>
+            <span class="duel-frost-text">冻结 2.0s</span>
+          </div>
+          <div class="duel-done hidden">完成！</div>
+          <div class="duel-keys">A / D 换道 · W 或空格跳过</div>
+        </div>
+
+        <div class="duel-divider" aria-hidden="true">
+          <span class="duel-vs">VS</span>
+          <button id="btn-duel-pause" class="icon-btn sm duel-pause" title="暂停" aria-label="暂停">
+            <svg class="ic"><use href="#ic-pause"/></svg>
+          </button>
+        </div>
+
+        <div id="duel-half-2" class="duel-half is-p2">
+          <div class="duel-hud">
+            <div class="duel-top">
+              <span class="duel-name">玩家 2</span>
+              <span class="duel-prog">1 / 15</span>
+              <span class="duel-clock">0:00.0</span>
+            </div>
+            <div class="duel-card">
+              <div class="duel-mode">看词识义</div>
+              <div class="duel-word"></div>
+              <div class="duel-timer-row">
+                <div class="duel-timer idle"><i></i></div>
+                <span class="duel-timer-text">--</span>
+              </div>
+              <!-- 宠物冰冻光圈：答对蓄能，蓄满自动打向对面 -->
+              <div class="duel-freeze" title="答对 4 次蓄满，宠物会自动朝对面发射冰冻光圈">
+                <svg class="ic duel-freeze-ic"><use href="#ic-snow"/></svg>
+                <span class="duel-freeze-pips" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+              </div>
+            </div>
+          </div>
+          <!-- 同左：飘字层必须挂在半屏上，不能挂进 HUD -->
+          <div class="duel-float"></div>
+          <div class="duel-frost" aria-hidden="true">
+            <svg class="duel-frost-ic"><use href="#ic-snow"/></svg>
+            <span class="duel-frost-text">冻结 2.0s</span>
+          </div>
+          <div class="duel-done hidden">完成！</div>
+          <div class="duel-keys">小键盘 ← / → 换道 · ↑ 跳过</div>
+        </div>
+      </div>
+
+      <!-- 冰环弹道：一条 line 从左半屏飞向右半屏（或反过来）。
+           两个 DOM 层而不是 3D 弹体：左右各是一块独立画布，弹体过不了中线。 -->
+      <div id="duel-ring-layer" class="duel-ring-layer" aria-hidden="true"></div>
+
+      <!-- 开局前的键位说明：一块键盘左右各管一半，先把「谁按哪些键」摆明白。
+           点「开始对决」才进 3-2-1 倒数，免得两个人还没找准键就先开跑了。 -->
+      <div id="duel-ready" class="duel-ready hidden" role="dialog" aria-modal="true" aria-labelledby="duel-ready-title">
+        <div class="duel-ready-wrap">
+          <div class="duel-ready-badge">双人对战</div>
+          <div class="duel-ready-card">
+            <h2 id="duel-ready-title">一人一半键盘</h2>
+            <p class="duel-ready-sub">同题不同序 · 先答完者胜</p>
+
+            <div class="kb-pad" aria-hidden="true">
+              <div class="kb-side is-p1">
+                <span class="kb-who">玩家 1 · 左手</span>
+                <div class="kb-cluster">
+                  <div class="kb-row"><kbd class="kb-key is-on">W</kbd></div>
+                  <div class="kb-row"><kbd class="kb-key is-on">A</kbd><kbd class="kb-key is-on">D</kbd></div>
+                </div>
+                <div class="kb-legend"><b>A / D</b> 左右换道 · <b>W</b> 跳过</div>
+              </div>
+
+              <div class="kb-seam"></div>
+
+              <div class="kb-side is-p2">
+                <span class="kb-who">玩家 2 · 右手</span>
+                <div class="kb-num">
+                  <kbd class="kb-key is-dim">7</kbd>
+                  <kbd class="kb-key is-on"><span class="kb-arrow">↑</span><span class="kb-digit">8</span></kbd>
+                  <kbd class="kb-key is-dim">9</kbd>
+                  <kbd class="kb-key is-on"><span class="kb-arrow">←</span><span class="kb-digit">4</span></kbd>
+                  <kbd class="kb-key is-dim">5</kbd>
+                  <kbd class="kb-key is-on"><span class="kb-arrow">→</span><span class="kb-digit">6</span></kbd>
+                  <kbd class="kb-key is-dim">1</kbd>
+                  <kbd class="kb-key is-dim">2</kbd>
+                  <kbd class="kb-key is-dim">3</kbd>
+                </div>
+                <div class="kb-legend"><b>4 / 6</b> 左右换道 · <b>8</b> 跳过</div>
+              </div>
+            </div>
+
+            <p class="duel-ready-note">小键盘上的 4 / 6 / 8 就是 ← / → / ↑，NumLock 开关都认；没有小键盘时方向键同样可用。</p>
+            <!-- 冰冻光圈规则：前面讲清楚，比赛中就不必再弹教学 -->
+            <p class="duel-ready-rule">
+              <span class="duel-ready-rule-ic"><svg class="ic"><use href="#ic-snow"/></svg></span>
+              每答对 <b>4</b> 题，宠物会自动朝对手发射一枚冰冻光圈，冻住对方 <b>2 秒</b>。
+            </p>
+            <button id="btn-duel-start" class="duel-ready-start">开始对决</button>
+            <p class="duel-ready-hint">按空格或回车也可以开始</p>
+          </div>
+        </div>
+      </div>
     </section>
 
     <!-- 4. Countdown Overlay -->
     <div id="countdown-overlay" class="overlay hidden">
-      <div id="countdown-text" class="countdown-text">3</div>
+      <div class="countdown-wrap">
+        <div id="countdown-text" class="countdown-text">3</div>
+        <!-- 单人倒计时的一句话说明；对战有自己的键位卡，这行默认隐藏 -->
+        <div id="countdown-hint" class="countdown-hint hidden">← → 换道 · 空格 / ↑ 跳过 · R 重听</div>
+      </div>
     </div>
 
     <!-- 5. Pause Overlay -->
@@ -355,7 +533,7 @@
 
         <div class="pause-stats">
           <div class="pause-stat">
-            <span class="ps-val" id="pause-progress">1 / 15</span>
+            <span class="ps-val" id="pause-progress">1 / 20</span>
             <span class="ps-lbl">进度</span>
           </div>
           <div class="pause-stat">
@@ -402,7 +580,7 @@
 
         <!-- P1 主指标：一次答对 + 获得星星 -->
         <p class="result-hero-line">
-          <span class="rh-correct">一次答对 <b id="res-correct">0 / 15</b></span>
+          <span class="rh-correct">一次答对 <b id="res-correct">0 / 20</b></span>
           <span class="result-dot">·</span>
           <span id="res-points" class="rh-stars"><span id="res-points-num">+0</span> <svg class="ic star-inline"><use href="#ic-star"/></svg></span>
         </p>
@@ -413,14 +591,29 @@
           <span class="result-time-inline"><svg class="ic time-ic"><use href="#ic-stopwatch"/></svg><span id="res-time">0:00.0</span></span>
         </p>
 
-        <!-- 竞速大赛 4 人领奖台结算 -->
-        <div id="result-podium" class="result-podium hidden">
-          <div class="podium-head">
-            <svg class="ic"><use href="#ic-trophy"/></svg>
-            <span id="podium-headline">竞速大赛总榜</span>
-            <span id="podium-bonus" class="podium-bonus hidden">冠军奖金 +25★</span>
+        <!-- 挑战模式结算：这一局走完多少题 / 答对多少 / 个人最远纪录 -->
+        <div id="result-endless" class="result-endless hidden" role="status" aria-live="polite">
+          <div class="re-cell">
+            <b id="re-survived">0</b>
+            <span>本局题数</span>
           </div>
-          <ol id="podium-list" class="podium-list"></ol>
+          <div class="re-cell">
+            <b id="re-correct">0</b>
+            <span>答对</span>
+          </div>
+          <div class="re-cell re-best">
+            <b id="re-best">0</b>
+            <span>最远纪录</span>
+          </div>
+        </div>
+
+        <!-- 双人对战结算：两边各自的完成情况 -->
+        <div id="result-duel" class="result-duel hidden" role="status" aria-live="polite">
+          <div class="duel-result-head">
+            <svg class="ic"><use href="#ic-flag"/></svg>
+            <span>双人对战 · 本局结果</span>
+          </div>
+          <div id="duel-result-body" class="duel-result-body"></div>
         </div>
 
         <!-- 速度荣誉：个人最快榜（降为辅助荣誉，不给生词期制造焦虑） -->
@@ -474,7 +667,7 @@
       <canvas id="fireworks-canvas" class="fireworks-canvas" aria-hidden="true"></canvas>
     </section>
 
-    <!-- 7. Star Shop（星星商店：明星骑手 / 酷炫单车 / 飞行伙伴） -->
+    <!-- 7. Star Shop（星星商店：明星骑手 / 酷炫单车 / 飞行伙伴 / 加速道具） -->
     <div id="shop-overlay" class="overlay hidden">
       <div class="shop-card">
         <div class="pause-badge">星星商店</div>
@@ -494,7 +687,7 @@
         </div>
 
         <div class="shop-foot">
-          <p id="shop-hint" class="shop-hint">一次答对单词和赛道拾取都能赚星星，快换上喜欢的伙伴与单车！</p>
+          <p id="shop-hint" class="shop-hint">答对与拾取都能赚星星；加速道具可反复兑换，用一张生效 15 分钟。</p>
           <div id="shop-toast" class="shop-toast" role="status" aria-live="polite"></div>
         </div>
 

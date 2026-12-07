@@ -1,18 +1,27 @@
 import * as THREE from 'three';
 import { RiderRig } from './rider.js';
-import { RivalBotManager } from './robots.js';
 import { SceneryManager } from './scenery.js';
 import { WordGate, TrackExtras, VfxSystem } from './entities.js';
-import { LANE_X, LANE_COLORS, damp, getCurveOffset } from './toon.js';
+import { LANE_X, LANE_COLORS, damp, getCurveOffset, makeCanvasTexture } from './toon.js';
 import { WORLDS } from '../data/worlds.js';
 import { viewport } from '../ui/viewport.js';
 
 export class World3D {
-  constructor(canvas, equipped) {
+  /**
+   * @param {HTMLCanvasElement} canvas
+   * @param {object} equipped 骑手/单车/宠物配置
+   * @param {object} [opts]
+   *   sizeFn 自定义视口尺寸（分屏时每半屏只占逻辑宽度的一半）。
+   *          不传则跟随整个窗口。
+   */
+  constructor(canvas, equipped, opts = {}) {
     this.canvas = canvas;
+    this.sizeFn = typeof opts.sizeFn === 'function' ? opts.sizeFn : null;
+    // 分屏的一侧比整屏窄得多，水平视野会缩水，需要把镜头等比拉远（见 update）。
+    this.splitView = Boolean(opts.splitView);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    const vp0 = viewport();
+    const vp0 = this._viewSize();
     this.renderer.setSize(vp0.w, vp0.h);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.NeutralToneMapping;
@@ -48,20 +57,32 @@ export class World3D {
     this.rider = new RiderRig(equipped);
     this.scene.add(this.rider.group);
 
-    this.rivals = new RivalBotManager();
-    this.scene.add(this.rivals.group);
-
-    this.extras = new TrackExtras(this.scene, () => ({ x: this.curveX, y: this.curveY }));
+    this.extras = new TrackExtras(this.scene, () => this.curveTravel);
     this.vfx = new VfxSystem(this.scene);
     this.gates = [];
 
     // Glowing 3D Lane Guide Beam (so kids always see exact gate alignment!)
+    // 两条发光的车道边线，而不是一整块色板 —— 色板铺在沥青上像一摊泥。
     this.laneGuideSegs = [];
+    const guideTex = makeCanvasTexture(64, 64, (ctx, w, h) => {
+      ctx.clearRect(0, 0, w, h);
+      for (const x of [7, w - 7]) {
+        const g = ctx.createLinearGradient(x - 5, 0, x + 5, 0);
+        g.addColorStop(0, 'rgba(255,255,255,0)');
+        g.addColorStop(0.5, 'rgba(255,255,255,1)');
+        g.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(x - 5, 0, 10, h);
+      }
+    });
     this.laneGuideMat = new THREE.MeshBasicMaterial({
       color: LANE_COLORS[1],
+      map: guideTex,
       transparent: true,
       opacity: 0.28,
       depthWrite: false,
+      // 加色混合：铺在深色沥青上是「发光」，不会像一层泥
+      blending: THREE.AdditiveBlending,
     });
     const segGeo = new THREE.PlaneGeometry(2.0, 3.6);
     segGeo.rotateX(-Math.PI / 2);
@@ -80,16 +101,38 @@ export class World3D {
     this.camX = 0;
     this.camY = 3.2;
     this.camRoll = 0;
-    this.camShake = 0;
-    this.curveX = 0;
-    this.curveY = 0;
+    // 镜头震动：幅度（世界单位）、剩余时间、总时长、方向翻滚。
+    // 旧的 camShake 只靠 2.2/s 衰减，0.2 幅度 80ms 就没了 —— 等于没震。
+    this.shakeAmp = 0;
+    this.shakeTime = 0;
+    this.shakeDur = 0.2;
+    this.shakeRoll = 0;
+    this.shakeEnv = 0;
+    // 赛道弯道的「相位」= 累计骑行距离。中心线是它的函数：
+    // 前进一米，玩家在绝对路径上就前进一米（见 toon.getCurveOffset）。
+    this.curveTravel = 0;
+    // 路面贴图 / 条纹的滚动里程：首页只滚贴图、不走弯道形状
+    this.scrollDist = 0;
+    // 镜头切线角（对骑手转向有一点点滞后，转弯时车身才会相对镜头偏出来）
+    this.camYaw = 0;
+    // 绝招的短促 FOV 脉冲（0 表示没有；随镜头 damp 自动回落）
+    this.fovKick = 0;
 
     window.addEventListener('resize', () => this.resize());
   }
 
+  /** 实际渲染尺寸：分屏时由 sizeFn 给出半边尺寸 */
+  _viewSize() {
+    if (this.sizeFn) {
+      const s = this.sizeFn();
+      if (s && s.w > 0 && s.h > 0) return s;
+    }
+    return viewport();
+  }
+
   resize() {
     // 竖屏时画面整体旋转 90°，逻辑宽高需互换
-    const { w, h } = viewport();
+    const { w, h } = this._viewSize();
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
@@ -110,6 +153,61 @@ export class World3D {
     this.rider.rebuild(equipped);
   }
 
+  /**
+   * 绝招特效的用量：分屏时两边各占半屏，粒子降到 0.65；
+   * 减弱动效时只剩 1/4，并且不出光环/闪光/FOV 脉冲。
+   */
+  _fxBudget() {
+    const reduced = typeof document !== 'undefined'
+      && document.documentElement.classList.contains('reduce-motion');
+    if (reduced) return { scale: 0.25, reduced: true };
+    return { scale: this.splitView ? 0.65 : 1, reduced: false };
+  }
+
+  /**
+   * 宠物发招（分屏对战的冰冻光圈）：宠物俯冲 + 冰环扩散。
+   * 粒子按发挥手端的预算给：分屏只有半屏，太多冰屑会糊住题卡。
+   */
+  playPetCast() {
+    const rig = this.rider;
+    if (!rig) return;
+    rig.triggerPetCast?.();
+    const budget = this._fxBudget();
+    this.vfx.burst(rig.group.position.x + 0.85, 2.0, rig.group.position.z - 0.35,
+      Math.round(22 * budget.scale), [0xd8f6ff, 0x9fe8ff, 0xffffff, 0x6fd8ff],
+      { up: 1.4, upSpread: 2.4, out: 3.4, vz: -3.2, size: 0.55, life: 0.6 });
+  }
+
+  /** 小绝招：每次首次答对，短促一圈，不挡题板 */
+  playMini() {
+    const rig = this.rider;
+    if (!rig || !rig.fx) return;
+    const budget = this._fxBudget();
+    rig.triggerFlair();
+    const pos = rig.group.position;
+    this.vfx.mini(pos.x, rig.jumpY, pos.z, rig.fx, { scale: budget.scale });
+  }
+
+  /**
+   * 完整绝招：连击 3/6/9/12、冲刺门、或商店买完后的首页展示。
+   * 只做视觉与动作，不改速度/星星/容错。
+   */
+  playUltimate() {
+    const rig = this.rider;
+    if (!rig || !rig.fx) return false;
+    const budget = this._fxBudget();
+    rig.triggerUltimate();
+    const pos = rig.group.position;
+    this.vfx.ultimate(pos.x, rig.jumpY, pos.z, rig.fx, budget);
+    if (!budget.reduced) {
+      const tier = rig.fx.tier || 1;
+      this.fovKick = 4.5 + tier * 1.1;
+      // 一记短促的镜头震动：只在大招那一拍，幅度远小于撞栏
+      this.shake(0.03 + tier * 0.012, { duration: 0.18, roll: 0.06 + tier * 0.02 });
+    }
+    return true;
+  }
+
   setMode(mode) {
     this.mode = mode;
     if (mode !== 'ride') {
@@ -121,11 +219,10 @@ export class World3D {
     this.gates.forEach((g) => g.dispose(this.scene));
     this.gates = [];
     this.extras.clear();
-    if (this.rivals) this.rivals.hideAll();
   }
 
   spawnGate(question, z = -96, isBoss = false) {
-    const gate = new WordGate(question, z, isBoss, this.curveX, this.curveY);
+    const gate = new WordGate(question, z, isBoss, this.curveTravel);
     this.scene.add(gate.group);
     this.gates.push(gate);
     return gate;
@@ -137,8 +234,22 @@ export class World3D {
     gate.dispose(this.scene);
   }
 
-  shake(amount = 0.25) {
-    this.camShake = Math.max(this.camShake, amount);
+  /**
+   * 镜头震动。
+   *
+   * @param {number} amount   幅度（世界单位），撞击用 0.4–0.55，答对用 0.08
+   * @param {object} [opts]
+   * @param {number} [opts.duration=0.2] 持续秒数
+   * @param {number} [opts.roll=0]       方向性翻滚（弧度），撞击时让镜头歪一下
+   */
+  shake(amount = 0.25, { duration = 0.2, roll = 0 } = {}) {
+    const continuing = this.shakeTime > 0;
+    // 正在衰减的震动还没走完时，只叠加更强的；从静止开始则完全用新的参数，
+    // 否则一次大撞之后每个小答对都会继承 0.5 的幅度。
+    this.shakeAmp = continuing ? Math.max(this.shakeAmp, amount) : amount;
+    this.shakeDur = continuing ? Math.max(this.shakeDur, duration) : duration;
+    this.shakeTime = this.shakeDur;
+    this.shakeRoll = continuing && Math.abs(this.shakeRoll) > Math.abs(roll) ? this.shakeRoll : roll;
   }
 
   update(dt, time, rideState) {
@@ -148,63 +259,87 @@ export class World3D {
       fever = false,
       dashing = false,
       inspect = false,
-      botStates = null,
       onStar = () => {},
+      onHeart = () => {},
       onRamp = () => {},
       onBoostPad = () => {},
       onConeJump = () => {},
       onConeBump = () => {},
       onBarrierHit = () => {},
+      onBarrierJump = () => {},
     } = rideState || {};
 
     const isRide = this.mode === 'ride';
     const isGarage = this.mode === 'garage';
-
-    // Gentle fairy-tale curving path during riding
-    const targetCurveX = isRide ? Math.sin(time * 0.28) * 1.15 : 0.35;
-    const targetCurveY = isRide ? Math.sin(time * 0.42) * 0.28 : 0.1;
-    this.curveX = damp(this.curveX, targetCurveX, 1.5, dt);
-    this.curveY = damp(this.curveY, targetCurveY, 1.5, dt);
+    // 系统/设置里的「减弱动效」：3D 气场与绝招动作也要跟着收
+    const motionReduced = typeof document !== 'undefined'
+      && document.documentElement.classList.contains('reduce-motion');
 
     // Rider lateral position (snappy & responsive!)
     // 首页骑手顺着右侧中车道（LANE_X[2]）正向骑行，不压中线、不与道路交叉
     const targetX = isRide ? LANE_X[targetLane] : isGarage ? 0 : LANE_X[2];
     this.prevRiderX = this.riderX;
     this.riderX = damp(this.riderX, targetX, 15, dt);
-    const lateralVel = (this.riderX - this.prevRiderX) / Math.max(dt, 0.001);
+    const laneVel = (this.riderX - this.prevRiderX) / Math.max(dt, 0.001);
 
-    this.rider.group.position.set(this.riderX, 0, 0);
-    // 首页与骑行都朝向 -Z（顺着赛道正向骑行），仅 3D 车库允许旋转展示
-    const wantYaw = isGarage ? this.garageYaw : 0;
-    this._riderYaw = this._riderYaw ?? wantYaw;
+    // Update rider, scenery, gates, extras, VFX
+    const visualSpeed = isGarage ? 0 : isRide ? speed : 8.5;
+    // 路面贴图 / 条纹的滚动永远跟着世界速度；但弯道形状只在骑行时前进。
+    // 首页定格在上一局的弯道相位，否则背景路会随着时间左右甩，UI 也跟着晃。
+    this.scrollDist += visualSpeed * Math.max(0, dt);
+    if (isRide) this.curveTravel += visualSpeed * Math.max(0, dt);
+
+    // 玩家脚下的路面切线：骑手、镜头都按它转向
+    const tangent = getCurveOffset(0, this.curveTravel).yaw;
+
+    // 首页与骑行都朝向赛道前进方向（顺着弯道），仅 3D 车库允许旋转展示
+    const wantYaw = isGarage ? this.garageYaw : tangent;
+    const prevYaw = this._riderYaw ?? wantYaw;
+    this._riderYaw = prevYaw;
     // 最短路径插值：走 -π..π 里更近的那一侧，避免整车掉头旋转一圈
     let dYaw = wantYaw - this._riderYaw;
     dYaw = ((dYaw + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
     const maxStep = Math.min(1, Math.max(0, dt) * 6);
     this._riderYaw += dYaw * maxStep;
-    this.rider.group.rotation.y = this._riderYaw;
+    const bikeYaw = this._riderYaw;
 
-    // Update rider, scenery, gates, extras, VFX
-    const visualSpeed = isGarage ? 0 : isRide ? speed : 8.5;
+    // 转向角速度换成一个等效横向速度，喂给骑手做压弯和车把转动
+    const turnVel = (bikeYaw - prevYaw) / Math.max(dt, 0.001);
+    const steerVel = isRide ? -turnVel * 16 : 0;
+    const totalVel = (isRide ? laneVel : 0) + steerVel;
+
+    // 骑手站在「本车道 × 路面法线」上，不是世界 x 轴上 —— 弯道时才贴得住车道
+    const rnx = Math.cos(bikeYaw);
+    const rnz = -Math.sin(bikeYaw);
+    this.rider.group.position.set(this.riderX * rnx, 0, this.riderX * rnz);
+    this.rider.group.rotation.y = bikeYaw;
+
     this.rider.update(dt, time, {
       speed: visualSpeed,
-      lateralVel: isRide ? lateralVel : 0,
+      lateralVel: totalVel,
       fever: fever || dashing,
       showcase: isGarage,
       dashing,
+      reduced: motionReduced,
     });
 
-    this.scenery.update(dt, time, visualSpeed, this.curveX, this.curveY);
+    this.scenery.update(dt, time, visualSpeed, this.curveTravel, this.scrollDist);
 
     // Update glowing lane guide beam on road
     if (isRide) {
       this.laneGuideMat.color.setHex(dashing ? 0xffd166 : LANE_COLORS[targetLane] ?? 0xffb703);
-      this.laneGuideMat.opacity = dashing ? 0.42 : 0.24 + Math.sin(time * 7) * 0.05;
+      this.laneGuideMat.opacity = dashing ? 0.7 : 0.42 + Math.sin(time * 7) * 0.08;
       for (let i = 0; i < this.laneGuideSegs.length; i++) {
         const seg = this.laneGuideSegs[i];
-        const z = -2.2 - i * 4.2 + ((time * visualSpeed) % 4.2);
-        const off = getCurveOffset(z, this.curveX, this.curveY);
-        seg.position.set(this.riderX + off.x, 0.045 + off.y, z);
+        const z = -2.2 - i * 4.2 + (this.curveTravel % 4.2);
+        const off = getCurveOffset(z, this.curveTravel);
+        // 侧向位置沿路面法线走，弯道上的光带才压在本车道里
+        seg.position.set(
+          off.x + this.riderX * off.nx,
+          0.045 + off.y,
+          z + this.riderX * off.nz,
+        );
+        seg.rotation.y = off.yaw;
         seg.visible = true;
       }
     } else {
@@ -213,38 +348,54 @@ export class World3D {
 
     if (isRide) {
       for (const gate of this.gates) {
-        gate.update(dt, time, speed, this.curveX, this.curveY);
+        gate.update(dt, time, speed, this.curveTravel);
       }
       this.extras.update(
-        dt, time, speed, this.curveX, this.curveY,
+        dt, time, speed, this.curveTravel,
         this.riderX, this.rider.jumpY,
-        { targetLane, onStar, onRamp, onBoostPad, onConeJump, onConeBump, onBarrierHit },
+        {
+          targetLane, onStar, onHeart, onRamp, onBoostPad, onConeJump, onConeBump, onBarrierHit, onBarrierJump,
+        },
       );
-    }
-
-    if (isRide && botStates && botStates.length) {
-      this.rivals.update(dt, time, botStates, LANE_X);
-    } else {
-      this.rivals.hideAll();
     }
 
     this.vfx.update(dt, Math.max(visualSpeed, 6), this.riderX, this.rider.jumpY, fever || dashing);
 
     // Camera positioning per mode
-    this.camShake = Math.max(0, this.camShake - dt * 2.2);
-    const sx = (Math.random() - 0.5) * this.camShake;
-    const sy = (Math.random() - 0.5) * this.camShake;
+    //
+    // 撞击震动：位置抖动 + 方向翻滚，包络用 time^1.5 收尾。
+    // 幅度/时长由调用方给（见 shake()），越小越快停；不再用固定 2.2/s 衰减，
+    // 那会让「撞上」只抖两三帧，肉眼直接漏掉。
+    if (this.shakeTime > 0) {
+      this.shakeTime = Math.max(0, this.shakeTime - dt);
+      this.shakeEnv = Math.pow(this.shakeTime / Math.max(0.01, this.shakeDur), 1.5);
+    } else {
+      this.shakeEnv = 0;
+    }
+    const sx = (Math.random() - 0.5) * this.shakeAmp * this.shakeEnv;
+    const sy = (Math.random() - 0.5) * this.shakeAmp * 0.7 * this.shakeEnv;
+    const shakeRoll = Math.sin(time * 42) * this.shakeRoll * this.shakeEnv;
+
+    // 非骑行模式不让镜头角 / 横向位置滞后，回到骑行时不会从旧角度甩一下
+    if (!isRide) {
+      this.camYaw = bikeYaw;
+      this.camX = this.riderX;
+    }
+
+    // 绝招的 FOV 小脉冲：只放大半度到几度，200ms 内回落；没有位移，不会晕。
+    const fovKick = this.fovKick;
+    this.fovKick = damp(this.fovKick, 0, 9, Math.max(0.001, dt));
 
     if (isGarage) {
       // Hero close-up showcase in 3D Garage (shifted left so right panel stays clear)
-      this.camera.fov = damp(this.camera.fov, 44, 6, dt);
+      this.camera.fov = damp(this.camera.fov, 44 + fovKick, 6, dt);
       this.camera.updateProjectionMatrix();
       this.camera.position.lerp(new THREE.Vector3(1.15, 1.85, 4.1), Math.min(1, dt * 6));
       this.camera.lookAt(0.75, 1.15, 0);
     } else if (this.mode === 'home') {
       // 首页取景：跟随骑手顺着赛道正向巡航，镜头位于正后方略抬高并稍抬头看远景，
       // 让骑手与伴飞宠物落在下方按钮区之下、完整露出身影，同时道路笔直延伸向童话天际线。
-      this.camera.fov = damp(this.camera.fov, 52, 6, dt);
+      this.camera.fov = damp(this.camera.fov, 52 + fovKick, 6, dt);
       this.camera.updateProjectionMatrix();
       const sway = Math.sin(time * 0.65) * 0.22;
       this.camera.position.lerp(new THREE.Vector3(sway, 3.1, 6.35), Math.min(1, dt * 4));
@@ -261,32 +412,62 @@ export class World3D {
 
       // 矮屏（手机横屏 / 小窗口）的垂直视野更小，同样的抬高量会把路牌推得很远。
       // 按逻辑视口高度补偿：矮屏抬得少、也不后撤，牌才保持够大。
-      const vpH = viewport().h;
+      const { w: vpW, h: vpH } = this._viewSize();
       const roomy = THREE.MathUtils.clamp((vpH - 360) / 300, 0, 1);   // 360 → 0，660+ → 1
       const lift = 1.5 + roomy * 1.4;      // 1.5 .. 2.9
       const back = roomy * 2.4;            // 0 .. 2.4（矮屏不后撤）
+
+      // 分屏的一侧比整屏窄得多：水平视野按比例缩水，四块栏板会挤出画面。
+      // 按「整屏宽高比」反算一个拉远系数，把镜头和目标点一起等比后移，
+      // 视觉上等于缩小取景，车道与栏板始终完整。
+      const aspect = vpW / Math.max(1, vpH);
+      const frameZoom = this.splitView
+        ? THREE.MathUtils.clamp(1.55 / Math.max(0.55, aspect), 1, 1.9)
+        : 1;
 
       const targetFov = 54
         + (fever ? 7 : 0)
         + (dashing ? 11 : 0)
         + Math.min(5, Math.max(0, (speed - 18) * 0.4))
         + this.rider.jumpY * 1.4;
-      this.camera.fov = damp(this.camera.fov, targetFov + ins * 3, 7, dt);
+      this.camera.fov = damp(this.camera.fov, targetFov + ins * 3 + fovKick, 7, dt);
       this.camera.updateProjectionMatrix();
 
-      this.camX = damp(this.camX, this.riderX * 0.78, 8.5, dt);
+      this.camX = damp(this.camX, this.riderX, 7, dt);
       this.camY = damp(this.camY, 3.15 + this.rider.jumpY * 0.45, 7, dt);
-      const targetRoll = THREE.MathUtils.clamp(-lateralVel * 0.0042, -0.052, 0.052);
+      const targetRoll = THREE.MathUtils.clamp(-totalVel * 0.0042, -0.052, 0.052);
       this.camRoll = damp(this.camRoll, targetRoll, 9, dt);
 
-      const camZ = 5.85 + ins * back;
-      this.camera.position.set(this.camX + sx, this.camY + ins * lift + sy, camZ);
-      this.camera.lookAt(
-        this.riderX * 0.55 + this.curveX * 1.1,
-        (1.55 + this.rider.jumpY * 0.25) * (1 - ins) + 0.75 * ins,
-        -16,
+      // 镜头切线角对骑手有一点点滞后：转弯时车身会相对画面偏出来一点，
+      // 否则镜头和车身同角度转，看起来像整条路在转、骑手原地没动。
+      this.camYaw = damp(this.camYaw, bikeYaw, 4.2, dt);
+      const cosY = Math.cos(this.camYaw);
+      const sinY = Math.sin(this.camYaw);
+      const nx = cosY;
+      const nz = -sinY;
+
+      // 镜头沿「弯道切线」后退，而不是永远在世界 z 轴上 —— 路拐弯时镜头跟着拐
+      const rideX = this.rider.group.position.x;
+      const rideZ = this.rider.group.position.z;
+      // 镜头横向位置对骑手有一点滞后（不是固定偏 0.78 倍）：稳态时镜头
+      // 正对车尾，栏板和骑手才在同一车道线上；换道时车身会短暂偏出来。
+      const localX = (this.camX - this.riderX + sx) * frameZoom;
+      const localZ = (5.85 + ins * back) * frameZoom;
+      this.camera.position.set(
+        rideX + localX * cosY + localZ * sinY,
+        (this.camY + ins * lift + sy) * frameZoom,
+        rideZ - localX * sinY + localZ * cosY,
       );
-      this.camera.rotation.z += this.camRoll;
+
+      // 视线沿本车道的前方（-本地 Z）；作答时收回到道路中心，四块栏板居中
+      const lookDist = (ins ? 12 : 16) * frameZoom;
+      const laneShift = ins ? -this.riderX : 0;
+      this.camera.lookAt(
+        rideX - sinY * lookDist + nx * laneShift,
+        ((1.55 + this.rider.jumpY * 0.25) * (1 - ins) + 0.75 * ins) * frameZoom,
+        rideZ - cosY * lookDist + nz * laneShift,
+      );
+      this.camera.rotation.z += this.camRoll + shakeRoll;
     }
   }
 

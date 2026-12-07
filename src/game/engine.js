@@ -1,13 +1,11 @@
 import { generateRoundQuestions, generateRoundQuestionsFromWords, buildQuestion, pickStudyWords } from '../data/questions.js';
 import { LANE_X, LANE_COUNT } from '../world/toon.js';
-import { AI_RACERS } from '../world/robots.js';
-import { getBikeCfg } from '../data/customization.js';
+import { SPEED_MAP, DEFAULT_SPEED_ID } from '../data/speeds.js';
 
-const SPEED_MAP = {
-  easy: 15.0,
-  normal: 19.0,
-  fast: 23.5,
-};
+// 单人骑行速度（世界单位/秒）由 data/speeds.js 给出：1 档 12.5 / 2 档 16 / 3 档 19。
+// 赛道改成蜿蜒曲线后，19 在短波弯上甩得厉害，所以默认落在 1 档慢骑。
+// 双人对战固定 2 档标准：两人同屏，速度必须一致才公平。
+const DUEL_SPEED_ID = 'normal';
 
 const GATE_SPAWN_Z = -74;
 
@@ -55,6 +53,11 @@ const RIDE_OUT = 1.25;
 // 这里 g = 30（rider.js），取 v = 12.4 得 h ≈ 2.56 —— 刚好高过栏顶。
 const GATE_CLEAR_POWER = 12.4;
 
+// 越过路上障碍（锥桶 / 路障）的起跳力度。
+// 比栏高：h = v²/(2g)，v = 13.2、g = 30 → 约 2.9 米，路障顶才 1.36 米，
+// 只要在窗口内起跳就能干净地飞过去；跳晚了仍然会撞上。
+const OBSTACLE_JUMP_POWER = 13.2;
+
 // 选错道时的起跳力度：跳得起来、但**跳不过栏**。
 //
 // 这是「撞栏」这件事的视觉来源。以前不论对错都用满力跳，人实实在在从栏上
@@ -93,8 +96,28 @@ const PREJUMP_Z = -9.5;
 // 从 -9.5 往回留 26 个单位，19 m/s 下约 1.4s：够读完一道题再按下。
 const PREJUMP_MAX_Z = -35;
 
-// 每局单词数：一局固定 15 个词（约 2–3 分钟，契合小学生注意力甜蜜点）
-export const ROUND_SIZE = 15;
+// 每局单词数：普通局固定 20 个词（约 3–4 分钟）。
+// 早先是 15 词，一局偏短，孩子刚热起来就到站了；20 词仍然落在
+// 小学生注意力的可控范围内，又让「这一局学到了什么」有实感。
+export const ROUND_SIZE = 20;
+
+// ── 挑战模式（原「无限模式」，2026-12-06 改名并定长 100 题）──
+//
+// 一局 100 题，默认 3 条命：答错一次扣一条，命耗尽这局提前结束。
+// 路面偶尔摆一颗心，捡到 +1 条命（有上限，避免无限续命）。
+// 题目从整本词库连续出题，**本局内不重复**：直到整本都出过才开新一轮。
+// 走完 100 题 = 通关。
+export const ENDLESS_START_LIVES = 3;
+export const ENDLESS_QUESTIONS = 100;  // 挑战模式一局的题量上限
+const ENDLESS_MAX_LIVES = 9;
+const ENDLESS_BATCH = 40;             // 一次补多长的出题队列
+// 整本词库出完之后开新一轮时，保留最近这么多词作黑名单，
+// 免得「最后一个词」和「新一轮第一个词」又是同一批。
+const ENDLESS_RECENT = 40;
+// 续命机会的节奏：每 60 秒游戏时间才摆一颗心（开局先给一次），
+// 而不是每道题都掷骰子 —— 按题给的时候大约十几秒就一颗，命根本不值钱。
+const ENDLESS_HEART_INTERVAL = 60;
+const ENDLESS_END_DELAY = 1.9;        // 命耗尽后停多久再弹结算
 
 // ── 比赛本位：耗时 ──
 //
@@ -118,13 +141,33 @@ export class RideEngine {
 
     this.state = 'idle'; // 'idle' | 'countdown' | 'riding' | 'paused' | 'result'
     this.worldCfg = null;
+    this.lastOpts = {};
     this.questions = [];
     this.qIndex = 0;
     this.activeGate = null;
     this.crashCount = 0;
 
+    // ── 双人对战（左右分屏）──
+    // 每人一个独立引擎：各自的题序、进度与骑手。胜负由 DuelMatch 判定，
+    // 这里只负责「把这一半的题跑完」。silent 用来关掉本题朗读：
+    // 两人同屏时同时念两个词只会互相干扰，题面本身已经显示单词。
+    this.isDuel = false;
+    this.silent = false;
+    this.recordLearning = true; // startWorld 会按模式重设（分屏对战不写进度）
+
+    // ── 双人对战的「冰冻光圈」命中状态 ──
+    //
+    // 对手的宠物蓄满后会朝这边发射一枚冰环（见 duel.js）。命中后：
+    //   · 车停住、世界不走、所有操作失效；
+    //   · 但本局计时照走 —— 2 秒白给就是这一下攻击的全部代价；
+    //   · 本题作答计时不走 —— 被冻住不该再被判超时。
+    this.frozen = 0;      // 剩余冻结秒数
+    this.frozenTotal = 0; // 本次冻结的总时长（HUD 画倒计时用）
+
     this.lane = 1; // 0..LANE_COUNT-1
-    this.baseSpeed = SPEED_MAP.normal;
+    // 本局速度档：开局时定下，局中改设置不会影响已经开始的这一局
+    this.speedId = DEFAULT_SPEED_ID;
+    this.baseSpeed = SPEED_MAP[this.speedId];
     this.slowmoTimer = 0;
     this.feverTimer = 0;
     this.feverCharge = 0; // 0..3
@@ -155,13 +198,39 @@ export class RideEngine {
     // 预跳排队：行驶中提前按了跳，到起跳线自动起跳（见 jump()）
     this.pendingJump = false;
 
+    // ── 撞击的「第一拍」──
+    //
+    // impactStop > 0 时世界几乎停住（0.06×），让撞击真正被看见：先有动能，
+    // 再冻结/退回。撞栏的栏板退回动作也推迟到这一拍结束（pendingGateReturn），
+    // 否则「撞上」和「牌被抽走」是同一帧，看起来像没撞到东西。
+    this.impactStop = 0;
+    this.pendingGateReturn = null;
+    // 本局是否已经讲过「撞栏了怎么办」：教学只说一次，之后只报事件。
+    this.crashTaught = false;
+
     this.countdownTimer = 0;
     this.lastCountdownNum = 4;
     this.nextGateDelay = 0;
 
-    // ── DDA 动态难度（ZPD 75%–85%）──
+    // ── DDA：局内节奏（目标准确率 85%–95%，与出题难度同一区间）──
+    //
+    // 注意分工：局内 DDA 只调「车开多快 / 答题时间多长」，不改题目本身；
+    // 题目难度由 store.getDifficulty() 跨局调整（见 questions.js）。
+    // 两者共用同一个目标区间，才不会一个往东一个往西。
     this.recent = [];      // 最近的作答结果
     this.dda = 0;          // -1 .. +1，0 = 标称难度
+
+    // ── 挑战模式 ──
+    this.endless = false;
+    this.lives = ENDLESS_START_LIVES;
+    this.maxLives = ENDLESS_MAX_LIVES;
+    this.endlessQueue = [];     // 还没出题的词
+    this._endlessSeen = new Set(); // 本局已经出过的词 id（整局不重复）
+    this._endlessRecent = [];   // 最近出过的词 id（新一轮开头的黑名单）
+    this.endlessEndTimer = 0;   // > 0：命已耗尽，正在等待结算
+    this.endlessFatal = false;  // 本局是否结束在「致命的那一题」上
+    this.nextHeartAt = 0;       // 下一次允许摆生命道具的局内时间（秒）
+    this.difficulty = 0.45;     // 本局出题难度（挑战模式逐题出题时要用）
 
     // ── 当场救赎：答错的词 3 题后重现 ──
     this.redemptions = []; // [{ wordItem, at }]
@@ -170,29 +239,49 @@ export class RideEngine {
     this._speakTimers = [];
     // 补读轮次令牌：清定时器时自增，作废还挂在 Promise 链上的后续补读
     this._speakGen = 0;
-
-    // ── 4 人同场竞速大赛状态 ──
-    this.raceActive = false;
-    this.aiRacers = [];
-    this.playerRaceProgress = 0;
-    this.playerFinishTimeMs = null;
-    this.lastPlayerRank = 1;
-    this.overtakeCount = 0;
-    this.raceAlertCooldown = 0;
   }
 
   startWorld(worldCfg, opts = {}) {
     this.worldCfg = worldCfg;
-    this.lastStartOpts = { ...opts };
+    this.lastOpts = { ...opts };
+    this.isDuel = Boolean(opts.duel);
+    // 挑战模式与分屏对战互斥：对战要两边同题同量，挑战模式是单人长局。
+    this.endless = Boolean(opts.endless) && !this.isDuel;
+    this.silent = Boolean(opts.silent);
+    // 分屏对战不写共享学习进度：两个玩家同时答同一批词，
+    // 会把同一个词的 Leitner 盒子推两次、错题也按两人叠加，进度会失真。
+    // 星星同理（钱包是同一个），所以只保留本局计数用于界面显示。
+    this.recordLearning = !this.isDuel;
     this.world3d.setWorldTheme(worldCfg);
     this.world3d.setMode('ride');
     this.world3d.clearEntities();
     this._clearSpeakTimers();
 
-    // 题目来自当前选中的词库，与场景主题解耦。一局固定 30 个词。
+    // 题目来自当前选中的词库，与场景主题解耦。普通局 20 词。
     this.bank = this.store.currentBank;
     const count = opts.count || ROUND_SIZE;
-    if (opts.drillMistakes) {
+    // 跨局自适应难度：单人 / 分屏对战 / 挑战模式各用各的（见 store.getDifficulty）。
+    // 挑战模式单独一档：它有命数兜底、长度 100 题，准确率尺度和固定 20 题不同，
+    // 混进 'solo' 会让一局早死把普通局的难度也拉低。
+    const modeKey = this.isDuel ? 'duel' : this.endless ? 'endless' : 'solo';
+    const difficulty = typeof opts.difficulty === 'number'
+      ? Math.max(0, Math.min(1, opts.difficulty))
+      : (this.store.getDifficulty?.(modeKey) ?? 0.45);
+    this.difficulty = difficulty;
+
+    if (this.endless) {
+      // 挑战模式：不预生成题单，开局后逐题从队列里取（见 _nextEndlessQuestion）。
+      this.questions = [];
+      this.isDrill = false;
+      this.endlessQueue = [];
+      this._endlessSeen = new Set();
+      this._endlessRecent = [];
+    } else if (Array.isArray(opts.questions) && opts.questions.length) {
+      // 双人对战：题目由 DuelMatch 统一生成，这里只接自己那一份次序。
+      // 每个引擎必须拿独立的数组 —— 局内救赎会替换数组槽位。
+      this.questions = opts.questions.slice();
+      this.isDrill = false;
+    } else if (opts.drillMistakes) {
       // 错题专练：只练错题本里的词。
       // 错题本是「这场考试」的；错题不足时用整本词库按记忆曲线补齐，
       // 保证「专练」永远可进入（按钮不会点了没反应）。
@@ -213,18 +302,24 @@ export class RideEngine {
         chosen = [...drillWords, ...filler].slice(0, target);
       }
       // 干扰项也取自整场考试，避免专练词库凑不齐选项
-      this.questions = generateRoundQuestionsFromWords(chosen, examWords, this.store, chosen.length);
+      this.questions = generateRoundQuestionsFromWords(chosen, examWords, this.store, chosen.length, { difficulty });
       this.isDrill = true;
     } else {
-      this.questions = generateRoundQuestions(this.bank.words, this.store, count);
+      this.questions = generateRoundQuestions(this.bank.words, this.store, count, { difficulty });
       this.isDrill = false;
     }
+
     this.qIndex = 0;
     this.activeGate = null;
     this.crashCount = 0;
 
     this.lane = 1;
-    this.baseSpeed = SPEED_MAP[this.store.speed] || SPEED_MAP.normal;
+    // 双人对战固定标准档：两人同屏，速度一致才公平；单人（含挑战）用玩家选的档
+    this.speedId = this.isDuel
+      ? DUEL_SPEED_ID
+      : (SPEED_MAP[this.store.speed] ? this.store.speed : DEFAULT_SPEED_ID);
+    this.baseSpeed = SPEED_MAP[this.speedId] || SPEED_MAP[DEFAULT_SPEED_ID];
+
     this.slowmoTimer = 0;
     this.feverTimer = 0;
     this.feverCharge = 0;
@@ -240,11 +335,25 @@ export class RideEngine {
     this.obstacleSlow = 0;
     this.blockedObstacle = null;
     this.pendingJump = false;
+    this.impactStop = 0;
+    this.pendingGateReturn = null;
+    this.crashTaught = false;
+    this.frozen = 0;
+    this.frozenTotal = 0;
     this.history = [];
     this.nextGateDelay = 0;
 
+    // 挑战模式：生命从 ENDLESS_START_LIVES 条重新开始，等待结算的计时也要清掉
+    this.lives = ENDLESS_START_LIVES;
+    this.endlessEndTimer = 0;
+    this.endlessFatal = false;
+    // 开局先给一次续命机会（t = 0），之后每 60 秒一次
+    this.nextHeartAt = 0;
+
     this.recent = [];
-    this.dda = opts.dda ?? 0;
+    // 局内节奏从「上一局学到的难度」出发，而不是每次都从 0 开始：
+    // 否则每局前 5 题都要重新摸索一遍孩子的水平，开局总是过难或过易。
+    this.dda = opts.dda ?? (difficulty - 0.45) * 1.2;
     this.redemptions = [];
 
     this.phase = 'approach';
@@ -252,51 +361,36 @@ export class RideEngine {
     this.lastAnswerMs = 0;
     this.roundElapsed = 0;
 
-    // 初始化竞速大赛 AI 机器人对手
-    this.raceActive = !this.isDrill && (opts.raceMode ?? this.store.raceMode) === 'race';
-    this.playerRaceProgress = 0;
-    this.playerFinishTimeMs = null;
-    this.lastPlayerRank = 1;
-    this.overtakeCount = 0;
-    this.raceAlertCooldown = 0;
-    this.aiRacers = this.raceActive
-      ? AI_RACERS.map((cfg, idx) => ({
-        id: cfg.id,
-        cfg,
-        progress: -0.02 - idx * 0.015,
-        lane: cfg.baseLane,
-        speed: this.baseSpeed,
-        boosting: false,
-        jumpY: 0,
-        jumpVy: 0,
-        lastGateInt: 0,
-        laneTimer: 1.8 + idx * 0.9,
-        finished: false,
-        finishTimeMs: null,
-        rank: idx + 2,
-        relZ: 1.2 + idx * 1.4,
-      }))
-      : [];
-
     this.state = 'countdown';
     this.countdownTimer = 1.85;
     this.lastCountdownNum = 4;
+    this.noBgm = Boolean(opts.noBgm);
+
+    if (opts.autoStart) {
+      // 双人对战：倒计时由 DuelMatch 统一驱动，两个引擎在同一帧开跑。
+      this.state = 'riding';
+      this._spawnNextGate();
+    } else {
+      this.state = 'countdown';
+    }
 
     this.cb.onHudUpdate(this.getHudState());
   }
 
   pause() {
     if (this.state === 'riding') {
+      // 生命耗尽后的结算等待不接受暂停：马上就要弹结算，暂停只会多一层遮罩
+      if (this.endlessEndTimer > 0) return;
       this.state = 'paused';
       this._clearSpeakTimers();
-      this.sound.stopBgm();
+      if (!this.noBgm) this.sound.stopBgm();
     }
   }
 
   resume() {
     if (this.state === 'paused') {
       this.state = 'riding';
-      this.sound.startBgm(this.isFever);
+      if (!this.noBgm) this.sound.startBgm(this.isFever);
       // 暂停期间可能已经忘了题面，回来后立刻重读一遍
       if (this.activeGate && !this.activeGate.resolved) this._speakCurrentWord();
     }
@@ -305,13 +399,88 @@ export class RideEngine {
   stop() {
     this.state = 'idle';
     this._clearSpeakTimers();
-    this.sound.stopBgm();
+    if (!this.noBgm) this.sound.stopBgm();
     this.world3d.clearEntities();
     this.activeGate = null;
+    this.impactStop = 0;
+    this.pendingGateReturn = null;
+    this.frozen = 0;
+    this.frozenTotal = 0;
+  }
+
+  /** 重开上一局（暂停页 / 结算页的「再骑一局」）：保留题量与对战配置 */
+  restart() {
+    if (this.worldCfg) this.startWorld(this.worldCfg, this.lastOpts);
+  }
+
+  get isFrozen() {
+    return this.frozen > 0;
+  }
+
+  /**
+   * 被对手的宠物冰冻光圈命中（只有分屏对战会调用）。
+   *
+   * 冻结不是「扣分」而是「烧时间」：这 2 秒里比赛时钟照走，车却一步没动，
+   * 所以它作为攻击道具才成立。已经冻着时只取更长的那一段，不叠加。
+   *
+   * @param {number} seconds 冻结秒数
+   * @returns {boolean} 是否生效
+   */
+  freeze(seconds = 2) {
+    if (!this.isDuel || this.state !== 'riding') return false;
+    // 正在跨栏（人在空中、栏正从脚下掠过）时不冻：这一刻把世界按住，
+    // 解冻后栏会从落地的骑手身上穿过去。这一发退回给发射方，下一帧再打。
+    if (this.phase === 'clearing') return false;
+    const sec = Math.max(0.4, Math.min(5, Number(seconds) || 2));
+    this.frozen = Math.max(this.frozen, sec);
+    this.frozenTotal = Math.max(this.frozenTotal, this.frozen);
+    this.pendingJump = false;
+    // 冰环砸中的那一拍：轻微震动 + 骑手发抖，很轻 —— 大震留给撞栏
+    this.world3d.shake(0.12, { duration: 0.26, roll: 0.02 });
+    this.world3d.rider.triggerWobble();
+    this.world3d.vfx.burst(LANE_X[this.lane], 1.4, -1.2, 30,
+      [0xd8f6ff, 0x9fe8ff, 0xffffff, 0x6fd8ff],
+      { up: 1.6, upSpread: 3.0, out: 4.4, vz: -1.0, size: 0.65, life: 0.8 });
+    this.cb.onFloatingText?.('❄ 被冻住了！', '#0d7fa3');
+    return true;
+  }
+
+  /**
+   * 当前进度（题数，含当前题的小数部分）。
+   *
+   * qIndex 是已完成题数，再按当前阶段补 0–1：驶来阶段走得最远（0–0.6），
+   * 停靠答题按剩余时间推进，跨栏/已判定接近 1。分屏时两侧进度条共用这把尺子。
+   */
+  get playerProgress() {
+    const base = Math.min(this.qIndex, this.questions.length || ROUND_SIZE);
+    const gate = this.activeGate;
+    if (!gate || this.phase === 'resolved') return base;
+
+    if (this.phase === 'approach') {
+      const stopZ = stopLine();
+      const span = Math.max(1, stopZ - GATE_SPAWN_Z);
+      const done = Math.min(1, Math.max(0, (gate.z - GATE_SPAWN_Z) / span));
+      return base + done * 0.6;
+    }
+    if (this.phase === 'await') {
+      const limit = Math.max(0.1, this.timeLimit);
+      return base + 0.6 + Math.min(1, this.qTimer / limit) * 0.25;
+    }
+    if (this.phase === 'clearing') return base + 0.88;
+    return base + 0.95;
   }
 
   get isFever() {
     return this.feverTimer > 0;
+  }
+
+  /**
+   * 商店买的限时加速（1.5× / 2×）。按真实时间计时，跨局有效；
+   * 分屏对战不享受 —— 两人同屏比谁的车快没有意义，还会白白烧掉买主的时长。
+   */
+  get shopBoost() {
+    if (this.isDuel) return null;
+    return this.store?.getActiveBoost?.() || null;
   }
 
   /**
@@ -327,14 +496,33 @@ export class RideEngine {
     return 1 - this.dda * 0.18;
   }
 
+  /**
+   * 撞击用镜头震动：开了「减弱动效」时只保留 20% 幅度（WCAG 2.3.3）。
+   * 答对的小震动不走这里，它本来就只有 0.08。
+   */
+  _impactShake(amount, opts) {
+    const scale = this.store?.reducedMotion ? 0.2 : 1;
+    this.world3d.shake(amount * scale, opts);
+  }
+
   get currentSpeed() {
     if (this.state !== 'riding') return 0;
+    // 挑战模式生命耗尽：结算前的最后一两秒原地停住，让正解留在画面里。
+    if (this.endlessEndTimer > 0) return 0;
+    // 被对手冻住：车完全停下，屏幕上的冰霜层在倒数（见 duelUi / styles.css）。
+    // 排在 impactStop 之前：冰冻的「停住」要比撞击的那 0.1 秒更彻底。
+    if (this.frozen > 0) return 0;
+    // 撞击顿帧：撞上那一瞬世界几乎停住（约 0.1 秒），先让「撞」被看见，
+    // 再进入冻结（答题）或减速。必须排在 await 判断之前，否则冻结会吃掉这一拍。
+    if (this.impactStop > 0) return this.baseSpeed * 0.06;
     // 停在栏前或撞上障碍物挡路：世界冻结（必须换道绕开障碍，或选对车道才能通行）。
-    // 判定后也不立刻起步：camHold 期间保持静止，让正解栏板留在画面里看清，
-    // 否则骑手会边冲边把变绿的那一块压住。
+    // 判定后也不立刻起步：camHold 期间保持静止，让正解栏板留在画面里看清。
     if (this.phase === 'await' || this.camHold > 0 || this.blockedObstacle) return 0;
 
     let spd = this.baseSpeed * this.ddaSpeedMul;
+    // 限时加速道具：买来的一次性 buff，到点自动失效（读取时已排除过期）
+    const shopBoost = this.shopBoost;
+    if (shopBoost) spd *= shopBoost.mul;
     if (this.isFever) spd *= 1.18;
     if (this.boostPadTimer > 0) spd *= 1.25;
     // 撞到障碍：一段可见的减速。比减速更狠的惩罚（冻结）看起来像卡顿，
@@ -351,6 +539,8 @@ export class RideEngine {
 
   moveLane(dir) {
     if (this.state !== 'riding' && this.state !== 'countdown') return;
+    // 冻住了：方向键也不认，否则「被控制住」这件事只停留在画面上
+    if (this.frozen > 0) return;
     // 已经在跨栏中：这时候换道就等于「跳起来还能改选」，判定车道会飘
     if (this.phase === 'clearing') return;
     const next = Math.max(0, Math.min(LANE_COUNT - 1, this.lane + dir));
@@ -366,6 +556,7 @@ export class RideEngine {
 
   setLane(idx, submitIfSame = false) {
     if (this.state !== 'riding' && this.state !== 'countdown') return;
+    if (this.frozen > 0) return;
     if (this.phase === 'clearing') return;
     const next = Math.max(0, Math.min(LANE_COUNT - 1, idx));
     if (next !== this.lane) {
@@ -445,48 +636,126 @@ export class RideEngine {
    */
   _crashGate(gate, opts = {}) {
     const laneIdx = this.lane;
-    gate.markCrashed(laneIdx);
+    const timedOut = Boolean(opts.timedOut);
+    const firstCrashOfRound = !this.crashTaught;
+    const attemptSec = Math.min(this.qTimer, this.timeLimit);
+    this.crashTaught = true;
+    gate.markCrashed(laneIdx, timedOut ? '超' : '撞');
 
     // 错题只记一次：第一次撞进错题本，之后再撞同题不重复记。
     if (!gate.crashPenalized) {
       gate.crashPenalized = true;
       gate.firstCrashPicked = gate.question.options[laneIdx]?.label || '';
-      this.store.recordWordResult(gate.question.wordItem.id, false);
+      if (this.recordLearning) this.store.recordWordResult(gate.question.wordItem.id, false);
       this._scheduleRedemption(gate.question.wordItem);
       this.crashCount++;
       this.combo = 0;
       this.feverCharge = 0;
     }
 
-    // 题不解算，也不往前推：保持停靠线位置，世界冻结，直到玩家换到正确车道
-    const stopZ = stopLine();
-    if (gate.z > stopZ + 0.05) {
-      gate.returnToStop = stopZ;
-    } else {
-      gate.z = stopZ;
-      gate.returnToStop = null;
-    }
+    // 挑战模式：每一次撞栏 / 超时都扣一条命。不是「每道题扣一次」——
+    // 同一道题反复猜，每次猜错都要付出代价，这才对得上「一条命一次机会」。
+    if (this.endless) this.lives = Math.max(0, this.lives - 1);
+    const outOfLives = this.endless && this.lives <= 0;
 
+    // 题不解算，也不往前推：世界冻结，直到玩家换到正确车道。
     this.phase = 'await';
     this.qTimer = 0;
     this.clearTimer = 0;
     this.pendingJump = false;
     this.world3d.rider.landNow();
     this.world3d.rider.triggerWobble();
-    this.world3d.shake(0.2);
-    this.sound.playWrong();
-    if (opts.timedOut) {
+
+    if (timedOut) {
+      // 超时不是物理撞击：不抖镜头、不扬尘、不顿帧，也不会有栏板被「撞退」
+      // 的那一拍。只用琥珀色胶囊 + 秒表说清楚发生了什么。
+      this.sound.playWrong();
       this._speakCurrentWord();
-      this.cb.onFloatingText('时间到啦！换条道找到正确答案', '#e11d48');
     } else {
-      this.cb.onFloatingText('答错啦！停在原地，换条道再试', '#e11d48');
+      // 撞栏：三拍。
+      //   拍 1 顿帧 + 强震动 + 方向翻滚 + 贴地尘土；
+      //   拍 2 栏板回弹（由 WordGate.markCrashed 启动）；
+      //   拍 3 短句胶囊（一次性教学）。
+      // 退回停靠线要等顿帧结束才执行（见 update 的 impactStop），
+      // 否则「撞上」和「牌被抽走」是同一帧，看起来像没撞到东西。
+      this.pendingGateReturn = { gate, stopZ: stopLine() };
+      this.impactStop = Math.max(this.impactStop, 0.13);
+
+      // 翻滚方向 = 从当前车道往正解方向歪，身体能感觉到「撞偏了哪边」。
+      const dir = Math.sign(gate.question.answerIndex - laneIdx) || 1;
+      this._impactShake(0.5, { duration: 0.42, roll: -dir * 0.05 });
+      this.world3d.vfx.burst(LANE_X[laneIdx], 1.1, -2.2, 16,
+        [0xefe6d6, 0xd8c7ac, 0xa9554b, 0x7a3e36],
+        { up: 0.6, upSpread: 1.8, out: 3.4, vz: -1.2, size: 0.55, life: 0.5 });
+      this.sound.playWrong();
     }
+
+    // 文字退成第二通道：短句 + 一次性教学。
+    // 之前是一整句「答错啦！停在原地，换条道再试」压在屏幕下方 —— 玩家
+    // 这时眼睛在路面选新道，根本不会去读。长解释只在本局第一次出现。
+    let feedback;
+    if (this.endless) {
+      feedback = {
+        correct: false,
+        tone: timedOut ? 'time' : 'hit',
+        icon: timedOut ? 'ic-stopwatch' : 'ic-heart',
+        title: outOfLives ? '生命耗尽' : '生命 -1',
+        // 还有命：告诉他剩几条、继续换道；没命了：把正解写清楚再结算
+        detail: outOfLives
+          ? `正解 ${gate.question.wordItem.zh}`
+          : `${this.lives} 条命 · 换条道再跳`,
+      };
+      this.cb.onFloatingText?.('生命 -1', '#ff5c8a');
+    } else if (timedOut) {
+      feedback = {
+        correct: false,
+        tone: 'time',
+        icon: 'ic-stopwatch',
+        title: '超时了',
+        detail: firstCrashOfRound ? '换条道找到正确答案' : '',
+      };
+    } else {
+      feedback = {
+        correct: false,
+        tone: 'hit',
+        icon: 'ic-bolt',
+        title: '撞上了',
+        detail: firstCrashOfRound ? '换条道，再跳一次' : '',
+      };
+    }
+    this.cb.onFeedback?.(feedback);
+
+    if (outOfLives) {
+      // 最后一撞：把正解亮出来（结算前还能看一眼答案），这一题计入本局，
+      // 然后原地停住等结算 —— 别让世界继续滚，那会像什么都没发生。
+      gate.reveal(laneIdx);
+      this.phase = 'resolved';
+      this.pendingGateReturn = null;
+      this.impactStop = Math.max(this.impactStop, 0.1);
+      this.camHold = Math.max(this.camHold, ENDLESS_END_DELAY * 0.8);
+      this.history.push({
+        wordItem: gate.question.wordItem,
+        correct: false,
+        picked: gate.firstCrashPicked || gate.question.options[laneIdx]?.label,
+        ms: Math.round(attemptSec * 1000),
+        mode: gate.question.mode,
+      });
+      this.endlessFatal = true;
+      this.endlessEndTimer = ENDLESS_END_DELAY;
+      this.nextGateDelay = 0;
+      this.cb.onAnswerPhase?.('resolved');
+      this.cb.onHudUpdate(this.getHudState());
+      return;
+    }
+
     this.cb.onAnswerPhase?.('await');
   }
 
   /** 本题作答上限：连错时 DDA 放宽，避免越错越急 */
   get timeLimit() {
-    return TIME_LIMIT * (1 - Math.min(0, this.dda) * 0.25);
+    // 跟不上时放宽作答时限（最多 +40%），给「想清楚」留时间；
+    // 这是准确率兜底：卡在 12 秒边界上的孩子，多几秒就能答对。
+    return TIME_LIMIT * (1 - Math.min(0, this.dda) * 0.4);
   }
 
   /**
@@ -511,6 +780,12 @@ export class RideEngine {
    */
   jump() {
     if (this.state !== 'riding' || !this.activeGate) return false;
+    // 冻住了：按键不认，等解冻后世界恢复再操作
+    if (this.frozen > 0) return false;
+
+    // 撞击顿帧是表演时间：这 0.1 秒不接输入，否则玩家会以为「按了没反应」
+    // 再连按，撞栏提示就变成噪音。
+    if (this.impactStop > 0) return false;
 
     if (this.blockedObstacle) {
       this.world3d.rider.triggerWobble();
@@ -521,6 +796,17 @@ export class RideEngine {
 
     // 停稳了：立刻跳
     if (this.phase === 'await') return this._launchJump();
+
+    // 障碍在正前方：按跳直接起跳越过它（不是给栏排预跳）。
+    // 换道同样能躲开 —— 「跳过」和「躲避」两条路都留给玩家当场选。
+    if (this.phase === 'approach' && this.world3d.extras?.hasObstacleAhead?.(this.lane)) {
+      if (this.world3d.rider.triggerJump(OBSTACLE_JUMP_POWER)) {
+        this.sound.playJump();
+        this.cb.onFloatingText('跳过障碍！', '#5ef2ff');
+        return true;
+      }
+      return false;
+    }
 
     // 还在驶来：只有进到预跳窗口才收，排进队，到起跳线自动起跳
     if (this.phase === 'approach') {
@@ -566,6 +852,8 @@ export class RideEngine {
 
   /** 朗读当前题目的单词（点喇叭 / R 键 / 自动重播都走这里） */
   _speakCurrentWord() {
+    // 分屏对战不自动朗读：两人同时念两个词只会互相干扰，题面已显示单词。
+    if (this.silent) return Promise.resolve();
     const q = this.activeGate?.question;
     if (!q?.speakText) return Promise.resolve();
     return this.sound.speak(q.speakText, q.wordItem?.audio);
@@ -629,17 +917,104 @@ export class RideEngine {
   }
 
   /**
+   * 挑战模式：补一批候选词进队列。
+   *
+   * 出题队列不是「把整本词库一次性排好」：那样每个孩子都会从同一个词开始。
+   * 这里按记忆曲线和难度取一批（pickStudyWords），并跳过**本局已经出过**的词，
+   * 队列见底再补 —— 于是整本词库会被一轮轮轮着考，一局之内不会重复。
+   */
+  _refillEndlessQueue() {
+    const words = this.bank?.words?.length ? this.bank.words : this.store.examWords;
+    if (!words.length) return;
+
+    // 本局出过的词在选词阶段就排除，而不是先挑再过滤：过滤会把「到期复习」
+    // 的名额浪费在刚出过的词上，队列随即见底。
+    // 也排除还在队列里、等待出题的那批，免得补一批时和上一批撞车。
+    let taken = new Set([...this._endlessSeen, ...this.endlessQueue.map((w) => w.id)]);
+
+    // 整本词库本局都快出完了 → 开新一轮。只保留最近 ENDLESS_RECENT 个词作
+    // 黑名单，避免「上一个词」紧跟着再来一次。1716/3109 词，正常一局打不到这里。
+    if (words.length - taken.size < ENDLESS_BATCH) {
+      this._endlessSeen = new Set(this._endlessRecent);
+      taken = new Set([...this._endlessSeen, ...this.endlessQueue.map((w) => w.id)]);
+    }
+
+    let picked = pickStudyWords(words, this.store, ENDLESS_BATCH, 8, this.difficulty, taken);
+
+    // 挑战模式要求「题目永远接得上」：排除窗口一收紧，可用词可能一次不足。
+    // 这时按记忆曲线放回「在学但已出过」的词，仍然跳过已掌握且未到期的词；
+    // 只有整本词库都被掌握时（极罕见）才退回全量随机，保证队列不卡住。
+    if (picked.length < ENDLESS_BATCH) {
+      const now = Date.now();
+      const have = new Set(picked.map((w) => w.id));
+      const free = words.filter((w) => !taken.has(w.id) && !have.has(w.id));
+      const notMastered = free.filter((w) => {
+        if (!this.store.isMastered?.(w.id)) return true;
+        const sc = this.store.getSched?.(w.id);
+        return (Number(sc?.due) || 0) <= now; // 到期的熟词允许复习
+      });
+      const pool = notMastered.length ? notMastered : free;
+      for (let i = pool.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [pool[i], pool[j]] = [pool[j], pool[i]];
+      }
+      picked = picked.concat(pool.slice(0, ENDLESS_BATCH - picked.length));
+    }
+
+    this.endlessQueue.push(...picked);
+  }
+
+  /** 取下一道挑战模式的题（字典序/队列都空了就返回 null，由调用方收尾） */
+  _nextEndlessQuestion() {
+    for (let tries = 0; tries < 12; tries++) {
+      if (this.endlessQueue.length < 4) this._refillEndlessQueue();
+      const item = this.endlessQueue.shift();
+      if (!item) return null;
+
+      // 本局出过的词整局不再出（见 _refillEndlessQueue）；最近 40 个留作
+      // 整本出完、开新一轮时的黑名单。
+      this._endlessSeen.add(item.id);
+      this._endlessRecent.push(item.id);
+      if (this._endlessRecent.length > ENDLESS_RECENT) {
+        this._endlessRecent.splice(0, this._endlessRecent.length - ENDLESS_RECENT);
+      }
+
+      // 干扰项池用整场考试：挑战模式不限定在小词表里，选项不能越出这套词
+      const q = buildQuestion(item, this.store.examWords, this.store, { difficulty: this.difficulty });
+      if (q && q.options?.length >= 2) return q;
+      // 极少数词凑不齐选项（如短语的拼写题）：跳过，别让这一帧卡住
+    }
+    return null;
+  }
+
+  /**
    * 换车道没有次数限制，但作答期间不许再「冲刺跳过题目」——
    * 旧版的冲刺是给边骑边答挤出读题时间用的，现在车会停下等，用不上了。
    */
   _spawnNextGate() {
-    if (this.qIndex >= this.questions.length) {
+    if (this.endless) {
+      // 挑战模式：每一题都是现取的，最多出到 ENDLESS_QUESTIONS 题。
+      // 走满就按「通关」收尾，而不是等生命耗尽。
+      if (this.qIndex >= ENDLESS_QUESTIONS) {
+        this._finishRound();
+        return;
+      }
+      const next = this._nextEndlessQuestion();
+      if (!next) {
+        this._finishRound();
+        return;
+      }
+      this.questions.push(next);
+    } else if (this.qIndex >= this.questions.length) {
       this._finishRound();
       return;
     }
 
     const q = this.questions[this.qIndex];
-    const isBoss = this.qIndex === this.questions.length - 1;
+    // 挑战模式的第 100 题也是终点门：走完它才算通关
+    const isBoss = this.endless
+      ? this.qIndex === ENDLESS_QUESTIONS - 1
+      : this.qIndex === this.questions.length - 1;
     const gate = this.world3d.spawnGate(q, GATE_SPAWN_Z, isBoss);
     this.activeGate = gate;
 
@@ -648,24 +1023,58 @@ export class RideEngine {
     }
 
     // Spawn rich track elements along the approach (tighter & livelier!)
-    // 路上道具：星星是辅助奖励，锥桶可跳过，路障跳不过只能换道。
+    // 路上道具：星线只占一条道，障碍落在其它道 —— 跳过 / 换道躲开都由玩家选。
     const starLane = Math.floor(Math.random() * LANE_COUNT);
-    const otherLane = (starLane + 1 + Math.floor(Math.random() * (LANE_COUNT - 1))) % LANE_COUNT;
 
     const roll = Math.random();
+    // 每条星线 2 颗（原来 3 颗）：一局 20 题共 40 颗，单颗打底 5 星，
+    // 满额约 200 星；拾取率直接决定收入高低 —— 星星要「抢」到才值钱。
     if (roll < 0.34) {
       this.world3d.extras.spawnRamp(starLane, -22);
-      this.world3d.extras.spawnStarLine(starLane, -27, 3, true);
+      this.world3d.extras.spawnStarLine(starLane, -27, 2, true);
     } else if (roll < 0.64) {
       this.world3d.extras.spawnBoostPad(starLane, -22);
-      this.world3d.extras.spawnStarLine(starLane, -27, 3, false);
+      this.world3d.extras.spawnStarLine(starLane, -27, 2, false);
     } else {
-      this.world3d.extras.spawnStarLine(starLane, -22, 3, false);
-      // 风险道：跳得过就白拿一颗星，跳不过（或路障）就减速
-      if (roll < 0.84) this.world3d.extras.spawnCone(otherLane, -28);
-      else this.world3d.extras.spawnBarrier(otherLane, -28);
+      this.world3d.extras.spawnStarLine(starLane, -22, 2, false);
     }
 
+    // 障碍：80% 的路牌前有 1 个，其中 22% 再补 1 个（两条不同的道）。
+    // 一律避开星线所在道：抢星和躲障碍各占一条路，不互相抢注意力。
+    // 锥桶 / 路障按 55 / 45 出，两种都能跳过，也都能换道躲开。
+    const obstacleLanes = [];
+    if (Math.random() < 0.8) {
+      const lanes = [0, 1, 2, 3].filter((l) => l !== starLane);
+      const first = lanes[Math.floor(Math.random() * lanes.length)];
+      const picks = [first];
+      if (Math.random() < 0.22) {
+        const rest = lanes.filter((l) => l !== first);
+        picks.push(rest[Math.floor(Math.random() * rest.length)]);
+      }
+      picks.forEach((lane, i) => {
+        const z = i === 0 ? -28 : -37;
+        obstacleLanes.push(lane);
+        if (Math.random() < 0.55) this.world3d.extras.spawnCone(lane, z);
+        else this.world3d.extras.spawnBarrier(lane, z);
+      });
+    }
+
+    // 挑战模式：每 60 秒游戏时间才摆一颗生命（开局先给一次），
+    // 不再按「每道题掷骰子」—— 那样十几秒就一颗，命太不值钱。
+    // 生命要落在没有障碍的道上：捡命是好事，不该因为同一道前面有个路障
+    // 变成「看得见、吃不到」。
+    if (this.endless && this.roundElapsed >= this.nextHeartAt) {
+      const freeLanes = [0, 1, 2, 3].filter((l) => l !== starLane && !obstacleLanes.includes(l));
+      // 不管这一颗有没有真的摆出来（命满 / 四道都被占），都把下一次推后一分钟，
+      // 否则命满时攒下的「欠账」会在掉命后立刻补刷一颗。
+      this.nextHeartAt = this.roundElapsed + ENDLESS_HEART_INTERVAL;
+      if (this.lives < this.maxLives && freeLanes.length) {
+        const heartLane = freeLanes[Math.floor(Math.random() * freeLanes.length)];
+        this.world3d.extras.spawnHeart(heartLane, -33);
+      }
+    }
+
+    // 分屏对战不放道具箱与规则播报：两侧各有一套 HUD，画面已经很满。
     // 新题：从头开始计时，进入「驶来」阶段
     this.phase = 'approach';
     this.qTimer = 0;
@@ -673,13 +1082,22 @@ export class RideEngine {
     // 上一题的预跳不能带到新题上：那等于帮孩子白跳一次
     this.pendingJump = false;
 
-    this._autoSpeak(q);
-    this.cb.onQuestionChange(q, this.qIndex + 1, this.questions.length, isBoss);
+    // 分屏对战不朗读：两人同时念两个词只会互相干扰（题面已显示单词）
+    if (!this.silent) this._autoSpeak(q);
+    this.cb.onQuestionChange(q, this.qIndex + 1, this.endless ? ENDLESS_QUESTIONS : this.questions.length, isBoss);
     this.cb.onAnswerPhase?.('approach');
   }
 
-  /** 把答错的词排进「当场救赎」队列：3 题后以同一题型重现 */
+  /**
+   * 把答错的词排进「当场救赎」队列：3 题后以同一题型重现。
+   *
+   * 双人对战不做救赎：它会替换掉本局后面的某一道题，两个人的题单就会
+   * 分叉 —— 而这一模式的规则是「同一套题，只有顺序不同」。
+   */
   _scheduleRedemption(wordItem) {
+    // 挑战模式也不做救赎：题单是逐题现取的，没有「后面第 3 题」可以替换；
+    // 答错的词本来就会被记忆曲线排到后面。
+    if (this.isDuel || this.endless) return;
     if (this.redemptions.some((r) => r.wordItem.id === wordItem.id)) return;
 
     // 找一个「还没被任何救赎占用、且不是 Boss 门」的后续槽位
@@ -730,7 +1148,7 @@ export class RideEngine {
 
     // 关键闭环修复：如果这道题之前撞过栏，重跳选对只算「当场纠错放行」，
     // 不再把 Leitner 盒子拉回 1、不计入首次答对数，并如实写入错题历史。
-    if (!crashedBefore) {
+    if (!crashedBefore && this.recordLearning) {
       this.store.recordWordResult(q.wordItem.id, correct);
     }
     this.history.push({
@@ -741,26 +1159,34 @@ export class RideEngine {
       mode: q.mode,
     });
 
-    // ── DDA：滚动正确率 → 难度档位（按首次作答准确率算）──
+    // ── DDA：滚动正确率 → 局内节奏（按首次作答准确率算）──
+    //
+    // 目标区间 85%–95%：高于 95% 才提速（加难），低于 85% 就放慢（给脚手架）。
+    // 之前的目标是 75%–85%，和新的出题难度区间对不上 —— 会出现
+    // 「题目在降难，车速却在提速」的互相抵消。
     this.recent.push(firstTryCorrect ? 1 : 0);
-    if (this.recent.length > 8) this.recent.shift();
-    if (this.recent.length >= 4) {
+    if (this.recent.length > 10) this.recent.shift();
+    if (this.recent.length >= 5) {
       const acc = this.recent.reduce((a, b) => a + b, 0) / this.recent.length;
-      if (acc >= 0.9) this.dda = Math.min(1, this.dda + 0.25);
-      else if (acc <= 0.65) this.dda = Math.max(-1, this.dda - 0.3);
-      else this.dda *= 0.85;
+      if (acc > 0.95) this.dda = Math.min(1, this.dda + 0.2);
+      else if (acc < 0.85) this.dda = Math.max(-1, this.dda - 0.1);
+      else this.dda *= 0.9;
     }
 
     if (firstTryCorrect) {
       this.correctCount++;
       this.combo++;
       if (this.combo > this.maxCombo) this.maxCombo = this.combo;
+      // 分屏对战：宠物冰冻光圈的充能（充多少、什么时候发由 duel.js 管）。
+      // 只有「首次答对」算数 —— 撞栏后再改对本来就不计入连击。
+      this.cb.onPerfect?.();
 
       const isBoss = Boolean(gate.isBoss);
 
       // P1 核心激励：首次一击命中直接奖励星星（题型越深、连击/Fever/终点门奖励越高）
-      const tierStars = q.mode === 'spell_gap' ? 4 : q.mode === 'listen_zh' ? 3 : 2;
-      const earnedStars = tierStars + (this.isFever ? 1 : 0) + (isBoss ? 3 : 0);
+      // 数值整体 ×5：一局收入约 300 颗，商店价格按「局」定价（见 data/customization.js）
+      const tierStars = q.mode === 'spell_gap' ? 20 : q.mode === 'listen_zh' ? 15 : 10;
+      const earnedStars = tierStars + (this.isFever ? 5 : 0) + (isBoss ? 15 : 0);
       this.answerStars += earnedStars;
       this.roundStars += earnedStars;
 
@@ -775,9 +1201,23 @@ export class RideEngine {
         }
       }
 
+      // 连击 3/6/9/12 或冲刺门：放完整绝招（专属动作 + 名字横幅 + 屏幕层）。
+      // 其余首次答对只放小绝招 —— 常驻有小反馈，大场面留给连击。
+      const fx = this.world3d.rider.fx;
+      const fullUlt = Boolean(fx) && ((this.combo % 3 === 0) || isBoss);
+
       this.world3d.rider.triggerCheer();
       this.world3d.shake(isBoss ? 0.22 : 0.08);
-      this.world3d.vfx.burst(LANE_X[this.lane], 2.2, -0.5, isBoss ? 68 : 36);
+      if (fullUlt) {
+        this.world3d.playUltimate();
+        this.sound.playUltimate(fx?.tier || 1);
+        this.cb.onUltimate?.(fx, isBoss);
+      } else if (fx) {
+        this.world3d.playMini();
+      } else {
+        // 没有绝招配置的骑手（历史动物角色）保留原来的彩纸
+        this.world3d.vfx.burst(LANE_X[this.lane], 2.2, -0.5, isBoss ? 68 : 36);
+      }
       this.sound.playCorrect(this.combo);
 
       this.cb.onFloatingText(isBoss ? `🏆 冲线！+${earnedStars} ⭐` : `✓ +${earnedStars} ⭐`, '#2ec46a');
@@ -796,14 +1236,18 @@ export class RideEngine {
       this.world3d.rider.triggerWobble();
       this.world3d.shake(0.18);
       this.sound.playWrong();
-      setTimeout(() => {
-        if (this.state === 'riding') this.sound.speak(q.wordItem.word, q.wordItem.audio);
-      }, 280);
+      if (!this.silent) {
+        setTimeout(() => {
+          if (this.state === 'riding') this.sound.speak(q.wordItem.word, q.wordItem.audio);
+        }, 280);
+      }
 
       if (timedOut) {
         this.cb.onFeedback({
           correct: false,
-          title: '时间到啦！',
+          tone: 'time',
+          icon: 'ic-stopwatch',
+          title: '超时了',
           detail: `${q.wordItem.word} · ${q.wordItem.zh}`,
         });
       }
@@ -825,10 +1269,6 @@ export class RideEngine {
     this.camHold = opts.fromClear ? 0 : Math.max(0.9, this.nextGateDelay - 0.15);
     this.cb.onAnswerPhase?.('resolved');
     this.qIndex++;
-    if (this.qIndex >= this.questions.length && this.playerFinishTimeMs == null) {
-      this.playerFinishTimeMs = Math.round(this.roundElapsed * 1000);
-      this.playerRaceProgress = this.questions.length;
-    }
     this.cb.onHudUpdate(this.getHudState());
   }
 
@@ -838,309 +1278,131 @@ export class RideEngine {
     // 结算前清掉可能还挂着的倒计时/暂停遮罩，避免盖住结算卡
     this.cb.onCountdown(null);
     document.getElementById('pause-overlay')?.classList.add('hidden');
-    this.sound.stopBgm();
-    this.sound.playWin();
+    // 挑战模式走满 100 题 = 通关，这是真正的胜利，值得号角与撒花
+    const challengeClear = this.endless && !this.endlessFatal && this.qIndex >= ENDLESS_QUESTIONS;
+    if (!this.noBgm) {
+      this.sound.stopBgm();
+      // 命耗尽提前结束不放通关号角；普通局 / 挑战通关都庆祝
+      if (!this.endless || challengeClear) this.sound.playWin();
+    }
 
-    const total = this.questions.length;
-    // 星级按正确率换算：题量变成 30 后，「9/10」这类绝对门槛会失真
-    const ratingStars =
-      this.correctCount >= Math.ceil(total * 0.9) ? 3
+    // 挑战模式：题目是逐题现取的，questions.length 只等于已出过的题数；
+    // 若结束在「致命的那一题」上，qIndex 还没往前推，要手工补 1。
+    const total = this.endless
+      ? Math.min(this.qIndex + (this.endlessFatal ? 1 : 0), ENDLESS_QUESTIONS)
+      : this.questions.length;
+    // 星级：普通局按正确率换算；挑战局按「走到第几题」，
+    // 100 题走满才算 3 星，过半 2 星 —— 有命数兜底，正确率天然偏高，
+    // 按比例算人人 3 星就没有意义了。
+    const ratingStars = this.endless
+      ? (challengeClear ? 3 : total >= ENDLESS_QUESTIONS / 2 ? 2 : 1)
+      : (this.correctCount >= Math.ceil(total * 0.9) ? 3
         : this.correctCount >= Math.ceil(total * 0.6) ? 2
-          : 1;
+          : 1);
     // 路上的星星直接入账（货币）：后续用来换道具。
     // 一局的星级 + 收集的星星只影响钱包和场景最佳，不参与排名。
     const collectedStars = this.roundStars;
 
-    const timeMs = Math.round(this.roundElapsed * 1000);
-
-    // 竞速大赛领奖台结算与冠军奖金
-    let racePodium = null;
-    let playerRank = null;
-    let raceBonusStars = 0;
-    if (this.raceActive && this.aiRacers.length) {
-      const totalQ = this.questions.length || ROUND_SIZE;
-      const basePace = this._raceBasePace();
-      const playerBike = getBikeCfg(this.store.equipped.bike);
-      const playerFinishMs = this.playerFinishTimeMs ?? timeMs;
-      const entries = [
-        {
-          id: 'player',
-          name: '你',
-          shortName: '你',
-          colorHex: '#ffd166',
-          isPlayer: true,
-          finished: true,
-          finishTimeMs: playerFinishMs,
-          progress: totalQ,
-          vehicleName: playerBike?.name || '阳光橙',
-        },
-        ...this.aiRacers.map((b) => {
-          const remain = Math.max(0, totalQ - b.progress);
-          const estMs = b.finished
-            ? b.finishTimeMs
-            : Math.max(timeMs, playerFinishMs) + Math.max(350, Math.round((remain / (basePace * b.cfg.aggressiveness)) * 1000));
-          const bBike = getBikeCfg(b.cfg.vehicleId);
-          return {
-            id: b.id,
-            name: b.cfg.name,
-            shortName: b.cfg.shortName,
-            colorHex: b.cfg.colorHex,
-            isPlayer: false,
-            finished: b.finished,
-            finishTimeMs: estMs,
-            progress: b.progress,
-            vehicleName: bBike?.name || b.cfg.title,
-          };
-        }),
-      ];
-      entries.sort((a, b) => a.finishTimeMs - b.finishTimeMs);
-      racePodium = entries.map((e, i) => ({ ...e, rank: i + 1 }));
-      const me = racePodium.find((e) => e.isPlayer);
-      playerRank = me ? me.rank : 1;
-      raceBonusStars = playerRank === 1 ? 25 : playerRank === 2 ? 12 : playerRank === 3 ? 5 : 0;
-      if (playerRank === 1) this.store.recordRaceWin();
+    if (this.recordLearning) {
+      this.store.recordWorldResult(this.worldCfg.id, ratingStars, collectedStars);
     }
 
-    const totalCollectedStars = collectedStars + raceBonusStars;
-    this.store.recordWorldResult(this.worldCfg.id, ratingStars, totalCollectedStars);
+    // 自适应难度：各模式各调各的（错题专练不调：全是错题，准确率天然低）。
+    // 双人模式由 DuelMatch 用两人的综合准确率单独调。
+    if (!this.isDrill && !this.isDuel) {
+      this.store.noteRoundAccuracy?.(
+        this.correctCount / Math.max(1, total),
+        this.endless ? 'endless' : 'solo',
+      );
+    }
 
-    const rank = this.isDrill
-      ? null
-      : this.store.recordRun({
+    const timeMs = Math.round(this.roundElapsed * 1000);
+
+    // 记进个人排行榜，名次按「本局耗时」算，越短越强。
+    // 错题专练 / 分屏对战 / 挑战模式都不参与耗时榜：
+    // 前两者题量不固定或双人同机，挑战模式则是「命越多走得越远」，比耗时没有意义。
+    let rank = null;
+    let endlessBest = null;
+    if (this.endless) {
+      endlessBest = this.store.recordEndlessRun?.({
+        questions: total,
+        correct: this.correctCount,
+      }) || null;
+    } else if (!this.isDrill && !this.isDuel) {
+      rank = this.store.recordRun({
         timeMs,
         correct: this.correctCount,
         total,
-        stars: totalCollectedStars,
+        stars: collectedStars,
         worldId: this.worldCfg.id,
         bankId: this.bank?.id,
+        speed: this.speedId,
       });
+    }
 
-    this.world3d.rider.triggerCheer();
-    this.world3d.vfx.burst(0, 2.8, -1.5, 65);
+    // 通关才撒花；生命耗尽只是「这局结束了」，别用庆祝动画盖住挫败感
+    if (!this.endless || challengeClear) {
+      this.world3d.rider.triggerCheer();
+      this.world3d.vfx.burst(0, 2.8, -1.5, 65);
+    }
 
     this.cb.onResult({
       worldCfg: this.worldCfg,
       ratingStars,
       correctCount: this.correctCount,
-      totalQuestions: this.questions.length,
-      collectedStars: totalCollectedStars,
+      totalQuestions: total,
+      collectedStars,
       answerStars: this.answerStars,
       roadStars: this.roadStars,
-      raceBonusStars,
       maxCombo: this.maxCombo,
       history: this.history,
       dda: this.dda,
       rank,
-      racePodium,
-      playerRank,
-      overtakeCount: this.overtakeCount,
       elapsedSec: this.roundElapsed,
       timeMs,
+      isDuel: this.isDuel,
+      endless: this.endless,
+      endlessBest,
+      challengeClear,
+      lives: this.lives,
+      finished: true,
     });
-  }
-
-  _raceBasePace() {
-    if (this.store.speed === 'easy') return 0.148;
-    if (this.store.speed === 'fast') return 0.235;
-    return 0.188;
-  }
-
-  _getRaceStandings() {
-    const total = this.questions.length || ROUND_SIZE;
-    const list = [
-      {
-        id: 'player',
-        name: '你',
-        shortName: '你',
-        colorHex: '#ffd166',
-        isPlayer: true,
-        progress: this.playerRaceProgress,
-        ratio: Math.min(1, Math.max(0, this.playerRaceProgress / total)),
-        finished: this.playerFinishTimeMs != null,
-        finishTimeMs: this.playerFinishTimeMs,
-        boosting: this.isFever || this.boostPadTimer > 0,
-      },
-      ...this.aiRacers.map((b) => ({
-        id: b.id,
-        name: b.cfg.name,
-        shortName: b.cfg.shortName,
-        colorHex: b.cfg.colorHex,
-        isPlayer: false,
-        progress: b.progress,
-        ratio: Math.min(1, Math.max(0, b.progress / total)),
-        finished: b.finished,
-        finishTimeMs: b.finishTimeMs,
-        boosting: b.boosting,
-      })),
-    ];
-    list.sort((a, b) => {
-      if (a.finished && b.finished) return a.finishTimeMs - b.finishTimeMs;
-      if (a.finished) return -1;
-      if (b.finished) return 1;
-      return b.progress - a.progress;
-    });
-    list.forEach((r, i) => { r.rank = i + 1; });
-    return list;
-  }
-
-  _updateRaceBots(dt) {
-    if (!this.raceActive || !this.aiRacers.length) return null;
-    if (this.raceAlertCooldown > 0) this.raceAlertCooldown = Math.max(0, this.raceAlertCooldown - dt);
-
-    const total = this.questions.length || ROUND_SIZE;
-    const stopZ = stopLine();
-    let gateFrac = 0;
-    if (this.activeGate && !this.activeGate.resolved) {
-      gateFrac = Math.min(0.84, Math.max(0, (this.activeGate.z - GATE_SPAWN_Z) / (stopZ - GATE_SPAWN_Z)));
-    }
-    const targetPlayerProg = Math.min(total, this.qIndex + gateFrac);
-    this.playerRaceProgress = Math.max(this.playerRaceProgress, targetPlayerProg);
-
-    const basePace = this._raceBasePace();
-    const playerHesitating = (this.phase === 'await' && this.qTimer > 2.2) || !!this.blockedObstacle;
-
-    this.aiRacers.forEach((bot, idx) => {
-      if (!bot.finished) {
-        const gap = this.playerRaceProgress - bot.progress; // >0 玩家领先
-        let mul = bot.cfg.aggressiveness;
-        let boosting = false;
-
-        // 动态橡皮筋缠斗：领先太多对手开启涡轮猛追；落后太多对手微降速留出翻盘机会
-        if (gap > 0.65) {
-          mul *= 1 + Math.min(0.46, gap * 0.25) * bot.cfg.rubberBand;
-          boosting = true;
-        } else if (gap < -1.15) {
-          mul *= Math.max(0.66, 1 + gap * 0.14);
-        }
-
-        // 玩家犹豫/撞路障时，机器人加速抢超！
-        if (playerHesitating) {
-          mul *= 1.18;
-          boosting = true;
-        }
-
-        // 末段 4 关决战冲刺！
-        if (bot.progress >= total - 4) {
-          mul *= bot.cfg.sprintPower;
-          boosting = true;
-        }
-
-        // 自然波浪节奏，让机器人之间也互相缠斗
-        mul *= 1 + Math.sin(this.roundElapsed * 0.95 + idx * 2.2) * 0.08;
-
-        const pace = basePace * mul;
-        bot.progress = Math.min(total, bot.progress + pace * dt);
-        bot.boosting = boosting;
-        bot.speed = this.baseSpeed * (boosting ? 1.25 : 0.98);
-
-        // 过整关里程碑时帅气起跳跨栏
-        const curInt = Math.floor(bot.progress);
-        if (curInt > bot.lastGateInt) {
-          bot.lastGateInt = curInt;
-          bot.jumpVy = 11.2;
-        }
-
-        if (bot.progress >= total) {
-          bot.finished = true;
-          bot.finishTimeMs = Math.round(this.roundElapsed * 1000);
-        }
-      } else {
-        bot.boosting = true;
-      }
-
-      // 简易重力跳跃弧线
-      if (bot.jumpY > 0 || bot.jumpVy > 0) {
-        bot.jumpY += bot.jumpVy * dt;
-        bot.jumpVy -= 30 * dt;
-        if (bot.jumpY <= 0) {
-          bot.jumpY = 0;
-          bot.jumpVy = 0;
-        }
-      }
-
-      // 与玩家的 3D 赛道相对 Z（负值在前方，正值在后方）
-      const relZ = (this.playerRaceProgress - bot.progress) * 26;
-      bot.relZ = Math.max(-52, Math.min(18, relZ));
-
-      // 智能变道：并行超车时自动避开玩家车道，形成超燃并排飙车感！
-      bot.laneTimer -= dt;
-      if (Math.abs(bot.relZ) < 5.5 && bot.lane === this.lane) {
-        const candidates = [0, 1, 2, 3].filter((l) => l !== this.lane);
-        bot.lane = candidates[(idx + Math.floor(this.roundElapsed)) % candidates.length];
-        bot.laneTimer = 2.0;
-      } else if (bot.laneTimer <= 0) {
-        const candidates = [0, 1, 2, 3].filter((l) => l !== this.lane || Math.abs(bot.relZ) > 7);
-        bot.lane = candidates[Math.floor(Math.random() * candidates.length)];
-        bot.laneTimer = 2.6 + Math.random() * 2.4;
-      }
-    });
-
-    const standings = this._getRaceStandings();
-    const rankMap = new Map(standings.map((s) => [s.id, s.rank]));
-    this.aiRacers.forEach((b) => { b.rank = rankMap.get(b.id) || 2; });
-
-    const newRank = rankMap.get('player') || 1;
-    if (this.roundElapsed > 1.2 && newRank !== this.lastPlayerRank) {
-      if (newRank < this.lastPlayerRank) {
-        this.overtakeCount++;
-        this.roadStars += 3;
-        this.roundStars += 3;
-        this.sound.playBoostPad();
-        this.world3d.vfx.burst(LANE_X[this.lane], 1.5, -1.2, 20, [0xffd166, 0x5ef2ff, 0xff5d8f]);
-        this.cb.onFloatingText(`🔥 反超！升至第 ${newRank} 名！+3★`, '#ffd166');
-      } else if (newRank > this.lastPlayerRank && this.raceAlertCooldown <= 0) {
-        this.raceAlertCooldown = 2.8;
-        const ahead = standings.find((s) => s.rank === newRank - 1 && !s.isPlayer);
-        if (ahead) {
-          this.cb.onFloatingText(`⚡ ${ahead.name} 超越了你！快答题加速！`, '#ff5d8f');
-        }
-      }
-    }
-    this.lastPlayerRank = newRank;
-
-    return this.aiRacers.map((b) => ({
-      id: b.id,
-      lane: b.lane,
-      relZ: b.relZ,
-      jumpY: b.jumpY,
-      speed: b.speed,
-      boosting: b.boosting,
-      rank: b.rank,
-      visible: b.relZ > -48 && b.relZ < 14,
-    }));
   }
 
   getHudState() {
     // 倒计时条：只有在「停在牌前」时才有意义，其余阶段留空
     const limit = this.timeLimit;
     const timeLeft = this.phase === 'await' ? Math.max(0, limit - this.qTimer) : limit;
+
     return {
-      qNum: Math.min(this.qIndex + 1, this.questions.length || ROUND_SIZE),
-      qTotal: this.questions.length || ROUND_SIZE,
+      // 挑战模式：qTotal 是固定的 100 题上限，HUD 照常显示「第 N / 100 题」
+      qNum: this.endless
+        ? Math.min(this.qIndex + 1, ENDLESS_QUESTIONS)
+        : Math.min(this.qIndex + 1, this.questions.length || ROUND_SIZE),
+      qTotal: this.endless ? ENDLESS_QUESTIONS : (this.questions.length || ROUND_SIZE),
+      // 挑战模式的生命：HUD 用它画心形徽章，其余模式不显示
+      endless: this.endless,
+      lives: this.lives,
+      maxLives: this.maxLives,
       stars: this.roundStars,
       combo: this.combo,
       lane: this.lane,
       fever: this.isFever,
       feverRatio: this.isFever ? this.feverTimer / 10.0 : this.feverCharge / 3.0,
       phase: this.phase,
+      // 被对手冻住时：HUD 画冰霜层并倒数（只有分屏对战会出现）
+      frozen: this.frozen,
+      frozenTotal: this.frozenTotal,
       // 本局比赛时钟：这就是排名依据，HUD 上要一直看得见
       elapsedSec: this.roundElapsed,
       timeLeft,
       timeLimit: limit,
       timeRatio: limit > 0 ? timeLeft / limit : 1,
-      boosted: this.isFever || this.boostPadTimer > 0,
+      boosted: Boolean(this.shopBoost) || this.isFever || this.boostPadTimer > 0,
       // 撞到障碍减速中：HUD 用来提示「正在被拖慢」，与加速线正好相反，不能共用 boosted
       slowed: this.obstacleSlow > 0,
       // 预跳已排队：题卡换成「就要跳过」的提示，孩子才知道按下去生效了
       pendingJump: this.pendingJump,
-      race: this.raceActive && this.aiRacers.length
-        ? {
-          rank: this.lastPlayerRank,
-          totalRacers: this.aiRacers.length + 1,
-          finalSprint: this.qIndex >= (this.questions.length || ROUND_SIZE) - 4,
-          racers: this._getRaceStandings(),
-        }
-        : null,
     };
   }
 
@@ -1161,22 +1423,10 @@ export class RideEngine {
       if (this.countdownTimer <= -0.35) {
         this.state = 'riding';
         this.cb.onCountdown(null);
-        this.sound.startBgm(false);
+        if (!this.noBgm) this.sound.startBgm(false);
         this._spawnNextGate();
       }
-      const botStates = this.raceActive
-        ? this.aiRacers.map((b, i) => ({
-          id: b.id,
-          lane: b.lane,
-          relZ: -1.6 - i * 0.9,
-          jumpY: 0,
-          speed: 6,
-          boosting: false,
-          rank: i + 2,
-          visible: true,
-        }))
-        : null;
-      this.world3d.update(dt, time, { targetLane: this.lane, speed: 6, fever: false, botStates });
+      this.world3d.update(dt, time, { targetLane: this.lane, speed: 6, fever: false });
       return;
     }
 
@@ -1190,7 +1440,54 @@ export class RideEngine {
         if (this.feverTimer === 0) this.sound.setBgmFever(false);
       }
 
+      // 撞击顿帧结束：这时才把被撞的栏送回停靠线，让「撞上」和「退回」
+      // 分成两拍，而不是同一帧完成。
+      if (this.impactStop > 0) {
+        this.impactStop = Math.max(0, this.impactStop - dt);
+        if (this.impactStop === 0 && this.pendingGateReturn) {
+          const { gate, stopZ } = this.pendingGateReturn;
+          this.pendingGateReturn = null;
+          if (gate && !gate.resolved) {
+            if (gate.z > stopZ + 0.05) gate.returnToStop = stopZ;
+            else {
+              gate.z = stopZ;
+              gate.returnToStop = null;
+            }
+          }
+        }
+      }
+
+      // 挑战模式生命耗尽：原地停住等正解被看清，时间一到弹出结算
+      if (this.endlessEndTimer > 0) {
+        this.endlessEndTimer = Math.max(0, this.endlessEndTimer - dt);
+        if (this.endlessEndTimer === 0) {
+          this._finishRound();
+          return;
+        }
+      }
+
       this.roundElapsed += dt;
+
+      // ── 被对手的冰冻光圈命中：世界停住、操作失效，比赛时钟照走 ──
+      //
+      // 结论必须写清楚：这 2 秒不能停表，否则这道具毫无代价；
+      // 但本题作答计时（qTimer）要停，不然被冻着还会被判超时，等于双重惩罚。
+      if (this.frozen > 0) {
+        const wasFrozen = this.frozen;
+        this.frozen = Math.max(0, this.frozen - dt);
+        this.world3d.update(dt, time, {
+          targetLane: this.lane,
+          speed: 0,
+          fever: false,
+          inspect: this.phase === 'await' || this.camHold > 0,
+        });
+        if (wasFrozen > 0 && this.frozen === 0) {
+          this.frozenTotal = 0;
+          this.cb.onFloatingText?.('解冻！', '#5ef2ff');
+        }
+        this.cb.onHudUpdate(this.getHudState());
+        return;
+      }
 
       // ── 停在牌前作答：世界冻结，只推进题目计时 ──
       if (this.phase === 'await') {
@@ -1220,14 +1517,12 @@ export class RideEngine {
       }
 
       const spd = this.currentSpeed;
-      const botStates = this._updateRaceBots(dt);
 
       this.world3d.update(dt, time, {
         targetLane: this.lane,
         speed: spd,
         fever: this.isFever,
         dashing: false,
-        botStates,
         // 停稳作答时把镜头抬高后撤，否则骑手会挡住中间两条道的选项。
         // 判定后也要多保持一会儿（holdCam）：镜头一落回骑乘高度，
         // 骑手就会盖住刚变绿的正解栏板，孩子根本看不到正确答案。
@@ -1236,12 +1531,22 @@ export class RideEngine {
         // 会把「跨过去」这个动作整个挡掉，只剩地面。
         inspect: this.phase === 'await' || this.phase === 'clearing' || this.camHold > 0,
         onStar: (sx, sy) => {
-          const val = this.isFever ? 2 : 1;
+          const val = this.isFever ? 10 : 5;
           this.roadStars += val;
           this.roundStars += val;
           this.sound.playStar();
           this.world3d.vfx.burst(sx, sy, 0, 8, [0xffd93d, 0xffffff, 0xff9f1c]);
           this.cb.onFloatingText(`+${val}`, '#ffe66d');
+        },
+        onHeart: (hx, hy) => {
+          // 挑战模式的生命道具：捡到 +1 条命（有上限，避免无限续命）
+          const before = this.lives;
+          this.lives = Math.min(this.maxLives, this.lives + 1);
+          if (this.lives > before) {
+            this.sound.playLife?.();
+            this.world3d.vfx.burst(hx, hy, 0, 16, [0xff5c8a, 0xffd166, 0xffffff]);
+            this.cb.onFloatingText('+1 生命', '#ff5c8a');
+          }
         },
         onRamp: () => {
           this.world3d.rider.triggerRampLaunch();
@@ -1256,11 +1561,11 @@ export class RideEngine {
           this.cb.onFloatingText('⚡ 疾风加速！', '#00f5d4');
         },
         onConeJump: (cx) => {
-          this.roadStars += 1;
-          this.roundStars += 1;
+          this.roadStars += 5;
+          this.roundStars += 5;
           this.sound.playConeJump();
           this.world3d.vfx.burst(cx, 1.2, 0, 14, [0xffd166, 0x5ef2ff]);
-          this.cb.onFloatingText('跳过障碍！+1 ⭐', '#5ef2ff');
+          this.cb.onFloatingText('跳过障碍！+5 ⭐', '#5ef2ff');
         },
         onConeBump: (cx, laneIdx) => {
           const lane = laneIdx ?? this.lane;
@@ -1270,11 +1575,18 @@ export class RideEngine {
           }
           if (!this.blockedObstacle || this.blockedObstacle.lane !== lane) {
             this.blockedObstacle = { type: 'cone', lane };
+            // 先冲一小段再停住：撞击有动能，不是瞬移到静止
+            this.impactStop = Math.max(this.impactStop, 0.1);
             this.world3d.rider.triggerWobble();
-            this.world3d.shake(0.16);
+            this._impactShake(0.36, { duration: 0.32, roll: 0.03 });
             this.sound.playWrong();
-            if (cx != null) this.world3d.vfx.burst(cx, 0.9, 0, 10, [0xff7b00, 0xffd166]);
-            this.cb.onFloatingText('撞到障碍！请换道绕开', '#ff7b00');
+            if (cx != null) {
+              this.world3d.vfx.burst(cx, 0.9, 0, 18, [0xff7b00, 0xffd166], { up: 2.2, out: 5.5, size: 0.9 });
+              this.world3d.vfx.burst(cx, 0.25, 0, 10, [0xd8c7ac, 0x9c8a74], { up: 0.4, upSpread: 1.4, out: 3, size: 0.6, life: 0.45 });
+            }
+            this.cb.onFeedback?.({
+              correct: false, tone: 'hit', icon: 'ic-bolt', title: '撞到锥桶', detail: '换道绕开',
+            });
           }
         },
         onBarrierHit: (cx, laneIdx) => {
@@ -1285,12 +1597,26 @@ export class RideEngine {
           }
           if (!this.blockedObstacle || this.blockedObstacle.lane !== lane) {
             this.blockedObstacle = { type: 'barrier', lane };
+            this.impactStop = Math.max(this.impactStop, 0.1);
             this.world3d.rider.triggerWobble();
-            this.world3d.shake(0.2);
+            this._impactShake(0.46, { duration: 0.36, roll: 0.04 });
             this.sound.playWrong();
-            if (cx != null) this.world3d.vfx.burst(cx, 1.1, 0, 14, [0xffc02a, 0x2b2d42]);
-            this.cb.onFloatingText('路障挡路！请换道绕开', '#ffc02a');
+            if (cx != null) {
+              this.world3d.vfx.burst(cx, 1.1, 0, 22, [0xffc02a, 0x2b2d42], { up: 2.6, out: 6, size: 0.95 });
+              this.world3d.vfx.burst(cx, 0.3, 0, 12, [0xd8c7ac, 0x8d7a63], { up: 0.5, upSpread: 1.6, out: 3.4, size: 0.6, life: 0.5 });
+            }
+            this.cb.onFeedback?.({
+              correct: false, tone: 'hit', icon: 'ic-bolt', title: '路障挡路', detail: '换道绕开',
+            });
           }
+        },
+        onBarrierJump: (cx) => {
+          // 与锥桶同价：跳过去是玩家的操作奖励，不只是「没被撞」
+          this.roadStars += 5;
+          this.roundStars += 5;
+          this.sound.playConeJump();
+          this.world3d.vfx.burst(cx, 1.4, 0, 18, [0xffc02a, 0x5ef2ff]);
+          this.cb.onFloatingText('越过路障！+5 ⭐', '#5ef2ff');
         },
       });
 

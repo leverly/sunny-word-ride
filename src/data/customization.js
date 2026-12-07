@@ -1,5 +1,17 @@
 // 明星骑手、自行车涂装与伴飞宠物定制配置
 // 仅保留 8 位经典动画明星骑手（皮卡丘免费开局，其余用星星解锁）
+//
+// ── 星星经济：价格按「一局能赚多少」换算 ──
+//
+// 一局 20 题（目标首次答对率 ~90%）约 290 颗答题星 + 路上拾取 ~100 颗 ≈ 390 颗/局，
+// 所以定价统一以「局」为单位：1 局 ≈ 400 星。
+//   · 起手档 3~4 局（1200~1500 星）：第一款宠物、涂装、付费骑手
+//   · 中段档 6~7 局（2400~2700 星）：其余宠物 / 涂装 / 中段骑手
+//   · 长期档 15~23 局（6000~9000 星）：四位顶级明星骑手
+//
+// 同类内梯度平缓（约 ×1.02–1.17），品类价值 骑手 > 宠物 > 单车（不再出现涂装比骑手贵）；
+// 全收集 53250 星 ≈ 134 局（每天 3~4 局约 5~6 周）。
+// 单局收入比上一版 ×5、单品价格比上一版 ×16–40：数字更大、目标拉得更长。
 
 export const RIDERS = [
   {
@@ -24,6 +36,20 @@ export const RIDERS = [
       bolt: 0xffd629,
       cape: null,
     },
+    // ── 绝招（纯外观排面，不改速度/星星/容错）──
+    // tier 1–5 对应价格档：免费 1 星，1400 2 星，2650/2700 3 星，6000/7000 4 星，8000/9000 5 星。
+    // shape 决定粒子轮廓，motion 决定出场方式，idle 是常驻气场，pose 是答对时的动作。
+    fx: {
+      tier: 1,
+      name: '十万伏特',
+      shape: 'bolt',
+      motion: 'burst',
+      idle: 'spark',
+      pose: 'cheer',
+      palette: [0xffe94d, 0xfff8b5, 0xffffff, 0xffb703],
+      accent: 0xffd629,
+      flash: 0xfff3a0,
+    },
   },
   {
     id: 'nick',
@@ -31,7 +57,7 @@ export const RIDERS = [
     bg: 0xffeedd,
     name: '尼克',
     breed: '狐狸警官',
-    cost: 30,
+    cost: 1400,
     desc: '标志绿夏威夷花衬衫配条纹领带，还有蓬松大狐狸尾',
     colors: { body: 0xe6722a, helmet: 0x2f4a73, visor: 0xffffff, scarf: 0x3b2d54, shirt: 0x68b845 },
     hero: {
@@ -49,6 +75,17 @@ export const RIDERS = [
       tieStripe: 0xe85d92,
       cape: null,
     },
+    fx: {
+      tier: 2,
+      name: '灵狐甩尾',
+      shape: 'spark',
+      motion: 'swirl',
+      idle: 'tail',
+      pose: 'oneUp',
+      palette: [0x68b845, 0xffd166, 0xd8f5b0, 0xffffff],
+      accent: 0x68b845,
+      flash: 0xd8f5b0,
+    },
   },
   {
     id: 'minion',
@@ -56,7 +93,7 @@ export const RIDERS = [
     bg: 0xfff4cf,
     name: '小黄人',
     breed: '香蕉小兵',
-    cost: 45,
+    cost: 2650,
     desc: '经典圆胶囊大身子，金属护目镜配牛仔背带裤',
     colors: { body: 0xffe033, helmet: 0xcdd6e0, visor: 0xffffff, scarf: 0x2552a8, shirt: 0xffe033 },
     hero: {
@@ -72,6 +109,17 @@ export const RIDERS = [
       hair: 0x1b1d24,
       cape: null,
     },
+    fx: {
+      tier: 3,
+      name: '香蕉暴雨',
+      shape: 'banana',
+      motion: 'rain',
+      idle: 'goggle',
+      pose: 'toss',
+      palette: [0xffe14d, 0xfff3b0, 0x2552a8, 0xffffff],
+      accent: 0xffe14d,
+      flash: 0xfff3b0,
+    },
   },
   {
     id: 'qiqiang',
@@ -79,7 +127,7 @@ export const RIDERS = [
     bg: 0xfff0d2,
     name: '光头强',
     breed: '森林导游',
-    cost: 60,
+    cost: 2700,
     desc: '经典红褐雷锋护耳棉帽、小胡子与亮黄马甲',
     colors: { body: 0xf5c89b, helmet: 0xc83e2b, visor: 0xffd27d, scarf: 0x8d6e63, shirt: 0xffb703 },
     hero: {
@@ -98,6 +146,17 @@ export const RIDERS = [
       vest: 0xffb703,
       cape: null,
     },
+    fx: {
+      tier: 3,
+      name: '木屑旋风',
+      shape: 'chip',
+      motion: 'swirl',
+      idle: 'hat',
+      pose: 'chop',
+      palette: [0xa56a3a, 0xffb703, 0x4cd964, 0xfff1c1],
+      accent: 0xffb703,
+      flash: 0xfff1c1,
+    },
   },
   {
     id: 'snowwhite',
@@ -105,7 +164,7 @@ export const RIDERS = [
     bg: 0xffe9ef,
     name: '白雪公主',
     breed: '童话公主',
-    cost: 80,
+    cost: 6000,
     desc: '经典黑波波卷发、红蝴蝶结、白色立领与明黄公主裙',
     colors: { body: 0xffeadc, helmet: 0x1f4e99, visor: 0xffffff, scarf: 0xe01e37, shirt: 0x1f4e99 },
     hero: {
@@ -121,6 +180,17 @@ export const RIDERS = [
       hand: 0xffeadc,
       bow: 0xe01e37,
     },
+    fx: {
+      tier: 4,
+      name: '苹果花瓣雨',
+      shape: 'petal',
+      motion: 'rain',
+      idle: 'crown',
+      pose: 'curtsy',
+      palette: [0xd91c34, 0xff85b3, 0xffd43b, 0xffffff],
+      accent: 0xff85b3,
+      flash: 0xffd6e4,
+    },
   },
   {
     id: 'spiderman',
@@ -128,7 +198,7 @@ export const RIDERS = [
     bg: 0xffe0e0,
     name: '蜘蛛侠',
     breed: '超级英雄',
-    cost: 100,
+    cost: 7000,
     desc: '高对比红蓝战衣、清晰蛛网面罩与锐利白色大眼',
     colors: { body: 0xe61c24, helmet: 0xe61c24, visor: 0xffffff, scarf: 0x1d4ed8, shirt: 0xe61c24 },
     hero: {
@@ -143,6 +213,17 @@ export const RIDERS = [
       hand: 0xe61c24,
       cape: null,
     },
+    fx: {
+      tier: 4,
+      name: '蛛丝闪击',
+      shape: 'web',
+      motion: 'burst',
+      idle: 'web',
+      pose: 'web',
+      palette: [0xffffff, 0xe61c24, 0x1d4ed8, 0xdfefff],
+      accent: 0x38b6ff,
+      flash: 0xdfefff,
+    },
   },
   {
     id: 'ultraman',
@@ -150,7 +231,7 @@ export const RIDERS = [
     bg: 0xe3f4ff,
     name: '奥特曼',
     breed: '光之巨人',
-    cost: 120,
+    cost: 8000,
     desc: '经典银红战甲、发光咸蛋金眼与胸口蓝水晶计时器',
     colors: { body: 0xe4e8ef, helmet: 0xe4e8ef, visor: 0xffe45e, scarf: 0xe62632, shirt: 0xe4e8ef },
     hero: {
@@ -166,6 +247,17 @@ export const RIDERS = [
       hand: 0xe4e8ef,
       cape: null,
     },
+    fx: {
+      tier: 5,
+      name: '斯派修姆光线',
+      shape: 'spark',
+      motion: 'beam',
+      idle: 'timer',
+      pose: 'cross',
+      palette: [0x48f5a8, 0x2ec5ff, 0xffe966, 0xe8fff8],
+      accent: 0x48f5a8,
+      flash: 0xbfefff,
+    },
   },
   {
     id: 'elsa',
@@ -173,7 +265,7 @@ export const RIDERS = [
     bg: 0xdff4ff,
     name: '艾莎',
     breed: '冰雪女王',
-    cost: 140,
+    cost: 9000,
     desc: '铂金麻花长辫、冰晶皇冠、亮片冰蓝礼服与星光纱披风',
     colors: { body: 0xfddbc4, helmet: 0x5bc8f5, visor: 0xffffff, scarf: 0xb8ebff, shirt: 0x5bc8f5 },
     hero: {
@@ -190,6 +282,17 @@ export const RIDERS = [
       hand: 0xfddbc4,
       tiara: 0xe8f7ff,
       gem: 0x38d9ff,
+    },
+    fx: {
+      tier: 5,
+      name: '冰雪风暴',
+      shape: 'ice',
+      motion: 'swirl',
+      idle: 'snow',
+      pose: 'sweep',
+      palette: [0x9ce2ff, 0x38d9ff, 0xbef0ff, 0xe8fbff],
+      accent: 0x38d9ff,
+      flash: 0xd6f6ff,
     },
   },
 ];
@@ -217,7 +320,7 @@ export const BIKES = [
     breed: '甜心单车',
     desc: '草莓泡泡粉车架配闪耀金轮毂与彩带',
     colorHex: '#ff5d8f',
-    cost: 35,
+    cost: 1200,
     frame: 0xff5d8f,
     accent: 0xffd6e0,
     rim: 0xffe66d,
@@ -231,7 +334,7 @@ export const BIKES = [
     breed: '街头滑板',
     desc: '双翘疾风滑板，霓虹发光轮侧身压弯超酷',
     colorHex: '#2ec4b6',
-    cost: 45,
+    cost: 1300,
     frame: 0x2ec4b6,
     accent: 0xff6b9d,
     rim: 0xffe66d,
@@ -245,7 +348,7 @@ export const BIKES = [
     breed: '悬浮滑板',
     desc: '反重力离子悬浮滑板，双涡轮喷焰御风滑行',
     colorHex: '#00bbf9',
-    cost: 70,
+    cost: 1800,
     frame: 0x00bbf9,
     accent: 0xf15bb5,
     rim: 0x5ef2ff,
@@ -259,7 +362,7 @@ export const BIKES = [
     breed: '涡轮摩托',
     desc: '流线型闪电赛车摩托，双排气管蓝焰疾驰',
     colorHex: '#ff4d4d',
-    cost: 90,
+    cost: 2100,
     frame: 0xff3b3b,
     accent: 0xffd166,
     rim: 0x38b6ff,
@@ -273,7 +376,7 @@ export const BIKES = [
     breed: '双翼飞行器',
     desc: '螺旋桨童话小飞机，展开彩虹双翼低空翱翔',
     colorHex: '#3a86ff',
-    cost: 110,
+    cost: 2300,
     frame: 0x3a86ff,
     accent: 0xffbe0b,
     rim: 0xff006e,
@@ -287,7 +390,7 @@ export const BIKES = [
     breed: '太空飞行器',
     desc: '极光紫星际喷气飞梭，双离子引擎破空加速',
     colorHex: '#6c5ce7',
-    cost: 130,
+    cost: 2450,
     frame: 0x6c5ce7,
     accent: 0x5ef2ff,
     rim: 0xf72585,
@@ -301,7 +404,7 @@ export const BIKES = [
     breed: '反重力飞碟',
     desc: '炫彩光环太空飞碟，星际光束悬浮巡航',
     colorHex: '#7b2cbf',
-    cost: 160,
+    cost: 2800,
     frame: 0x7b2cbf,
     accent: 0x4cc9f0,
     rim: 0xffe66d,
@@ -327,7 +430,7 @@ export const PETS = [
     name: '糖果小蜜蜂',
     breed: '小蜜蜂',
     kind: 'pal',
-    cost: 20,
+    cost: 1200,
     desc: '嗡嗡扇翅膀的甜筒小蜜蜂',
     color: 0xffc824,
     accent: 0x2b2d42,
@@ -338,7 +441,7 @@ export const PETS = [
     name: '迷你小飞龙',
     breed: '小飞龙',
     kind: 'pal',
-    cost: 45,
+    cost: 1500,
     desc: '会扇翅膀喷彩虹火苗的萌龙宝宝',
     color: 0x5ef2ff,
     accent: 0xa855f7,
@@ -349,7 +452,7 @@ export const PETS = [
     name: '彩虹独角兽',
     breed: '独角兽',
     kind: 'pal',
-    cost: 65,
+    cost: 2500,
     desc: '头顶金角、挥舞天使羽翼的七彩小飞马',
     color: 0xffffff,
     accent: 0xff85b3,
@@ -360,7 +463,7 @@ export const PETS = [
     name: '软糖云宝宝',
     breed: '小云朵',
     kind: 'pal',
-    cost: 80,
+    cost: 2550,
     desc: '顶着迷你小彩虹的软绵绵云朵精灵',
     color: 0xf8fcff,
     accent: 0x72efdd,
@@ -371,10 +474,45 @@ export const PETS = [
     name: '波波小飞碟',
     breed: '星际机器人',
     kind: 'pal',
-    cost: 100,
+    cost: 2600,
     desc: '带电子笑脸屏和离子光环的太空小跟班',
     color: 0x4cc9f0,
     accent: 0xffd166,
+  },
+];
+
+// ── 加速道具（可重复兑换的消耗品）──
+//
+// 与上面的「永久装扮」不同：道具买一张用一张，激活后按真实时间计时 15 分钟，
+// 期间骑行速度乘以 mul，到点自动失效（存档里只留一个 activeBoost）。
+// 没用掉的张数留在库存里，下次打开商店还能继续用 —— 所以可以反复兑换。
+//
+// 定价按「局」算：1 局 ≈ 300 星。15 分钟的加速大约覆盖好几局骑行，
+// 1.5 倍定 2 局、2 倍定 3 局出头，属于「想冲一次好名次就买一张」的价格。
+export const SPEED_BOOSTS = [
+  {
+    id: 'boost15',
+    name: '1.5 倍速',
+    short: '1.5×',
+    breed: '15 分钟',
+    desc: '15 分钟内骑行速度 ×1.5，到点自动失效',
+    cost: 600,
+    mul: 1.5,
+    minutes: 15,
+    bg: 0xdffaf5,
+    color: '#00b39b',
+  },
+  {
+    id: 'boost2',
+    name: '2 倍速',
+    short: '2×',
+    breed: '15 分钟',
+    desc: '15 分钟内骑行速度 ×2，到点自动失效',
+    cost: 1000,
+    mul: 2,
+    minutes: 15,
+    bg: 0xffe7db,
+    color: '#ff5d3b',
   },
 ];
 
@@ -386,4 +524,7 @@ export function getBikeCfg(id) {
 }
 export function getPetCfg(id) {
   return PETS.find((p) => p.id === id) || PETS[0];
+}
+export function getBoostCfg(id) {
+  return SPEED_BOOSTS.find((b) => b.id === id) || SPEED_BOOSTS[0];
 }

@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { toonMat, glossMat, damp } from './toon.js';
 import { getRiderCfg, getBikeCfg, getPetCfg } from '../data/customization.js';
-import { buildHeroHead, buildHeroGear } from './heroes.js';
+import { buildHeroHead, buildHeroGear, buildHeroPremium } from './heroes.js';
 import { buildPet as buildPalPet } from './pets.js';
 import { buildVehicle } from './vehicles.js';
+import { buildHeroFlair, updateHeroFlair, getUltPose, getGlowTexture } from './heroFx.js';
 
 /**
  * 猫咪骑手的头。
@@ -766,14 +767,69 @@ export class RiderRig {
     this.jumpVy = 0;
     this.squash = 1;
     this.cheerTimer = 0;
+    this.ultTimer = 0;
+    this.ultPose = 'cheer';
+    this.flair = null;
+    this.fx = null;
     this.wobbleTimer = 0;
     this.petSpinTimer = 0;
+    // 宠物放大招（分屏对战的冰冻光圈）的施法计时：>0 时宠物俯冲向前 + 甩出冰环
+    this.petCastTimer = 0;
     this.flipAngle = 0;
     this.flipSpeed = 0;
     this.scarfSegs = [];
     this.ears = [];
 
     this.rebuild(equipped);
+  }
+
+  /**
+   * 高价位的「轮廓补光」：从背后打一盏对角光，让角色边缘亮一道，
+   * 再从脚下铺一圈淡光。这是棚拍里最显贵的打法，且不增加剪影噪声。
+   * 4★ 起有地面光环，5★ 再加一盏顶光。
+   */
+  _buildPremiumAura(tier) {
+    // 旧灯先撤掉，换人时不叠加
+    if (this.premiumLights) {
+      this.premiumLights.forEach((l) => this.bikeBody.remove(l));
+    }
+    if (this.premiumGround) {
+      this.bikeBody.remove(this.premiumGround);
+      this.premiumGround = null;
+    }
+    this.premiumLights = [];
+    if (tier < 4) return;
+
+    const accent = this.fx?.accent ?? 0xffd166;
+    const rim = new THREE.PointLight(accent, tier >= 5 ? 0.42 : 0.3, 2.2, 2);
+    rim.position.set(0.55, 1.75, 0.75);
+    this.bikeBody.add(rim);
+    this.premiumLights.push(rim);
+
+    if (tier >= 5) {
+      const top = new THREE.PointLight(0xffffff, 0.22, 2.0, 2);
+      top.position.set(-0.35, 2.25, 0.35);
+      this.bikeBody.add(top);
+      this.premiumLights.push(top);
+    }
+
+    // 地面光环：贴地一圈柔光，把角色从路面上「托」起来
+    const glowTex = getGlowTexture();
+    const disc = new THREE.Mesh(
+      new THREE.CircleGeometry(tier >= 5 ? 0.95 : 0.8, 28),
+      new THREE.MeshBasicMaterial({
+        map: glowTex,
+        color: accent,
+        transparent: true,
+        opacity: tier >= 5 ? 0.22 : 0.16,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      }),
+    );
+    disc.rotation.x = -Math.PI / 2;
+    disc.position.y = 0.055;
+    this.bikeBody.add(disc);
+    this.premiumGround = disc;
   }
 
   rebuild(equipped) {
@@ -785,6 +841,12 @@ export class RiderRig {
     const bikeCfg = getBikeCfg(equipped.bike);
     const petCfg = getPetCfg(equipped.pet);
     this.bikeCfg = bikeCfg;
+    this.riderCfg = riderCfg;
+    this.fx = riderCfg.fx || null;
+    // 换人时不要继承上一位的绝招姿势/计时
+    this.ultTimer = 0;
+    this.ultPose = 'cheer';
+    this.petCastTimer = 0;
 
     // 猫骑手的「肤色」在 cat.fur 里，补一份 colors.body 供手臂/尾巴/鞋使用
     const riderColors = riderCfg.kind === 'cat'
@@ -1134,7 +1196,20 @@ export class RiderRig {
     // 明星角色专属配件：裙摆、警徽、背带、闪电尾巴……
     // 放在四肢之后、影盘之前 —— 它们要覆盖在躯干上，但仍在 riderGroup 里，
     // 所以倾身、跳跃、挥舞手臂时都跟着动。
-    if (isHero) buildHeroGear(riderCfg, this.riderGroup);
+    if (isHero) {
+      buildHeroGear(riderCfg, this.riderGroup);
+      // 价格档的做工细节：3★ 起金属扣 / 4★ 肩线 / 5★ 悬浮宝石
+      buildHeroPremium(riderCfg, this.riderGroup);
+    }
+
+    // 绝招常驻气场：光点 / 光环 / 角色小标志物。
+    // 初始不可见（见 heroFx.js），因此商店静态缩略图不会多出光点。
+    this.flair = null;
+    this.flair = buildHeroFlair(this.fx);
+    if (this.flair) this.riderGroup.add(this.flair.group);
+
+    // 高价位角色的轮廓补光 + 地面光环
+    this._buildPremiumAura(this.fx?.tier || 1);
 
     // Soft contact ground shadow disc
     const shadowGeo = new THREE.CircleGeometry(0.82, 20);
@@ -1153,6 +1228,23 @@ export class RiderRig {
     this.pet = buildPet(petCfg);
     this.petAnchor.add(this.pet.root);
     this.petAnchor.position.set(1.05, 1.85, 0.15);
+
+    // 宠物施法用的冰环：平时隐藏，triggerPetCast() 时从宠物脚下炸开一圈。
+    // 挂在 petAnchor 上，会跟着宠物俯冲的轨迹一起走。
+    const castRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.34, 0.05, 8, 20),
+      new THREE.MeshBasicMaterial({
+        color: 0xbdf3ff,
+        transparent: true,
+        opacity: 0.9,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      }),
+    );
+    castRing.rotation.x = Math.PI / 2;
+    castRing.visible = false;
+    this.petAnchor.add(castRing);
+    this.petCastRing = castRing;
 
     // ── 3D Boost Visuals ──
     // 2. Dash Boost Flames (shooting from backpack!)
@@ -1202,8 +1294,42 @@ export class RiderRig {
     }
   }
 
+  /**
+   * 小绝招：只让常驻气场爆一下，动作保持普通欢呼。
+   * 每次首次答对都会触发，所以必须轻、短、不打扰读题。
+   */
+  triggerFlair() {
+    if (this.flair) this.flair.pulse = 0.55;
+  }
+
+  /**
+   * 完整绝招：换一套专属动作（十字光线 / 甩尾 / 提裙……），气场同步爆发。
+   * 只负责姿势与气场，镜头/粒子由 World3D 与 VfxSystem 负责。
+   */
+  triggerUltimate() {
+    const fx = this.fx;
+    this.ultPose = fx?.pose || 'cheer';
+    this.ultTimer = 1.2;
+    this.cheerTimer = Math.max(this.cheerTimer, 1.15);
+    this.petSpinTimer = 1.1;
+    if (this.flair) this.flair.pulse = 0.9;
+  }
+
   triggerWobble() {
     this.wobbleTimer = 0.75;
+    // 答错立刻收招，撞一下不该还在摆绝招姿势
+    this.ultTimer = 0;
+  }
+
+  /**
+   * 宠物施放冰冻光圈：从骑手肩侧俯冲向前，甩出一圈冰蓝光环。
+   * 弹道本身由 DuelUI 的 DOM 层负责（分屏两半各是一块画布，
+   * 真实 3D 弹体飞不过中线），这里只做「是谁放的」这个动作。
+   */
+  triggerPetCast() {
+    this.petCastTimer = 0.8;
+    this.petSpinTimer = 0; // 施法优先，压掉欢呼转圈
+    if (this.petCastRing) this.petCastRing.visible = true;
   }
 
   /**
@@ -1221,7 +1347,9 @@ export class RiderRig {
     this.squash = 0.78;   // 落地压缩一下，给一点重量感
   }
 
-  update(dt, time, { speed = 16, lateralVel = 0, fever = false, showcase = false, dashing = false }) {
+  update(dt, time, {
+    speed = 16, lateralVel = 0, fever = false, showcase = false, dashing = false, reduced = false,
+  }) {
     // Jump physics
     if (this.jumpY > 0 || this.jumpVy > 0) {
       this.jumpVy -= 30 * dt;
@@ -1339,17 +1467,40 @@ export class RiderRig {
       }
     }
 
-    // Cheer animation (raise arms + happy head look-back & bob!)
-    if (this.cheerTimer > 0) {
+    // 绝招动作优先于普通欢呼：十字光线 / 甩尾 / 提裙 / 甩臂各有自己的角度。
+    // 减弱动效时不摆动手臂，只停在目标姿势。
+    if (this.ultTimer > 0) {
+      this.ultTimer = Math.max(0, this.ultTimer - dt);
+      const p = getUltPose(this.ultPose);
+      const wave = reduced ? 0 : Math.sin(this.ultTimer * 18) * (p.wave || 0.1);
+      this.armL.rotation.x = damp(this.armL.rotation.x, p.armLX + wave, 12, dt);
+      this.armR.rotation.x = damp(this.armR.rotation.x, p.armRX - wave, 12, dt);
+      this.armL.rotation.z = damp(this.armL.rotation.z, p.armLZ, 12, dt);
+      this.armR.rotation.z = damp(this.armR.rotation.z, p.armRZ, 12, dt);
+      this.headGroup.rotation.y = damp(
+        this.headGroup.rotation.y,
+        p.headY + (reduced ? 0 : Math.sin(this.ultTimer * 9) * 0.12),
+        10, dt,
+      );
+      this.headGroup.rotation.z = damp(
+        this.headGroup.rotation.z,
+        p.headZ + (reduced ? 0 : Math.sin(this.ultTimer * 11) * 0.06),
+        10, dt,
+      );
+    } else if (this.cheerTimer > 0) {
       this.cheerTimer = Math.max(0, this.cheerTimer - dt);
       const cWave = Math.sin(this.cheerTimer * 14) * 0.22;
       this.armL.rotation.x = damp(this.armL.rotation.x, -1.65 + cWave, 14, dt);
       this.armR.rotation.x = damp(this.armR.rotation.x, -1.65 - cWave, 14, dt);
+      this.armL.rotation.z = damp(this.armL.rotation.z, 0, 12, dt);
+      this.armR.rotation.z = damp(this.armR.rotation.z, 0, 12, dt);
       this.headGroup.rotation.y = Math.sin(this.cheerTimer * 10) * 0.42;
       this.headGroup.rotation.z = Math.sin(this.cheerTimer * 10) * 0.14;
     } else {
       this.armL.rotation.x = damp(this.armL.rotation.x, 0, 10, dt);
       this.armR.rotation.x = damp(this.armR.rotation.x, 0, 10, dt);
+      this.armL.rotation.z = damp(this.armL.rotation.z, 0, 10, dt);
+      this.armR.rotation.z = damp(this.armR.rotation.z, 0, 10, dt);
       this.headGroup.rotation.y = damp(this.headGroup.rotation.y, -this.lean * 0.55, 8, dt);
       this.headGroup.rotation.z = damp(this.headGroup.rotation.z, 0, 8, dt);
     }
@@ -1390,8 +1541,9 @@ export class RiderRig {
       this.bunnyTail.scale.setScalar(1 + Math.sin(time * (fever ? 10 : 5.5)) * 0.04);
     }
 
-    // Flowing wind scarf
-    const windAmp = fever ? 0.34 : 0.18;
+    // Flowing wind scarf（绝招时披风/围巾多翻一点，动作才有「放大招」的风压）
+    const ultWind = this.ultTimer > 0 ? 0.2 : 0;
+    const windAmp = (fever ? 0.34 : 0.18) + ultWind;
     const windFreq = fever ? 18 : 11;
     this.scarfSegs.forEach((seg, i) => {
       seg.rotation.y = Math.sin(time * windFreq - i * 0.85) * windAmp;
@@ -1412,7 +1564,26 @@ export class RiderRig {
     let petZ = 0.08 + Math.cos(time * 2.1) * 0.16;
     let petFlipX = 0;
 
-    if (this.petSpinTimer > 0) {
+    if (this.petCastTimer > 0) {
+      // 施放冰冻光圈：先向后收势，再猛地俯冲向前（-Z），冰环在宠物身上炸开。
+      // 比欢呼转圈更「有指向性」—— 孩子一眼看出是宠物朝对面发了一招。
+      this.petCastTimer = Math.max(0, this.petCastTimer - dt);
+      const p = 1 - this.petCastTimer / 0.8;
+      const lunge = p < 0.35
+        ? -0.55 * (p / 0.35)                    // 收势（往后、往下）
+        : -0.55 + 1.75 * ((p - 0.35) / 0.65);   // 俯冲向前
+      petX = 0.55 - lunge * 0.28;
+      petY = 1.92 - lunge * 0.22 + Math.sin(p * Math.PI) * 0.12;
+      petZ = 0.06 - lunge * 0.92;
+      petFlipX = Math.sin(p * Math.PI) * -0.55;
+      if (this.petCastRing) {
+        const rp = Math.max(0, (p - 0.32) / 0.68);
+        this.petCastRing.visible = rp > 0 && rp < 1;
+        this.petCastRing.scale.setScalar(0.7 + rp * 3.2);
+        this.petCastRing.material.opacity = 0.9 * (1 - rp);
+        this.petCastRing.position.set(0, -0.1, -0.25 - rp * 0.6);
+      }
+    } else if (this.petSpinTimer > 0) {
       // 答对欢呼：开心绕骑手飞行一圈 + 空翻！
       this.petSpinTimer = Math.max(0, this.petSpinTimer - dt);
       const prog = 1 - this.petSpinTimer / 1.1;
@@ -1425,6 +1596,8 @@ export class RiderRig {
       // 撞栏安慰：飞近骑手肩膀贴贴安慰
       petX = damp(this.petAnchor.position.x, 0.72, 8, dt);
       petY = 1.82 + Math.sin(time * 10) * 0.08;
+    } else if (this.petCastRing) {
+      this.petCastRing.visible = false;
     }
     this.petAnchor.position.set(petX, petY, petZ);
 
@@ -1481,5 +1654,8 @@ export class RiderRig {
         this.rocketFlames.scale.set(0.78, 0.78, flick);
       }
     }
+
+    // 常驻气场 / 小绝招的脉冲。放最后：它挂在 riderGroup 上，跟随跳跃与倾身。
+    if (this.flair) updateHeroFlair(this.flair, dt, time, { reduced, fever });
   }
 }

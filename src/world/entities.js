@@ -3,10 +3,22 @@ import {
   toonMat, glossMat, makeCanvasTexture, rrPath,
   LANE_X, LANE_COLORS, LANE_HEX, LANE_MARKS, getCurveOffset,
 } from './toon.js';
+import { getFxGeometry, getRingGeometry, needsDoubleSide, getGlowTexture } from './heroFx.js';
 
 // 路牌贴图的字号下限。释义最长是「（警报）响起；（食物）变质」这类多义项，
 // 牌面只有 2.4 个世界单位宽，靠缩字号换行放下，绝不允许裁字。
 const ANSWER_MIN_FS = 26;
+// 牌面字号上限：短释义（「未来」「谁的」）必须撑满牌面，而不是固定 74px。
+// 字的屏幕大小只取决于字号：牌宽固定后，字的宽度 = 字号 × 牌宽 / 贴图宽，
+// 和贴图高度无关。所以放大字只能靠字号，不能靠把牌做高。
+const ANSWER_MAX_FS_ZH = 186;
+// 英文字块没有折行，只能用单行高度兜底：190 是「不压到牌框」的上限。
+const ANSWER_MAX_FS_EN = 190;
+// 贴图尺寸。高度保持 360：牌高 = 牌宽 × 贴图高 / 贴图宽，
+// 而牌顶必须在 2.48 左右 —— jump 的峰值 2.56 是按这个高度标定的
+// （见 jump-to-answer-mode）。贴图一加高，牌也会变高，人就从牌里穿过去。
+const CARD_TEX_W = 512;
+const CARD_TEX_H = 360;
 // 艺术字只有 400 一档，字号小时比系统黑体细；同色描边把视觉重量补回来。
 const ANSWER_FONT = '"ZCOOL KuaiLe", "Baloo 2", "PingFang SC", system-ui, sans-serif';
 
@@ -36,8 +48,8 @@ function wrapCJK(ctx, text, maxWidth) {
  * 与上一版的区别：那时牌面只画车道形状，释义全靠底部 HTML 按钮。
  * 现在答案就长在这块牌上 —— 它是玩家唯一要看的东西，所以必须自己写清楚。
  */
-function drawOptionCard(option, laneIdx, state = 'idle', standing = false) {
-  return makeCanvasTexture(512, 360, (ctx, w, h) => {
+function drawOptionCard(option, laneIdx, state = 'idle', standing = false, stampChar = '撞') {
+  return makeCanvasTexture(CARD_TEX_W, CARD_TEX_H, (ctx, w, h) => {
     const laneHex = LANE_HEX[laneIdx];
 
     const bg = ctx.createLinearGradient(0, 0, 0, h);
@@ -48,10 +60,12 @@ function drawOptionCard(option, laneIdx, state = 'idle', standing = false) {
       bg.addColorStop(0, '#ffe2e2');
       bg.addColorStop(1, '#ffa8ae');
     } else if (state === 'crashed') {
-      // 撞过了但还没判定：比 wrong 淡一档，也不打勾打叉 ——
+      // 撞过了但还没判定：比 wrong 更"疼"一档，也不打勾打叉 ——
       // 这只是「这道不行」，不是「这题结束了」。
-      bg.addColorStop(0, '#f2e4e4');
-      bg.addColorStop(1, '#d8bcbc');
+      // 用高对比暗红而不是灰粉：灰粉和 eliminated 几乎同族，读起来像「禁用」，
+      // 孩子看不出这是刚刚撞上去的。
+      bg.addColorStop(0, '#c8453a');
+      bg.addColorStop(1, '#7d211a');
     } else if (state === 'eliminated') {
       bg.addColorStop(0, '#d7dde7');
       bg.addColorStop(1, '#9aa7b8');
@@ -74,7 +88,7 @@ function drawOptionCard(option, laneIdx, state = 'idle', standing = false) {
     ctx.fillStyle =
       state === 'correct' ? '#2ec46a' :
       state === 'wrong' ? '#ff595e' :
-      state === 'crashed' ? '#a86565' :
+      state === 'crashed' ? '#5f1510' :
       state === 'eliminated' ? '#64748b' : laneHex;
     ctx.fillRect(12, 12, w - 24, 26);
     ctx.restore();
@@ -89,9 +103,23 @@ function drawOptionCard(option, laneIdx, state = 'idle', standing = false) {
       state === 'selected' ? '#ffb703' :
       state === 'correct' ? '#1a8a4f' :
       state === 'wrong' ? '#c2410c' :
-      state === 'crashed' ? '#a86565' :
+      state === 'crashed' ? '#ffb3a8' :
       state === 'eliminated' ? '#64748b' : laneHex;
     ctx.stroke();
+
+    // 内阴影：撞痕卡叠一层「上下暗、中间亮」的渐变，看起来是凹进去的
+    if (state === 'crashed') {
+      ctx.save();
+      rrPath(ctx, 12, 12, w - 24, h - 24, 40);
+      ctx.clip();
+      const shade = ctx.createLinearGradient(0, 0, 0, h);
+      shade.addColorStop(0, 'rgba(255,255,255,0.22)');
+      shade.addColorStop(0.30, 'rgba(255,255,255,0)');
+      shade.addColorStop(1, 'rgba(40,0,0,0.42)');
+      ctx.fillStyle = shade;
+      ctx.fillRect(12, 12, w - 24, h - 24);
+      ctx.restore();
+    }
 
     // 左上角：形状 + 序号。形状是色觉障碍下的第二通道，序号对应键盘 1–4。
     const bx = 62;
@@ -107,7 +135,8 @@ function drawOptionCard(option, laneIdx, state = 'idle', standing = false) {
     ctx.fillText(`${LANE_MARKS[laneIdx] || '●'}`, bx, by + 1);
     ctx.font = '900 21px system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillStyle = state === 'eliminated' ? '#8b98a9' : '#8794a8';
+    ctx.fillStyle = state === 'eliminated' ? '#8b98a9'
+      : state === 'crashed' ? '#ffd6cc' : '#8794a8';
     ctx.fillText(String(laneIdx + 1), bx + 38, by + 1);
 
     // 释义 / 拼写字母块：英文拼写选项用粗圆体居中大字，中文用艺术字折行
@@ -117,35 +146,45 @@ function drawOptionCard(option, laneIdx, state = 'idle', standing = false) {
     const availH = h - 150;
     const maxRows = isEn ? 1 : 3;
 
-    let fs = isEn ? 108 : 74;
-    let lines = [];
-    if (isEn) {
-      for (; fs >= 42; fs -= 4) {
-        ctx.font = `800 ${fs}px "Baloo 2", system-ui, -apple-system, sans-serif`;
-        if (ctx.measureText(text).width <= availW) break;
+    // 字号：从「尽量大」往下试，而不是从 74px 开始只缩不放。
+    // 短释义（「未来」「谁的」）应该撑满牌面；只有多义项长释义才逐档缩小换行。
+    // 二分找到最大放得下的字号，再把最终折行算出来。
+    const fitsAt = (fs) => {
+      ctx.font = isEn
+        ? `800 ${fs}px "Baloo 2", system-ui, -apple-system, sans-serif`
+        : `400 ${fs}px ${ANSWER_FONT}`;
+      if (isEn) return ctx.measureText(text).width <= availW;
+      const ls = wrapCJK(ctx, text, availW);
+      return ls.length <= maxRows && ls.length * fs * 1.18 <= availH + fs * 0.3;
+    };
+    const maxFs = isEn ? ANSWER_MAX_FS_EN : ANSWER_MAX_FS_ZH;
+    let fs = maxFs;
+    if (!fitsAt(fs)) {
+      let lo = ANSWER_MIN_FS;
+      let hi = maxFs;
+      while (hi - lo > 4) {
+        const mid = Math.floor((lo + hi) / 2);
+        if (fitsAt(mid)) lo = mid; else hi = mid;
       }
-      ctx.font = `800 ${fs}px "Baloo 2", system-ui, -apple-system, sans-serif`;
-      lines = [text];
-    } else {
-      for (; fs >= ANSWER_MIN_FS; fs -= 2) {
-        ctx.font = `400 ${fs}px ${ANSWER_FONT}`;
-        lines = wrapCJK(ctx, text, availW);
-        if (lines.length <= maxRows && lines.length * fs * 1.18 <= availH + fs * 0.3) break;
-      }
-      ctx.font = `400 ${fs}px ${ANSWER_FONT}`;
-      lines = wrapCJK(ctx, text, availW);
+      fs = lo;
     }
+    ctx.font = isEn
+      ? `800 ${fs}px "Baloo 2", system-ui, -apple-system, sans-serif`
+      : `400 ${fs}px ${ANSWER_FONT}`;
+    const lines = isEn ? [text] : wrapCJK(ctx, text, availW);
 
-    ctx.fillStyle = state === 'eliminated' ? '#5b6779' : '#1f2544';
+    ctx.fillStyle = state === 'eliminated' ? '#5b6779'
+      : state === 'crashed' ? '#ffffff' : '#1f2544';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const lineH = fs * 1.18;
     const blockTop = by + 46 + Math.max(0, (availH - lines.length * lineH) / 2);
     lines.forEach((ln, i) => {
       const cy = blockTop + lineH * (i + 0.5);
-      // 描边先画：同色 0.9px，抵消艺术字偏细的笔画
-      ctx.lineWidth = isEn ? 1.2 : 0.9;
-      ctx.strokeStyle = ctx.fillStyle;
+      // 描边先画：同色 0.9px，抵消艺术字偏细的笔画。
+      // 撞痕卡是深红底 + 白字，描边改成暗红才不糊。
+      ctx.lineWidth = state === 'crashed' ? 1.4 : (isEn ? 1.2 : 0.9);
+      ctx.strokeStyle = state === 'crashed' ? 'rgba(70,10,6,0.85)' : ctx.fillStyle;
       ctx.strokeText(ln, w / 2, cy);
       ctx.fillText(ln, w / 2, cy);
     });
@@ -193,33 +232,25 @@ function drawOptionCard(option, laneIdx, state = 'idle', standing = false) {
       ctx.stroke();
     }
 
-    // 撞过了：右下角一个裂纹圆章，写「撞」而不是打叉。
+    // 撞过了：右下角一个浅底「撞」字圆章，而不是打叉。
     // 用✗会和判定后的错误态混淆 —— 孩子会以为这题已经结算完了。
+    // 暗红牌面上，浅底圆章 + 深红字对比最高；裂纹图形在这个尺寸下读不出含义。
     if (state === 'crashed') {
-      const cx = w - 68;
-      const cy = h - 68;
+      const cx = w - 72;
+      const cy = h - 72;
       ctx.beginPath();
-      ctx.arc(cx, cy, 36, 0, Math.PI * 2);
-      ctx.fillStyle = '#a86565';
+      ctx.arc(cx, cy, 44, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffd6cc';
       ctx.fill();
       ctx.lineWidth = 6;
-      ctx.strokeStyle = '#ffffff';
+      ctx.strokeStyle = '#7d211a';
       ctx.stroke();
 
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 7;
-      ctx.lineCap = 'round';
-      // 一道折线裂纹
-      ctx.beginPath();
-      ctx.moveTo(cx - 14, cy - 16);
-      ctx.lineTo(cx - 2, cy - 4);
-      ctx.lineTo(cx - 11, cy + 5);
-      ctx.lineTo(cx + 2, cy + 16);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(cx + 4, cy - 14);
-      ctx.lineTo(cx + 14, cy - 2);
-      ctx.stroke();
+      ctx.fillStyle = '#7d211a';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = `400 44px ${ANSWER_FONT}`;
+      ctx.fillText(stampChar, cx, cy + 2);
     }
   });
 }
@@ -264,6 +295,8 @@ function makeTreasureChest() {
 // 单位是世界 z（19 m/s 下 1 个单位 ≈ 0.05s）。
 const GATE_FADE_START = -9.2;
 const GATE_FADE_END = 1.6;
+// 撞栏回弹的时间轴（秒）：栏板先后退再弹回，超过这个时长就完全复位
+const RECOIL_DUR = 0.45;
 
 /** 过栏淡出 alpha：起点之前 1，终点之后 0，中间线性 */
 function gateFadeAlpha(z) {
@@ -273,7 +306,7 @@ function gateFadeAlpha(z) {
 
 // ── Rainbow Word Gate: one option card per lane (supports Boss Golden Treasure Gate + Magic Wand!) ──
 export class WordGate {
-  constructor(question, z, isBoss = false, curveX = 0, curveY = 0) {
+  constructor(question, z, isBoss = false, travel = 0) {
     this.question = question;
     this.z = z;
     this.isBoss = isBoss;
@@ -289,8 +322,10 @@ export class WordGate {
     this.group = new THREE.Group();
     // 构造时立刻摆到目标位置：新题常在 world3d.update 之后、render 之前生成，
     // 否则首帧会留在世界原点 (0,0,0)——栏板正好贴在镜头前形成一帧白闪。
-    const initOff = getCurveOffset(z, curveX, curveY);
+    const initOff = getCurveOffset(z, travel);
     this.group.position.set(initOff.x, initOff.y, z);
+    // 整道栏跟着路面切线转：栏板、立柱和画在地上的车道线保持同一个方向
+    this.group.rotation.y = initOff.yaw;
     this.panels = [];
 
     const pillarMat = toonMat(isBoss ? 0xffd166 : 0xffffff, isBoss ? { emissive: 0xffaa00, emissiveIntensity: 0.25 } : {});
@@ -345,8 +380,10 @@ export class WordGate {
       // 栏板比立柱间距窄一点，两侧露出柱子 —— 这是「栏」而不是「板」的关键
       const POST_SPAN = 2.62;
       const CARD_W = POST_SPAN - 0.26;
-      // 贴图是 512×360，保持同比例才不会被横向拉伸
-      const CARD_H = CARD_W / (512 / 360);
+      // 贴图和 CARD_TEX_W/H 同比例，才不会被拉伸。
+      // 牌高由贴图比例决定；不要为了「多放几个字」加高贴图 ——
+      // 牌顶一抬，跳起来就会从牌里穿过去（见 CARD_TEX_H 的说明）。
+      const CARD_H = CARD_W / (CARD_TEX_W / CARD_TEX_H);
       const BOTTOM_RAIL_Y = 0.72;                 // 下横杆：栏板悬空，底下能骑过去
       const CARD_BOTTOM = BOTTOM_RAIL_Y + 0.10;   // 栏板再抬一点，和下横杆之间留缝
       const POST_TOP = CARD_BOTTOM + CARD_H + 0.22;
@@ -414,7 +451,9 @@ export class WordGate {
       this.group.add(holder);
       this.panels.push({
         holder, card, cardMat, roadMat, roadPatch, option: opt, laneIdx: i, state: 'idle',
-        baseY: 0, cardY: card.position.y, cardZ: card.position.z, isShort, baseScale,
+        baseY: 0, cardY: card.position.y, cardZ: card.position.z, cardRotX: card.rotation.x, isShort, baseScale,
+        // 撞栏回弹的时间轴（markCrashed 从 0 开始，> RECOIL_DUR 表示静止）
+        recoilAge: 99,
         // 地面色块的当前不透明度：它自己会呼吸/衰减，过栏淡出时再统一乘 alpha，
         // 所以先记在这里，不直接写进材质（否则淡出会被下一帧的呼吸覆盖）
         roadOpacity: 0.42,
@@ -467,18 +506,25 @@ export class WordGate {
    * 标记某条道「撞过了」：跳错时用。
    *
    * 与 reveal 的关键区别是不揭示正解 —— 撞栏后玩家还要重新选，
-   * 这时把正确答案画出来等于直接送分。所以只把撞上的那一条画成灰败状态，
+   * 这时把正确答案画出来等于直接送分。所以只把撞上的那一条画成失败状态，
    * 其余三条保持原样，正解仍然要自己判断。
+   *
+   * @param {number} laneIdx 撞上的车道
+   * @param {string} [stampChar] 圆章里的字：撞栏「撞」，超时「超」
    */
-  markCrashed(laneIdx) {
+  markCrashed(laneIdx, stampChar = '撞') {
     if (this.resolved) return;
     const p = this.panels[laneIdx];
     if (!p) return;
     this.crashedLanes.add(laneIdx);
     p.state = 'crashed';
+    p.stampChar = stampChar;
+    // 回弹从这一帧开始：栏板向后退 + 后仰 + 压扁，再弹回原位。
+    // 纯换贴图读不出「撞」，动一下才读得出。超时不是撞击，不回弹。
+    if (stampChar === '撞') p.recoilAge = 0;
     p.cardMat.map?.dispose();
     // 撞的就是玩家脚下这条，所以带 standing：撞痕配色 + 金色粗边
-    p.cardMat.map = drawOptionCard(p.option, laneIdx, 'crashed', true);
+    p.cardMat.map = drawOptionCard(p.option, laneIdx, 'crashed', true, stampChar);
     p.cardMat.needsUpdate = true;
   }
 
@@ -517,7 +563,7 @@ export class WordGate {
       if (p.state !== nextState) {
         p.state = nextState;
         p.cardMat.map?.dispose();
-        p.cardMat.map = drawOptionCard(p.option, i, nextState, i === laneIdx);
+        p.cardMat.map = drawOptionCard(p.option, i, nextState, i === laneIdx, p.stampChar || '撞');
         p.cardMat.needsUpdate = true;
       }
     });
@@ -533,13 +579,19 @@ export class WordGate {
         : (i === chosenLane || this.crashedLanes.has(i)) ? 'wrong'
           : this.eliminatedLanes.has(i) ? 'eliminated' : 'idle';
       p.state = st;
+      // 撞栏回弹可能还没走完题就被重跳通过了：结算前必须把栏板摆回原位，
+      // 否则判定后的卡会永远歪着。
+      p.recoilAge = 99;
+      p.card.position.z = p.cardZ;
+      p.card.rotation.x = p.cardRotX;
+      p.card.scale.set(1, 1, 1);
       p.cardMat.map?.dispose();
       p.cardMat.map = drawOptionCard(p.option, i, st);
       p.cardMat.needsUpdate = true;
     });
   }
 
-  update(dt, time, speed, curveX, curveY) {
+  update(dt, time, speed, travel = 0) {
     // 撞栏后平滑退回停靠线（见 RideEngine._crashGate）。
     // 这一步必须在累加 speed 之前做：世界在 await 阶段是冻结的，
     // 全靠这里把栏送回玩家能看清的位置。
@@ -553,8 +605,9 @@ export class WordGate {
     }
 
     this.z += speed * dt;
-    const off = getCurveOffset(this.z, curveX, curveY);
+    const off = getCurveOffset(this.z, travel);
     this.group.position.set(off.x, off.y, this.z);
+    this.group.rotation.y = off.yaw;
 
     if (this.bossChest) {
       this.bossChest.rotation.y = time * 2.1;
@@ -593,6 +646,22 @@ export class WordGate {
         p.card.position.y = p.cardY
           + (p.state === 'crashed' ? 0 : Math.sin(time * 2.6 + i * 1.1) * 0.035);
         p.roadOpacity = 0.42;
+
+        // 撞栏回弹：栏板先沿法线后退、后仰、压扁，再带一点过冲弹回原位。
+        // 阻尼正弦（衰减 + 振荡）比线性回位更像「被撞了一下」。
+        if (p.recoilAge < RECOIL_DUR) {
+          p.recoilAge += dt;
+          const a = Math.min(RECOIL_DUR, p.recoilAge);
+          const k = Math.exp(-a * 9) * Math.cos(a * 26);   // 1 → 0，一次过冲
+          p.card.position.z = p.cardZ - 0.34 * k;
+          p.card.rotation.x = p.cardRotX + 0.09 * k;
+          p.card.scale.set(1 + 0.05 * k, 1 - 0.10 * Math.max(0, k), 1);
+          if (p.recoilAge >= RECOIL_DUR) {
+            p.card.position.z = p.cardZ;
+            p.card.rotation.x = p.cardRotX;
+            p.card.scale.set(1, 1, 1);
+          }
+        }
       }
     });
 
@@ -644,24 +713,69 @@ function makeStarGeo() {
   return geo;
 }
 
+/**
+ * 生命道具的心形。
+ *
+ * 用 SVG 里那条标准心形路径的控制点（viewBox 24）按 0.071 缩到约
+ * 1.4 × 1.3 个世界单位，再整体居中。心形不是几何体拼出来的：
+ * 两个圆瓣 + 一个尖底，拼装出来的接缝在路面上会很明显。
+ */
+function makeHeartGeo() {
+  const s = new THREE.Shape();
+  const K = 0.071;
+  // SVG 的 y 轴向下，three 的 y 轴向上，同时把中心挪到 (12, 12.2)
+  const P = (x, y) => [(x - 12) * K, (12.2 - y) * K];
+  s.moveTo(...P(12, 21.35));
+  s.lineTo(...P(10.55, 20.03));
+  s.bezierCurveTo(...P(5.4, 15.36), ...P(2, 12.28), ...P(2, 8.5));
+  s.bezierCurveTo(...P(2, 5.42), ...P(4.42, 3), ...P(7.5, 3));
+  s.bezierCurveTo(...P(9.24, 3), ...P(10.91, 3.81), ...P(12, 5.09));
+  s.bezierCurveTo(...P(13.09, 3.81), ...P(14.76, 3), ...P(16.5, 3));
+  s.bezierCurveTo(...P(19.58, 3), ...P(22, 5.42), ...P(22, 8.5));
+  s.bezierCurveTo(...P(22, 12.28), ...P(18.6, 15.36), ...P(13.45, 20.04));
+  s.lineTo(...P(12, 21.35));
+  const geo = new THREE.ExtrudeGeometry(s, {
+    depth: 0.2,
+    bevelEnabled: true,
+    bevelThickness: 0.05,
+    bevelSize: 0.04,
+    bevelSegments: 2,
+    curveSegments: 14,
+  });
+  geo.center();
+  return geo;
+}
+
 export class TrackExtras {
-  constructor(scene, getCurve = () => ({ x: 0, y: 0 })) {
+  constructor(scene, getTravel = () => 0) {
     this.scene = scene;
-    this.getCurve = getCurve;
+    this.getTravel = getTravel;
     this.stars = [];
     this.ramps = [];
     this.boostPads = [];
     this.cones = [];
     this.barriers = [];
+    this.hearts = [];
 
     this.starGeo = makeStarGeo();
     this.starMat = toonMat(0xffd93d, { emissive: 0xffaa00, emissiveIntensity: 0.45 });
+
+    // 生命道具：粉色心 + 一圈白色光环。光环让它在彩色场景里也能被一眼看见。
+    this.heartGeo = makeHeartGeo();
+    this.heartMat = toonMat(0xff4d79, { emissive: 0xff2a5c, emissiveIntensity: 0.5 });
+    this.heartRingGeo = new THREE.TorusGeometry(0.84, 0.035, 8, 28);
+    this.heartRingMat = new THREE.MeshBasicMaterial({
+      color: 0xfff3f8,
+      transparent: true,
+      opacity: 0.6,
+      depthWrite: false,
+    });
   }
 
   _place(obj, x, y, z) {
-    const { x: cx, y: cy } = this.getCurve();
-    const off = getCurveOffset(z, cx, cy);
-    obj.position.set(x + off.x, y + off.y, z);
+    const off = getCurveOffset(z, this.getTravel());
+    obj.position.set(off.x + x * off.nx, y + off.y, z + x * off.nz);
+    obj.rotation.y = off.yaw;
   }
 
   clear() {
@@ -670,11 +784,13 @@ export class TrackExtras {
     this.boostPads.forEach((b) => this.scene.remove(b.mesh));
     this.cones.forEach((c) => this.scene.remove(c.mesh));
     this.barriers.forEach((b) => this.scene.remove(b.mesh));
+    this.hearts.forEach((h) => this.scene.remove(h.mesh));
     this.stars = [];
     this.ramps = [];
     this.boostPads = [];
     this.cones = [];
     this.barriers = [];
+    this.hearts = [];
   }
 
   spawnStarLine(laneIdx, startZ, count = 4, arcHigh = false) {
@@ -682,11 +798,38 @@ export class TrackExtras {
       const mesh = new THREE.Mesh(this.starGeo, this.starMat);
       mesh.castShadow = true;
       const z = startZ - i * 4.2;
-      const y = arcHigh ? 1.1 + Math.sin((i / Math.max(1, count - 1)) * Math.PI) * 2.2 : 1.05;
+      // 坡道上的星按抛物线取点：用 (i+0.5)/count 采样而不是 i/(count-1)，
+      // 这样 2 颗星也能落在腾空高度附近 —— 否则首尾都贴地，骑手跳起来反而吃不到。
+      const y = arcHigh
+        ? 1.1 + Math.sin(((i + 0.5) / count) * Math.PI) * 2.2
+        : 1.05;
       this._place(mesh, LANE_X[laneIdx], y, z);
       this.scene.add(mesh);
       this.stars.push({ mesh, laneIdx, x: LANE_X[laneIdx], baseX: LANE_X[laneIdx], y, baseY: y, z, collected: false });
     }
+  }
+
+  /**
+   * 挑战模式的生命道具：粉心 + 光环，悬在车道中央。
+   * 碰到就 +1 条命（见 TrackExtras.update 的 onHeart）。
+   */
+  spawnHeart(laneIdx, z) {
+    const group = new THREE.Group();
+    const heart = new THREE.Mesh(this.heartGeo, this.heartMat);
+    heart.castShadow = true;
+    group.add(heart);
+
+    const ring = new THREE.Mesh(this.heartRingGeo, this.heartRingMat);
+    ring.position.z = -0.2;
+    group.add(ring);
+
+    this._place(group, LANE_X[laneIdx], 1.15, z);
+    this.scene.add(group);
+    this.hearts.push({
+      mesh: group, laneIdx,
+      x: LANE_X[laneIdx], baseX: LANE_X[laneIdx],
+      y: 1.15, baseY: 1.15, z, collected: false,
+    });
   }
 
   spawnRamp(laneIdx, z) {
@@ -759,11 +902,11 @@ export class TrackExtras {
   }
 
   /**
-   * 路障：横在整条道上、跳不过去的长挡板。
+   * 路障：比锥桶更高的挡板。
    *
-   * 与锥桶的分工要说清：锥桶能跳过（躲开就是奖励），路障跳不过 ——
-   * 唯一躲法是换道。这样「障碍」就有两种，孩子读到形状就知道该怎么应对。
-   * 跳不过靠 height + 碰撞判定实现：水平撞上就减速，垂直位置再高也躲不掉。
+   * 两种障碍现在都有两条解法：换道躲开，或者提前按跳越过去。
+   * 路障更高，判定高度也更严（见 update 里的 riderY 门槛），
+   * 跳得太晚仍会撞上 —— 形状仍然告诉孩子「这个更沉」。
    */
   spawnBarrier(laneIdx, z) {
     const group = new THREE.Group();
@@ -797,15 +940,34 @@ export class TrackExtras {
     this.barriers.push({ mesh: group, laneIdx, baseX: LANE_X[laneIdx], z, resolved: false });
   }
 
-  update(dt, time, speed, curveX, curveY, riderX, riderY, opts) {
+  /**
+   * 正前方是否有可跳过的障碍（判定窗口见 engine.jump）。
+   *
+   * 太远跳了会提前落地（慢速 15m/s 时，从 -16 起跳要 0.95 秒才碰到，
+   * 而滞空只有 0.88 秒），太近又来不及离地，所以只报 [-12, -4.5] 这一段。
+   * 已被撞停 / 已 resolved 的不算 —— 那种情况只能换道。
+   */
+  hasObstacleAhead(laneIdx, minZ = -12, maxZ = -4.5) {
+    for (const c of this.cones) {
+      if (!c.resolved && !c.blocking && c.laneIdx === laneIdx && c.z >= minZ && c.z <= maxZ) return true;
+    }
+    for (const b of this.barriers) {
+      if (!b.resolved && !b.blocking && b.laneIdx === laneIdx && b.z >= minZ && b.z <= maxZ) return true;
+    }
+    return false;
+  }
+
+  update(dt, time, speed, travel, riderX, riderY, opts) {
     const {
       targetLane = 1,
       onStar = () => {},
+      onHeart = () => {},
       onRamp = () => {},
       onBoostPad = () => {},
       onConeJump = () => {},
       onConeBump = () => {},
       onBarrierHit = () => {},
+      onBarrierJump = () => {},
     } = opts;
     const dz = speed * dt;
 
@@ -814,8 +976,12 @@ export class TrackExtras {
       const s = this.stars[i];
       s.z += dz;
 
-      const off = getCurveOffset(s.z, curveX, curveY);
-      s.mesh.position.set(s.x + off.x, s.y + off.y + Math.sin(time * 5 + i) * 0.16, s.z);
+      const off = getCurveOffset(s.z, travel);
+      s.mesh.position.set(
+        off.x + s.x * off.nx,
+        s.y + off.y + Math.sin(time * 5 + i) * 0.16,
+        s.z + s.x * off.nz,
+      );
       s.mesh.rotation.y = time * 3.2 + i * 0.5;
 
       const pickupRange = 1.45;
@@ -833,12 +999,41 @@ export class TrackExtras {
       }
     }
 
+    // 1b. Life hearts（挑战模式）：和星星一样的拾取窗口，但悬得更高一点，
+    // 老远就能看见这局还有没有续命机会。
+    for (let i = this.hearts.length - 1; i >= 0; i--) {
+      const h = this.hearts[i];
+      h.z += dz;
+
+      const off = getCurveOffset(h.z, travel);
+      h.mesh.position.set(
+        off.x + h.x * off.nx,
+        h.y + off.y + Math.sin(time * 4 + i) * 0.2,
+        h.z + h.x * off.nz,
+      );
+      h.mesh.rotation.y = time * 2.4 + i * 0.4;
+
+      if (!h.collected && Math.abs(h.z) < 1.9 && Math.abs(h.x - riderX) < 1.55 && Math.abs(h.y - (riderY + 0.9)) < 2.4) {
+        h.collected = true;
+        this.scene.remove(h.mesh);
+        this.hearts.splice(i, 1);
+        onHeart(h.x, h.y);
+        continue;
+      }
+
+      if (h.z > 3.5) {
+        this.scene.remove(h.mesh);
+        this.hearts.splice(i, 1);
+      }
+    }
+
     // 2. Jump Ramps
     for (let i = this.ramps.length - 1; i >= 0; i--) {
       const r = this.ramps[i];
       r.z += dz;
-      const off = getCurveOffset(r.z, curveX, curveY);
-      r.mesh.position.set(r.baseX + off.x, off.y, r.z);
+      const off = getCurveOffset(r.z, travel);
+      r.mesh.position.set(off.x + r.baseX * off.nx, off.y, r.z + r.baseX * off.nz);
+      r.mesh.rotation.y = off.yaw;
 
       if (!r.triggered && Math.abs(r.z) < 1.6 && Math.abs(r.baseX - riderX) < 1.35 && riderY < 0.7) {
         r.triggered = true;
@@ -854,8 +1049,9 @@ export class TrackExtras {
     for (let i = this.boostPads.length - 1; i >= 0; i--) {
       const b = this.boostPads[i];
       b.z += dz;
-      const off = getCurveOffset(b.z, curveX, curveY);
-      b.mesh.position.set(b.baseX + off.x, off.y, b.z);
+      const off = getCurveOffset(b.z, travel);
+      b.mesh.position.set(off.x + b.baseX * off.nx, off.y, b.z + b.baseX * off.nz);
+      b.mesh.rotation.y = off.yaw;
 
       if (!b.triggered && Math.abs(b.z) < 2.1 && Math.abs(b.baseX - riderX) < 1.35 && riderY < 0.6) {
         b.triggered = true;
@@ -888,8 +1084,9 @@ export class TrackExtras {
         c.blocking = false;
       }
 
-      const off = getCurveOffset(c.z, curveX, curveY);
-      c.mesh.position.set(c.baseX + off.x, off.y, c.z);
+      const off = getCurveOffset(c.z, travel);
+      c.mesh.position.set(off.x + c.baseX * off.nx, off.y, c.z + c.baseX * off.nz);
+      c.mesh.rotation.y = off.yaw;
 
       if (c.z > 3.5) {
         this.scene.remove(c.mesh);
@@ -897,7 +1094,7 @@ export class TrackExtras {
       }
     }
 
-    // 6. Roadblocks: 跳不过去，撞上后挡路无法通行，必须换道绕开
+    // 6. Roadblocks: 更高，但跳得够高照样过得去；换道同样能绕开
     for (let i = this.barriers.length - 1; i >= 0; i--) {
       const b = this.barriers[i];
       b.z += dz;
@@ -905,15 +1102,23 @@ export class TrackExtras {
       const inContact = !b.resolved && b.z >= -1.8 && b.z <= 0.8 && Math.abs(b.baseX - riderX) < 1.45;
       const escaping = b.blocking && b.laneIdx !== targetLane;
       if (inContact && !escaping) {
-        b.blocking = true;
-        b.z = Math.min(b.z, -1.45);
-        onBarrierHit(b.baseX, b.laneIdx);
+        // 路障比锥桶高：离地不够就撞上，逼玩家更早决定「跳还是换道」
+        if (riderY > 1.0) {
+          b.resolved = true;
+          b.blocking = false;
+          onBarrierJump(b.baseX);
+        } else {
+          b.blocking = true;
+          b.z = Math.min(b.z, -1.45);
+          onBarrierHit(b.baseX, b.laneIdx);
+        }
       } else if (!inContact) {
         b.blocking = false;
       }
 
-      const off = getCurveOffset(b.z, curveX, curveY);
-      b.mesh.position.set(b.baseX + off.x, off.y, b.z);
+      const off = getCurveOffset(b.z, travel);
+      b.mesh.position.set(off.x + b.baseX * off.nx, off.y, b.z + b.baseX * off.nz);
+      b.mesh.rotation.y = off.yaw;
 
       if (b.z > 3.5) {
         this.scene.remove(b.mesh);
@@ -925,11 +1130,20 @@ export class TrackExtras {
 }
 
 // ── 3D Confetti Bursts & Rainbow Fever Trail ──
+// 绝招粒子上限按星级给：数值只影响「排面」，不参与速度/星星/容错。
+const MINI_COUNTS = [10, 15, 20, 27, 34];
+const ULT_COUNTS = [28, 42, 58, 80, 100];
+
 export class VfxSystem {
   constructor(scene) {
     this.scene = scene;
     this.particles = [];
+    this.overlays = [];
     this.pGeo = new THREE.BoxGeometry(0.18, 0.18, 0.18);
+    this.ringGeo = getRingGeometry();
+    // 光柱几何：无盖圆柱，单位高 1，用 scale.y 拉伸
+    this.pillarGeo = new THREE.CylinderGeometry(1, 1, 1, 14, 1, true);
+    this.pillarGeo.translate(0, 0.5, 0);
 
     this.trailSegs = [];
     const trailCols = [0xff595e, 0xff9f1c, 0xffd166, 0x2ec46a, 0x38b6ff, 0x9b5de5];
@@ -950,22 +1164,581 @@ export class VfxSystem {
     this.trailTimer = 0;
   }
 
-  burst(x, y, z, count = 28, palette = [0xffd166, 0xff595e, 0x2ec46a, 0x38b6ff, 0xc77dff]) {
+  /**
+   * 粒子爆发。默认是「答对彩纸」——向上喷射、越远越好。
+   *
+   * 撞击要的是反过来的东西：贴地、短命、带一点重力下沉的尘土。
+   * opts 就是为了这个（也顺便让彩纸的初速/大小可调）。
+   *
+   * @param {object} [opts]
+   * @param {number} [opts.up=3.5]        初始向上速度
+   * @param {number} [opts.upSpread=6.5]  向上速度的随机增量
+   * @param {number} [opts.out=6.5]       水平散射速度
+   * @param {number} [opts.vz=-2]         初始前后速度
+   * @param {number} [opts.size=1]        粒子大小倍率
+   * @param {number} [opts.life=1]        寿命（秒）
+   */
+  burst(x, y, z, count = 28, palette = [0xffd166, 0xff595e, 0x2ec46a, 0x38b6ff, 0xc77dff], opts = {}) {
+    const {
+      up = 3.5, upSpread = 6.5, out = 6.5, vz = -2, size = 1, life = 1,
+    } = opts;
     for (let i = 0; i < count; i++) {
       const col = palette[i % palette.length];
       const mesh = new THREE.Mesh(this.pGeo, new THREE.MeshBasicMaterial({ color: col }));
       mesh.position.set(x, y, z);
       this.scene.add(mesh);
       const angle = Math.random() * Math.PI * 2;
-      const spd = 2.5 + Math.random() * 6.5;
+      const spd = (out * 0.38) + Math.random() * out;
+      const ttl = life * (0.75 + Math.random() * 0.45);
       this.particles.push({
         mesh,
         vx: Math.cos(angle) * spd,
-        vy: 3.5 + Math.random() * 6.5,
-        vz: Math.sin(angle) * spd - 2,
-        life: 0.75 + Math.random() * 0.45,
-        maxLife: 1.0,
+        vy: up + Math.random() * upSpread,
+        vz: Math.sin(angle) * spd + vz,
+        life: ttl,
+        maxLife: ttl,
+        size,
       });
+    }
+  }
+
+  /** 生成一颗本命形状的绝招粒子（几何共享，材质每次单独 fade） */
+  _spawnFx(x, y, z, shape, color, opts = {}) {
+    const {
+      size = 1, vx = 0, vy = 0, vz = 0, life = 0.8,
+      spin = 8, gravity = 14, drift = 0.35, rot = null,
+    } = opts;
+    const geo = getFxGeometry(shape);
+    // 能量类形状用加色混合：在路面/草地上会「发光」；
+    // 实心物件（香蕉、木屑、花瓣）保持普通混合，避免变成一团白。
+    // 只有闪电 / 划痕走加色。火花数量最多（5 星 100+ 颗），
+    // 全部加色叠加会在中心烧出一个球，把角色的脸整个吃掉 —— 这是实测过的。
+    const glowShape = shape === 'bolt' || shape === 'streak';
+    const mat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 1,
+      depthWrite: false,
+      side: needsDoubleSide(shape) ? THREE.DoubleSide : THREE.FrontSide,
+      blending: glowShape ? THREE.AdditiveBlending : THREE.NormalBlending,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x, y, z);
+    if (rot) mesh.rotation.set(rot[0], rot[1], rot[2]);
+    else {
+      mesh.rotation.set(
+        Math.random() * Math.PI * 2,
+        Math.random() * Math.PI * 2,
+        Math.random() * Math.PI * 2,
+      );
+    }
+    mesh.scale.setScalar(size);
+    this.scene.add(mesh);
+    const ttl = life * (0.82 + Math.random() * 0.36);
+    this.particles.push({
+      mesh,
+      vx, vy, vz,
+      life: ttl,
+      maxLife: ttl,
+      size,
+      spin,
+      gravity,
+      drift,
+      shape,
+    });
+  }
+
+  /** 本命形状向四周炸开：答对的小绝招，也是完整绝招的第一拍 */
+  _shapeBurst(cx, cy, cz, count, fx, opts = {}) {
+    const { spread = 1, life = 0.7, size = 0.9 } = opts;
+    const palette = fx.palette || [0xffffff];
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const spd = (3.2 + Math.random() * 5.2) * spread;
+      const a = angle;
+      // 蛛丝是长条：让它呈放射状摊在镜头平面里，而不是全部朝一个方向
+      const rot = fx.shape === 'web' ? [Math.PI / 2, 0, a] : null;
+      // 出生点离中心至少 0.42：贴着中心生成时 20+ 颗白/浅色片会叠成一团，
+      // 从背后看就是一个把角色吃掉的白色光球（5 星艾莎实测）。
+      const r0 = 0.42 + Math.random() * 0.42;
+      this._spawnFx(
+        cx + Math.cos(angle) * r0,
+        cy + Math.sin(angle) * r0 * 0.6,
+        cz + Math.sin(angle) * 0.16,
+        fx.shape,
+        palette[i % palette.length],
+        {
+          vx: Math.cos(angle) * spd,
+          vy: 1.4 + Math.random() * 4.4,
+          vz: Math.sin(angle) * spd * 0.55 - 1.1,
+          life,
+          size: size * (0.7 + Math.random() * 0.45),
+          spin: 5 + Math.random() * 9,
+          gravity: 9,
+          rot,
+        },
+      );
+    }
+  }
+
+  /** 花瓣 / 香蕉从头顶落下：慢、软、有飘移 */
+  _shapeRain(cx, cy, cz, count, fx, opts = {}) {
+    const { spread = 1, life = 1.2, size = 1 } = opts;
+    const palette = fx.palette || [0xffffff];
+    for (let i = 0; i < count; i++) {
+      const px = cx + (Math.random() - 0.5) * 2.6 * spread;
+      const pz = cz + (Math.random() - 0.5) * 1.2;
+      this._spawnFx(px, cy + 2.4 + Math.random() * 2.6, pz, fx.shape, palette[i % palette.length], {
+        vx: (Math.random() - 0.5) * 1.4,
+        vy: -(2.4 + Math.random() * 3.2),
+        vz: (Math.random() - 0.5) * 0.7,
+        life: life * (0.85 + Math.random() * 0.4),
+        size: size * (0.75 + Math.random() * 0.4),
+        spin: 2 + Math.random() * 4,
+        gravity: 2.4,
+        drift: 0.28,
+      });
+    }
+  }
+
+  /** 木屑 / 冰晶 / 星火绕着骑手转：切向速度让粒子形成旋涡 */
+  _shapeSwirl(cx, cy, cz, count, fx, opts = {}) {
+    const { spread = 1, life = 1, size = 1 } = opts;
+    const palette = fx.palette || [0xffffff];
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = (0.72 + Math.random() * 0.8) * spread;
+      const spd = 1.8 + Math.random() * 2.4;
+      const dir = Math.random() < 0.5 ? -1 : 1;
+      this._spawnFx(
+        cx + Math.cos(a) * r,
+        cy - 0.2 + Math.random() * 1.4,
+        cz + Math.sin(a) * r,
+        fx.shape,
+        palette[i % palette.length],
+        {
+          vx: -Math.sin(a) * spd * dir,
+          vy: 0.8 + Math.random() * 2.8,
+          vz: Math.cos(a) * spd * 0.8 * dir,
+          life: life * (0.8 + Math.random() * 0.5),
+          size: size * (0.7 + Math.random() * 0.5),
+          spin: 6 + Math.random() * 10,
+          gravity: 2.8,
+          drift: 0.3,
+        },
+      );
+    }
+  }
+
+  /** 扩散光环（面向镜头，不挡题板：半径小、寿命短） */
+  _spawnRing(x, y, z, color, from, to, dur, opacity, delay = 0) {
+    const mat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+    });
+    const mesh = new THREE.Mesh(this.ringGeo, mat);
+    mesh.position.set(x, y, z);
+    mesh.scale.set(from, from, 1);
+    this.scene.add(mesh);
+    this.overlays.push({ mesh, t: -delay, dur, kind: 'ring', from, to, opacity });
+  }
+
+  /** 地面冲击波：贴地扩散的一圈光，比竖着的环更有「砸下来」的重量 */
+  _spawnGroundRing(x, z, color, from, to, dur, opacity, delay = 0) {
+    const mat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+    });
+    const mesh = new THREE.Mesh(this.ringGeo, mat);
+    mesh.position.set(x, 0.06, z);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.scale.setScalar(from);
+    this.scene.add(mesh);
+    this.overlays.push({ mesh, t: -delay, dur, kind: 'ground', from, to, opacity });
+  }
+
+  /** 中心爆闪：柔光精灵，比任何几何体都更能表达「能量在聚集/炸开」 */
+  _spawnFlare(x, y, z, color, size, opacity, dur, delay = 0) {
+    const spr = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: getGlowTexture(),
+      color,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    }));
+    spr.position.set(x, y, z);
+    const s0 = size * 0.35;
+    spr.scale.set(s0, s0, 1);
+    this.scene.add(spr);
+    this.overlays.push({ mesh: spr, t: -delay, dur, kind: 'flare', size, opacity });
+  }
+
+  /** 径向划痕：从骑手向外飞出的细长光条，屏幕平面里摊开 */
+  _spawnStreaks(cx, cy, cz, count, palette, spread = 1) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      // 出生点要离镜头足够远：贴着镜头的划痕会变成横贯全屏的白杠
+      const r = 1.3 + Math.random() * 0.7;
+      const spd = (2.4 + Math.random() * 3.0) * spread;
+      this._spawnFx(
+        cx + Math.cos(a) * r,
+        cy + Math.sin(a) * r * 0.75,
+        cz - 0.25,
+        'streak',
+        palette[i % palette.length],
+        {
+          size: 0.5 + Math.random() * 0.3,
+          vx: Math.cos(a) * spd,
+          vy: Math.sin(a) * spd * 0.75,
+          vz: 0,
+          life: 0.42,
+          gravity: 0,
+          drift: 0,
+          spin: 0,
+          rot: [0, 0, a],
+        },
+      );
+    }
+  }
+
+  /** 光柱：从地面升起的一道能量柱，4/5 星的大件之一 */
+  _spawnPillar(x, y, z, color, height, radius, opacity, dur, delay = 0) {
+    const mat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+    });
+    const mesh = new THREE.Mesh(this.pillarGeo, mat);
+    mesh.position.set(x, y, z);
+    mesh.scale.set(radius, height, radius);
+    this.scene.add(mesh);
+    this.overlays.push({ mesh, t: -delay, dur, kind: 'pillar', height, radius, opacity });
+  }
+
+  /** 奥特曼光束：从骑手胸前沿 -Z 射向远方 */
+  _spawnBeam(x, y, z, color, len, width, opacity, yaw = 0) {
+    const mat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+    });
+    const mesh = new THREE.Mesh(getFxGeometry('beam'), mat);
+    mesh.position.set(x, y, z);
+    mesh.rotation.y = yaw;
+    mesh.scale.set(width, width, len);
+    this.scene.add(mesh);
+    this.overlays.push({ mesh, t: 0, dur: 0.42, kind: 'beam', len, width, opacity });
+  }
+
+  /** 艾莎的极光带：两条半透明光带在头顶飘过 */
+  _spawnAurora(x, y, z, color, dx) {
+    const geo = new THREE.PlaneGeometry(1, 0.34);
+    const mat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x, y, z);
+    mesh.scale.set(5.2, 0.8, 1);
+    mesh.rotation.z = -0.18;
+    this.scene.add(mesh);
+    this.overlays.push({ mesh, t: 0, dur: 1.1, kind: 'aurora', opacity: 0.22, driftX: dx, ownGeo: true });
+  }
+
+  /** 把材质设成可淡入淡出；Group 要递归处理（金冠是多块拼的） */
+  _makeFadable(obj, opacity = 0) {
+    obj.traverse?.((o) => {
+      if (!o.material) return;
+      o.material.transparent = true;
+      o.material.opacity = opacity;
+      o.material.depthWrite = false;
+    });
+    if (obj.material) {
+      obj.material.transparent = true;
+      obj.material.opacity = opacity;
+      obj.material.depthWrite = false;
+    }
+  }
+
+  /** 短暂闪现的实体（闪电 / 徽章 / 光环片），peak 后自动淡出 */
+  _spawnFlashMesh(mesh, dur, peakOpacity, delay = 0) {
+    this._makeFadable(mesh);
+    this.scene.add(mesh);
+    this.overlays.push({ mesh, t: -delay, dur, kind: 'flash', peak: peakOpacity });
+  }
+
+  /** 从地面长出来的实体（冰刺 / 尖刺），先拔高再熄灭 */
+  _spawnGrowMesh(mesh, targetScaleY, dur, peakOpacity, delay = 0) {
+    this._makeFadable(mesh);
+    mesh.scale.y = 0.001;
+    this.scene.add(mesh);
+    this.overlays.push({ mesh, t: -delay, dur, kind: 'grow', targetScaleY, peak: peakOpacity });
+  }
+
+  /**
+   * 角色专属的大件：闪电从天劈下 / 冰刺破土而出 / 金冠悬空。
+   * 这些只在 3 星以上出现，是「贵」最直观的证据。
+   */
+  _signature(x, y, z, fx, tier, palette) {
+    if (!fx) return;
+    const accent = fx.accent ?? palette[0];
+    if (fx.idle === 'spark') {
+      // 皮卡丘：三道天雷劈在骑手周围
+      const geo = getFxGeometry('bolt');
+      for (let i = 0; i < 3; i++) {
+        const mat = new THREE.MeshBasicMaterial({ color: i === 0 ? 0xffffff : 0xffe94d });
+        const mesh = new THREE.Mesh(geo, mat);
+        const side = i - 1;
+        mesh.position.set(x + side * 1.15 + (Math.random() - 0.5) * 0.3, 2.2, z + (Math.random() - 0.5) * 0.8);
+        mesh.scale.set(1.3, 2.2, 1.3);
+        mesh.rotation.z = (Math.random() - 0.5) * 0.4;
+        this._spawnFlashMesh(mesh, 0.5, 0.85, i * 0.05);
+      }
+    } else if (fx.idle === 'snow') {
+      // 艾莎：一圈冰刺从地面炸起
+      const spikeGeo = new THREE.ConeGeometry(0.18, 1, 7);
+      const n = 7;
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        const mesh = new THREE.Mesh(spikeGeo, new THREE.MeshBasicMaterial({
+          color: i % 2 ? palette[1] : palette[0],
+        }));
+        mesh.position.set(x + Math.cos(a) * 1.05, 0.02, z + Math.sin(a) * 0.62);
+        mesh.rotation.set(0.06, a, 0.08);
+        mesh.scale.set(0.9, 0, 0.9);
+        this._spawnGrowMesh(mesh, 1.1 + Math.random() * 0.6, 0.75, 0.75, i * 0.02);
+      }
+    } else if (fx.idle === 'crown') {
+      // 白雪公主：头顶悬一顶金冠（圆环 + 三颗尖）
+      const crown = new THREE.Group();
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(0.26, 0.016, 6, 22),
+        new THREE.MeshBasicMaterial({ color: 0xffd43b }),
+      );
+      ring.rotation.x = Math.PI / 2;
+      crown.add(ring);
+      [-0.16, 0, 0.16].forEach((cx, i) => {
+        const spike = new THREE.Mesh(
+          new THREE.ConeGeometry(0.045, i === 1 ? 0.2 : 0.13, 4),
+          new THREE.MeshBasicMaterial({ color: 0xffe27a }),
+        );
+        spike.position.set(cx, 0.1, 0);
+        crown.add(spike);
+      });
+      crown.position.set(x, 2.45, z);
+      this._spawnFlashMesh(crown, 0.8, 0.9);
+    } else if (fx.idle === 'timer') {
+      // 奥特曼：胸口十字光刃（两片薄光带交叉）
+      const bladeGeo = new THREE.PlaneGeometry(2.2, 0.075);
+      [-1, 1].forEach((side) => {
+        const blade = new THREE.Mesh(bladeGeo, new THREE.MeshBasicMaterial({
+          color: 0xffffff,
+          side: THREE.DoubleSide,
+          transparent: true,
+          blending: THREE.AdditiveBlending,
+        }));
+        blade.position.set(x, 1.35, z - 0.1);
+        blade.rotation.z = side * 0.7;
+        this._spawnFlashMesh(blade, 0.5, 0.3, side < 0 ? 0.06 : 0);
+      });
+    }
+    // 3 星以上：角色标志物再加一层同类色光
+    if (tier >= 4) {
+      const halo = new THREE.Mesh(
+        new THREE.TorusGeometry(0.5, 0.014, 5, 24),
+        new THREE.MeshBasicMaterial({ color: accent, transparent: true, blending: THREE.AdditiveBlending }),
+      );
+      halo.position.set(x, 0.08, z + 0.35);
+      halo.rotation.x = Math.PI / 2;
+      halo.scale.set(1, 1, 0.5);
+      this._spawnFlashMesh(halo, 0.7, 0.5);
+    }
+  }
+
+  /**
+   * 小绝招：每次首次答对都放，短促、只在本命色里炸一圈，不抢题板。
+   * @param {number} scale 对战 / 减弱动效时缩小用量
+   */
+  mini(x, y, z, fx, opts = {}) {
+    if (!fx) return;
+    const tier = Math.max(1, Math.min(5, fx.tier || 1));
+    const scale = opts.scale ?? 1;
+    const count = Math.max(1, Math.round(MINI_COUNTS[tier - 1] * scale));
+    const cy = y + 1.25;
+    // 小绝招也带一记很小的中心爆闪：没有它，粒子像「凭空出现」的碎纸
+    this._spawnFlare(x, cy, z, fx.accent ?? fx.palette?.[0] ?? 0xffffff, 0.5 + tier * 0.05, 0.16, 0.26);
+    this._shapeBurst(x, cy, z, count, fx, { spread: 0.65, life: 0.5, size: 0.65 });
+    if (fx.motion === 'rain') {
+      // 香蕉/花瓣的「小雨点」从上方落下来，而不是全部向上冲
+      this._shapeRain(x, cy - 0.4, z, Math.ceil(count / 2), fx, { spread: 0.6, life: 0.8, size: 0.7 });
+    }
+  }
+
+  /**
+   * 完整绝招：连击 3/6/9/12、冲刺门、或商店买完后的首页展示。
+   * 星级越高：粒子更多、光环更多、还多一记专属大件（光束 / 冰暴）。
+   */
+  ultimate(x, y, z, fx, opts = {}) {
+    if (!fx) return;
+    const tier = Math.max(1, Math.min(5, fx.tier || 1));
+    const scale = opts.scale ?? 1;
+    const reduced = Boolean(opts.reduced);
+    const count = Math.max(2, Math.round(ULT_COUNTS[tier - 1] * scale));
+    const cy = y + 1.28;
+    const z0 = z + 0.1;
+    const palette = fx.palette || [0xffffff];
+    const accent = fx.accent ?? palette[0];
+
+    // ── 五层递进 ──
+    // 1) 起手爆闪（所有档都有，越高越亮越大）
+    // 2) 本命粒子（雨 / 旋涡 / 光束 / 炸开）
+    // 3) 径向划痕：2 星起，越多越像「能量外溢」
+    // 4) 贴地冲击波 + 光柱：4 星起
+    // 5) 专属大件：竖环、极光、三重光束
+
+    // 起手爆闪只留一层、只用本命色、透明度也低：
+    // 加色叠在密集粒子上会直接烧成一个白球（5 星艾莎实测整张脸被吃掉）。
+    // 亮核放到骑手**前方**（z 更小 = 离镜头更远），让人挡住它：
+    // 放在头/胸位置时，加色光球会把整张脸烧成白色剪影（实测 5 星）。
+    this._spawnFlare(x, cy, z0 - 1.4, fx.accent ?? palette[0], 0.55, 0.2, 0.24);
+
+    if (fx.motion === 'rain') {
+      this._shapeRain(x, cy, z0, count, fx, { spread: 1 + tier * 0.08 });
+      // 雨类也要有第一拍：只落雨会显得「慢半拍」，先炸一圈再落
+      this._shapeBurst(x, cy, z0, Math.round(count * 0.34), fx, { spread: 0.75, life: 0.8 });
+    } else if (fx.motion === 'swirl') {
+      this._shapeSwirl(x, cy, z0, count, fx, { spread: 1 + tier * 0.1 });
+      this._shapeBurst(x, cy, z0, Math.round(count * 0.3), fx, { spread: 0.8, life: 0.85 });
+    } else if (fx.motion === 'beam') {
+      if (reduced) {
+        // 减弱动效：不放横贯画面的大光束，只留胸口火花
+        this._shapeBurst(x, cy, z0 - 0.4, count, fx, { spread: 0.8, life: 0.7 });
+      } else {
+        // 斯派修姆光线：主光束 + 胸口火花；5 星再补两道斜向光刃。
+        // 圆柱几何半径只有 0.13，width 必须给到 4~7 才是「一束光」，
+        // 给 1.x 只会是一条细细的线（第一版就是这个问题）。
+        const beamCount = tier >= 5 ? 3 : 1;
+        for (let b = 0; b < beamCount; b++) {
+          const yaw = (b - (beamCount - 1) / 2) * 0.26;
+          const col = b === 0 ? palette[0] : palette[(b + 1) % palette.length];
+          this._spawnBeam(x, cy, z0 - 0.15, col, 6.5 + tier * 0.7, 3.2 + tier * 0.26, 0.26, yaw);
+          this._spawnBeam(x, cy, z0 - 0.15, 0xffffff, 6.2 + tier * 0.7, 1.3, 0.45, yaw);
+        }
+        // 枪口光斑：从背后看也在胸口爆一下，不然光束是「背对镜头」的
+        this._spawnRing(x, cy, z0 - 0.1, 0xffffff, 0.25, 1.15 + tier * 0.08, 0.3, 0.55);
+        // 沿光束方向撒一串亮点，让「射出去」这件事在屏幕上读得出来
+        for (let i = 0; i < 14; i++) {
+          this._spawnFx(
+            x + (Math.random() - 0.5) * 0.5,
+            cy + (Math.random() - 0.5) * 0.5,
+            z0 - 0.8 - i * 0.62,
+            'spark',
+            palette[i % palette.length],
+            {
+              size: 0.5 + Math.random() * 0.2,
+              vx: (Math.random() - 0.5) * 0.3,
+              vy: (Math.random() - 0.5) * 0.3,
+              vz: -4.5,
+              life: 0.45,
+              gravity: 0,
+              drift: 0,
+              spin: 2,
+            },
+          );
+        }
+        this._shapeBurst(x, cy, z0 - 0.4, count, fx, { spread: 0.85, life: 0.75 });
+      }
+    } else {
+      this._shapeBurst(x, cy, z0, count, fx, { spread: 1 + tier * 0.06 });
+      // 蜘蛛侠再补一张蛛网环
+      if (fx.shape === 'web') {
+        this._spawnRing(x, cy, z0 + 0.15, 0xffffff, 0.4, 1.5 + tier * 0.1, 0.5, 0.5);
+      }
+    }
+
+    // 3) 径向划痕：2 星 8 条 → 5 星 26 条，向外飞出去
+    if (!reduced) {
+      this._spawnStreaks(x, cy, z0 - 0.2, Math.round((tier - 1) * 5), palette, 1 + tier * 0.05);
+    }
+
+    // 4) 贴地冲击波 + 光柱
+    if (!reduced && tier >= 3) {
+      this._spawnGroundRing(x, z0 + 0.35, accent, 0.5, (1.5 + tier * 0.22) * scale, 0.6, 0.5);
+      if (tier >= 5) {
+        this._spawnGroundRing(x, z0 + 0.35, 0xffffff, 0.4, (2.0 + tier * 0.22) * scale, 0.72, 0.32, 0.08);
+      }
+    }
+    if (!reduced && tier >= 4) {
+      // 光柱放在骑手前方（z 更小 = 离镜头更远），不要夹在镜头与角色之间，
+      // 否则加色柱会把整个人罩成半透明。
+      this._spawnPillar(
+        x, 0.02, z0 - 1.05,
+        accent,
+        3.0 + tier * 0.3,
+        0.34 + tier * 0.02,
+        0.085,
+        0.7,
+      );
+      if (tier >= 5) {
+        this._spawnPillar(x, 0.02, z0 - 1.05, 0xffffff, 2.8 + tier * 0.3, 0.11, 0.1, 0.65, 0.06);
+      }
+    }
+
+    // 屏幕层：3 星起有一圈，4 星两圈，5 星三圈。
+    // 半径刻意压小（1.6~2.0）：再大就会变成糊满屏幕的白环，看不出是「绕身的冲击波」。
+    if (!reduced && tier >= 3) {
+      const rings = tier >= 5 ? 3 : tier >= 4 ? 2 : 1;
+      const ringCols = [fx.accent, ...palette.filter((c) => c !== 0xffffff)];
+      for (let r = 0; r < rings; r++) {
+        const col = ringCols[r % ringCols.length];
+        this._spawnRing(
+          x, cy - r * 0.12, z0 + 0.18 + r * 0.05,
+          col,
+          0.45,
+          (1.2 + tier * 0.16) * (1 + r * 0.12),
+          0.46 + r * 0.07,
+          0.26 - r * 0.05,
+          r * 0.06,
+        );
+      }
+    }
+
+    // 5) 专属大件：3 星起，角色自己的标志性大件（天雷 / 冰刺 / 金冠 / 十字光刃）
+    if (!reduced && tier >= 3) {
+      this._signature(x, y, z0, fx, tier, palette);
+    }
+
+    // 5b) 通用大件
+    if (!reduced) {
+      // 艾莎：极光带 + 冰晶竖环
+      if (fx.idle === 'snow' && tier >= 5) {
+        this._spawnAurora(x, cy + 1.15, z0 - 0.2, palette[0], 0.9);
+        this._spawnAurora(x, cy + 1.45, z0 - 0.35, palette[2] || 0xffffff, -0.7);
+        this._spawnRing(x, cy, z0 - 0.1, palette[1] || palette[0], 0.5, 2.2, 0.66, 0.4);
+      }
+      // 奥特曼：胸口再补一圈计时器式的白色脉冲
+      if (fx.motion === 'beam') {
+        this._spawnRing(x, cy, z0 - 0.12, palette[2] || 0xffffff, 0.3, 1.7, 0.4, 0.6, 0.1);
+      }
     }
   }
 
@@ -979,20 +1752,80 @@ export class VfxSystem {
         this.particles.splice(i, 1);
         continue;
       }
-      p.vy -= 14 * dt;
+      p.vy -= (p.gravity ?? 14) * dt;
       p.mesh.position.x += p.vx * dt;
       p.mesh.position.y += p.vy * dt;
-      p.mesh.position.z += (p.vz + speed * 0.35) * dt;
+      p.mesh.position.z += (p.vz + speed * (p.drift ?? 0.35)) * dt;
       if (p.mesh.position.z > 3.5) {
         this.scene.remove(p.mesh);
         p.mesh.material.dispose();
         this.particles.splice(i, 1);
         continue;
       }
-      p.mesh.rotation.x += 8 * dt;
-      p.mesh.rotation.y += 6 * dt;
+      const spin = p.spin ?? 8;
+      p.mesh.rotation.x += spin * dt;
+      p.mesh.rotation.y += spin * 0.75 * dt;
       const s = Math.max(0.01, p.life / p.maxLife);
-      p.mesh.scale.setScalar(s);
+      p.mesh.scale.setScalar(s * (p.size || 1));
+      if (p.mesh.material.transparent) p.mesh.material.opacity = Math.min(1, s * 1.6);
+    }
+
+    // 光环 / 光束 / 极光 / 光柱：只做视觉层，不参与玩法
+    for (let i = this.overlays.length - 1; i >= 0; i--) {
+      const o = this.overlays[i];
+      o.t += dt;
+      const k = o.t / o.dur;
+      if (k < 0) continue;                    // 还没到出场时刻
+      if (k >= 1) {
+        this.scene.remove(o.mesh);
+        o.mesh.traverse?.((m) => {
+          if (m.material) m.material.dispose();
+        });
+        if (o.mesh.material) o.mesh.material.dispose();
+        if (o.ownGeo) o.mesh.geometry.dispose();
+        this.overlays.splice(i, 1);
+        continue;
+      }
+      if (o.kind === 'ring') {
+        const e = 1 - Math.pow(1 - k, 2);
+        const sc = o.from + (o.to - o.from) * e;
+        o.mesh.scale.set(sc, sc, 1);
+        o.mesh.material.opacity = o.opacity * (1 - k);
+        o.mesh.rotation.z += dt * 0.3;
+      } else if (o.kind === 'ground') {
+        // 贴地冲击波：先快后慢，边缘一亮就淡出
+        const e = 1 - Math.pow(1 - k, 2.4);
+        o.mesh.scale.setScalar(o.from + (o.to - o.from) * e);
+        o.mesh.material.opacity = o.opacity * Math.pow(1 - k, 1.4);
+      } else if (o.kind === 'flare') {
+        // 爆闪：0.18 撑到最大，然后快速熄灭
+        const grow = Math.min(1, k / 0.18);
+        const sc = o.size * (0.35 + 0.65 * grow) * (1 + k * 0.3);
+        o.mesh.scale.set(sc, sc, 1);
+        o.mesh.material.opacity = o.opacity * Math.sin(Math.PI * Math.min(1, k * 1.15));
+      } else if (o.kind === 'pillar') {
+        // 光柱：猛地升起 → 稳住 → 收掉
+        const rise = Math.min(1, k / 0.22);
+        o.mesh.scale.set(o.radius * (1 - k * 0.25), o.height * rise, o.radius * (1 - k * 0.25));
+        o.mesh.material.opacity = o.opacity * (rise * (1 - Math.max(0, (k - 0.6) / 0.4)));
+      } else if (o.kind === 'beam') {
+        const grow = Math.min(1, k * 4);
+        o.mesh.scale.set(o.width, o.width, o.len * (0.35 + 0.65 * grow));
+        o.mesh.material.opacity = o.opacity * Math.max(0, 1 - k * 1.25);
+      } else if (o.kind === 'flash') {
+        // 实体闪现：透明度按 sin 曲线，中段最亮
+        const op = o.peak * Math.sin(Math.PI * Math.min(1, k));
+        this._makeFadable(o.mesh, op);
+      } else if (o.kind === 'grow') {
+        // 冰刺：先快速拔高，最后 30% 淡出
+        const rise = Math.min(1, k / 0.32);
+        o.mesh.scale.y = o.targetScaleY * rise;
+        this._makeFadable(o.mesh, o.peak * (k < 0.55 ? 1 : (1 - (k - 0.55) / 0.45)));
+      } else if (o.kind === 'aurora') {
+        o.mesh.position.x += o.driftX * dt;
+        o.mesh.rotation.z += dt * 0.16;
+        o.mesh.material.opacity = o.opacity * Math.sin(Math.PI * Math.min(1, k));
+      }
     }
 
     this.trailTimer += dt;
