@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { toonMat, glossMat, damp } from './toon.js';
 import { getRiderCfg, getBikeCfg, getPetCfg } from '../data/customization.js';
-import { buildHeroHead, buildHeroGear, buildHeroPremium } from './heroes.js';
+import {
+  buildHeroHead, buildHeroGear, buildHeroPremium,
+  buildHeroTorso, getHeroLimbMaterials, getElsaCapeMaterial,
+} from './heroes.js';
 import { buildPet as buildPalPet } from './pets.js';
 import { buildVehicle } from './vehicles.js';
 import { buildHeroFlair, updateHeroFlair, getUltPose, getGlowTexture } from './heroFx.js';
@@ -886,30 +889,33 @@ export class RiderRig {
     this.riderGroup.rotation.y = this.riderBaseRotY;
     this.bikeBody.add(this.riderGroup);
 
-    // Torso (customized per star hero silhouette!)
-    let torsoGeo;
-    let torsoPos = [0, 0.30, -0.05];
-    let torsoRotX = -0.30;
-    if (riderCfg.id === 'minion') {
-      // 小黄人经典「头身一体」大胶囊！
-      torsoGeo = new THREE.CapsuleGeometry(0.285, 0.54, 12, 18);
-      torsoPos = [0, 0.43, -0.09];
-      torsoRotX = -0.20;
-    } else if (riderCfg.id === 'pikachu') {
-      // 皮卡丘圆滚滚胖身子
-      torsoGeo = new THREE.CapsuleGeometry(0.275, 0.26, 10, 16);
-      torsoPos = [0, 0.27, -0.04];
-      torsoRotX = -0.26;
-    } else if (riderCfg.id === 'snowwhite' || riderCfg.id === 'elsa') {
-      torsoGeo = new THREE.CapsuleGeometry(0.205, 0.34, 8, 14);
+    // Torso (customized per star hero silhouette with high-fidelity sculpted LatheGeometry + PBR textures!)
+    if (isHero) {
+      const torso = buildHeroTorso(riderCfg);
+      this.riderGroup.add(torso);
+      // 人形/兽人英雄加雕塑颈部，避免头部悬空显低幼
+      if (riderCfg.id !== 'minion' && riderCfg.id !== 'pikachu') {
+        const neckColor = riderCfg.id === 'spiderman' ? h.mask
+          : riderCfg.id === 'ultraman' ? h.skin
+          : (h.skin ?? riderColors.body);
+        const neck = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.072, 0.088, 0.14, 14),
+          glossMat(neckColor, {
+            roughness: riderCfg.id === 'ultraman' ? 0.24 : 0.42,
+            metalness: riderCfg.id === 'ultraman' ? 0.6 : 0.04,
+          }),
+        );
+        neck.position.set(0, 0.58, -0.12);
+        this.riderGroup.add(neck);
+      }
     } else {
-      torsoGeo = new THREE.CapsuleGeometry(0.23, 0.34, 8, 14);
+      const torsoGeo = new THREE.CapsuleGeometry(0.23, 0.34, 8, 14);
+      const torso = new THREE.Mesh(torsoGeo, toonMat(riderColors.shirt));
+      torso.position.set(0, 0.30, -0.05);
+      torso.rotation.x = -0.30;
+      torso.castShadow = true;
+      this.riderGroup.add(torso);
     }
-    const torso = new THREE.Mesh(torsoGeo, toonMat(riderColors.shirt));
-    torso.position.set(torsoPos[0], torsoPos[1], torsoPos[2]);
-    torso.rotation.x = torsoRotX;
-    torso.castShadow = true;
-    this.riderGroup.add(torso);
 
     // Cute mini backpack!
     //
@@ -1063,13 +1069,9 @@ export class RiderRig {
       let parentCape = capePivot;
       const SEGS = 5;
       const isIceCape = riderCfg.id === 'elsa';
-      const capeMat = toonMat(h.cape, {
-        side: THREE.DoubleSide,
-        transparent: isIceCape,
-        opacity: isIceCape ? 0.78 : 1.0,
-        emissive: isIceCape ? 0x7ad7ff : 0x000000,
-        emissiveIntensity: isIceCape ? 0.25 : 0,
-      });
+      const capeMat = isIceCape
+        ? getElsaCapeMaterial()
+        : glossMat(h.cape, { side: THREE.DoubleSide, roughness: 0.48, metalness: 0.05 });
       for (let i = 0; i < SEGS; i++) {
         const segPivot = new THREE.Group();
         segPivot.position.set(0, i === 0 ? 0 : -0.13, i === 0 ? 0 : 0.014);
@@ -1119,20 +1121,22 @@ export class RiderRig {
     // 手掌必须算在袖口末端，不能凭感觉给一个 z：手臂是绕 X 转的胶囊，
     // 末端位置 = 组内位移 - 0.285·(cos θ, sin θ)。给错了就是一个
     // 悬在车把旁边的肉球 —— 渲染图里看得很清楚。
-    const armMat = toonMat(armColor);
+    const heroLimbs = isHero ? getHeroLimbMaterials(riderCfg) : null;
+    const armMat = heroLimbs ? heroLimbs.armMat : toonMat(armColor);
     const armTilt = isHero ? Math.PI * 0.38 : Math.PI * 0.42;
     const armCuffY = -0.05 - 0.285 * Math.cos(armTilt);
     const armCuffZ = -0.26 - 0.285 * Math.sin(armTilt);
 
     this.armL = new THREE.Group();
     this.armL.position.set(isHero ? -0.225 : -0.24, isHero ? 0.45 : 0.46, -0.12);
-    const armLMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.065, 0.44, 6, 10), armMat);
+    const armLMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.062, 0.44, 8, 14), armMat);
     armLMesh.position.set(-0.04, -0.05, -0.26);
     armLMesh.rotation.x = armTilt;
     this.armL.add(armLMesh);
     if (isHero) {
-      const handMat = toonMat(h.hand ?? h.skin ?? riderColors.body);
-      const handL = new THREE.Mesh(new THREE.SphereGeometry(0.074, 10, 9), handMat);
+      const handMat = heroLimbs.handMat;
+      const handL = new THREE.Mesh(new THREE.SphereGeometry(0.068, 14, 12), handMat);
+      handL.scale.set(0.92, 0.88, 1.12);
       handL.position.set(-0.04, armCuffY, armCuffZ);
       this.armL.add(handL);
     }
@@ -1140,52 +1144,80 @@ export class RiderRig {
 
     this.armR = new THREE.Group();
     this.armR.position.set(isHero ? 0.225 : 0.24, isHero ? 0.45 : 0.46, -0.12);
-    const armRMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.065, 0.44, 6, 10), armMat);
+    const armRMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.062, 0.44, 8, 14), armMat);
     armRMesh.position.set(0.04, -0.05, -0.26);
     armRMesh.rotation.x = armTilt;
     this.armR.add(armRMesh);
     if (isHero) {
-      const handMat = toonMat(h.hand ?? h.skin ?? riderColors.body);
-      const handR = new THREE.Mesh(new THREE.SphereGeometry(0.074, 10, 9), handMat);
+      const handMat = heroLimbs.handMat;
+      const handR = new THREE.Mesh(new THREE.SphereGeometry(0.068, 14, 12), handMat);
+      handR.scale.set(0.92, 0.88, 1.12);
       handR.position.set(0.04, armCuffY, armCuffZ);
       this.armR.add(handR);
     }
     this.riderGroup.add(this.armR);
 
     // Legs (adapted to vehicle stance: pedaling / surfing / moto / cockpit)
-    const legMat = toonMat(legColor);
-    const shoeMat = toonMat(shoeColor);
+    const legMat = heroLimbs ? heroLimbs.legMat : toonMat(legColor);
+    const shoeMat = heroLimbs ? heroLimbs.shoeMat : toonMat(shoeColor);
+    const shortLegHero = isHero && (riderCfg.id === 'pikachu' || riderCfg.id === 'minion');
+    const legRadius = shortLegHero ? 0.088 : (isHero ? 0.074 : 0.072);
+    const legLen = shortLegHero ? 0.26 : 0.42;
+    const legX = isHero ? 0.118 : 0.16;
+    const shoeGeo = isHero ? new THREE.CapsuleGeometry(0.064, 0.11, 8, 12) : new THREE.BoxGeometry(0.13, 0.09, 0.20);
+
+    // 明星角色增加胯部/骨盆衔接块，避免双腿悬空像细棍
+    if (isHero && this.riderStance !== 'cockpit') {
+      const pelvis = new THREE.Mesh(
+        new THREE.SphereGeometry(0.185, 18, 12),
+        legMat,
+      );
+      pelvis.scale.set(1.04, 0.62, 0.86);
+      pelvis.position.set(0, 0.045, -0.02);
+      pelvis.castShadow = true;
+      this.riderGroup.add(pelvis);
+
+      // 圆润肩关节衔接
+      [-1, 1].forEach((side) => {
+        const sh = new THREE.Mesh(new THREE.SphereGeometry(0.076, 14, 12), armMat);
+        sh.position.set(side * 0.215, 0.45, -0.11);
+        this.riderGroup.add(sh);
+      });
+    }
+
     this.legL = new THREE.Group();
-    this.legL.position.set(-0.16, 0.04, 0);
-    const thighL = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.44, 6, 10), legMat);
-    thighL.position.y = -0.24;
-    const shoeL = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.09, 0.20), shoeMat);
-    shoeL.position.set(0, -0.49, -0.04);
+    this.legL.position.set(-legX, shortLegHero ? -0.02 : 0.04, 0);
+    const thighL = new THREE.Mesh(new THREE.CapsuleGeometry(legRadius, legLen, 8, 14), legMat);
+    thighL.position.y = shortLegHero ? -0.18 : -0.23;
+    const shoeL = new THREE.Mesh(shoeGeo, shoeMat);
+    if (isHero) shoeL.rotation.x = Math.PI / 2;
+    shoeL.position.set(0, shortLegHero ? -0.35 : -0.47, -0.05);
     this.legL.add(thighL, shoeL);
     this.riderGroup.add(this.legL);
 
     this.legR = new THREE.Group();
-    this.legR.position.set(0.16, 0.04, 0);
-    const thighR = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.44, 6, 10), legMat);
-    thighR.position.y = -0.24;
-    const shoeR = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.09, 0.20), shoeMat);
-    shoeR.position.set(0, -0.49, -0.04);
+    this.legR.position.set(legX, shortLegHero ? -0.02 : 0.04, 0);
+    const thighR = new THREE.Mesh(new THREE.CapsuleGeometry(legRadius, legLen, 8, 14), legMat);
+    thighR.position.y = shortLegHero ? -0.18 : -0.23;
+    const shoeR = new THREE.Mesh(shoeGeo, shoeMat);
+    if (isHero) shoeR.rotation.x = Math.PI / 2;
+    shoeR.position.set(0, shortLegHero ? -0.35 : -0.47, -0.05);
     this.legR.add(thighR, shoeR);
     this.riderGroup.add(this.legR);
 
     // Adjust limb rest poses for non-bicycle vehicles
     if (this.riderStance === 'skate') {
       // 滑板/浮板：双脚前后错开稳稳踩在板面上，双臂略微外展保持平衡
-      this.legL.position.set(-0.15, 0.04, -0.22);
+      this.legL.position.set(-legX, shortLegHero ? -0.02 : 0.04, -0.18);
       this.legL.rotation.x = 0.14;
-      this.legR.position.set(0.15, 0.04, 0.24);
+      this.legR.position.set(legX, shortLegHero ? -0.02 : 0.04, 0.20);
       this.legR.rotation.x = -0.14;
-      this.armL.rotation.z = 0.52;
-      this.armR.rotation.z = -0.52;
+      this.armL.rotation.z = 0.42;
+      this.armR.rotation.z = -0.42;
     } else if (this.riderStance === 'moto') {
-      this.legL.position.set(-0.22, 0.04, 0.04);
+      this.legL.position.set(-0.20, 0.04, 0.04);
       this.legL.rotation.x = 0.35;
-      this.legR.position.set(0.22, 0.04, 0.04);
+      this.legR.position.set(0.20, 0.04, 0.04);
       this.legR.rotation.x = 0.35;
     } else if (this.riderStance === 'cockpit') {
       // 飞行器座舱：双腿收在机身内避免穿模

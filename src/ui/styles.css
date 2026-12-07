@@ -4621,3 +4621,91 @@ body.is-duel #game-canvas { display: none; }
 }
 
 .reduce-motion .ult-lines { display: none; }
+
+/* ── 练习视角切换按钮与左下角实时 3D 角色正面特写小窗 ── */
+.hud-cam-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 255, 255, 0.72);
+  background: rgba(15, 23, 42, 0.56);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.24);
+  transition: transform 0.14s ease, background 0.14s ease;
+}
+
+.hud-cam-btn:hover {
+  transform: translateY(-1px);
+  background: rgba(15, 23, 42, 0.72);
+}
+
+.hud-cam-btn .cam-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #38f2b8;
+  box-shadow: 0 0 8px #38f2b8;
+}
+
+.hud-cam-btn[data-view="front"] .cam-dot {
+  background: #ffd166;
+  box-shadow: 0 0 8px #ffd166;
+}
+
+.hud-cam-btn[data-view="rear"] .cam-dot {
+  background: #94a3b8;
+  box-shadow: none;
+}
+
+.hero-cam-frame {
+  position: fixed;
+  left: 16px;
+  bottom: 52px;
+  width: 192px;
+  height: 162px;
+  border-radius: 18px;
+  border: 3px solid rgba(255, 255, 255, 0.88);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.34), inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+  pointer-events: none;
+  z-index: 4;
+  overflow: hidden;
+}
+
+.hero-cam-frame.hidden {
+  display: none !important;
+}
+
+.hero-cam-tag {
+  position: absolute;
+  top: 7px;
+  left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.58);
+  color: #fff8e7;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  backdrop-filter: blur(4px);
+}
+
+.compact-ui .hero-cam-frame {
+  width: 132px;
+  height: 110px;
+  left: 10px;
+  bottom: 34px;
+  border-width: 2px;
+  border-radius: 12px;
+}
+
+.compact-ui .hero-cam-tag {
+  font-size: 9px;
+  padding: 1px 6px;
+}

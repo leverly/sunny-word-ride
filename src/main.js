@@ -18,6 +18,29 @@ function main() {
   const store = new GameStore();
   const sound = new SoundManager(store.soundOn, store.volumes);
   const world3d = new World3D(canvas, store.equipped);
+  const heroCamFrame = document.getElementById('hero-cam-frame');
+  const camBtn = document.getElementById('btn-cam-view');
+  const camLabel = document.getElementById('hud-cam-label');
+  const CAM_VIEWS = [
+    { id: 'pip', label: '双视角' },
+    { id: 'front', label: '正面跟拍' },
+    { id: 'rear', label: '经典追尾' },
+  ];
+  let camViewIdx = Math.max(0, CAM_VIEWS.findIndex((v) => v.id === (localStorage.getItem('swr_cam_view') || 'pip')));
+  function applyCamView() {
+    const cur = CAM_VIEWS[camViewIdx];
+    world3d.setCameraView(cur.id);
+    world3d.setPipFrameEl(heroCamFrame);
+    if (camLabel) camLabel.textContent = cur.label;
+    if (camBtn) camBtn.dataset.view = cur.id;
+    if (heroCamFrame) heroCamFrame.classList.toggle('hidden', cur.id !== 'pip');
+    try { localStorage.setItem('swr_cam_view', cur.id); } catch {}
+  }
+  applyCamView();
+  camBtn?.addEventListener('click', () => {
+    camViewIdx = (camViewIdx + 1) % CAM_VIEWS.length;
+    applyCamView();
+  });
 
   let ui = null;
 
@@ -234,6 +257,10 @@ function main() {
       e.preventDefault();
     } else if (k === 'r') {
       engine.replayAudio();
+      e.preventDefault();
+    } else if (k === 'v') {
+      camViewIdx = (camViewIdx + 1) % CAM_VIEWS.length;
+      applyCamView();
       e.preventDefault();
     } else if (k === 'escape' || k === 'p') {
       if (engine.state === 'riding') {
