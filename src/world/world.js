@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { RiderRig } from './rider.js';
 import { SceneryManager } from './scenery.js';
 import { WordGate, TrackExtras, VfxSystem } from './entities.js';
@@ -31,12 +30,6 @@ export class World3D {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     this.scene = new THREE.Scene();
-    // 电影级工作室环境反射贴图（IBL）：让奥特曼拉丝钛银战甲、小黄人镀铬护目镜、
-    // 艾莎冰雪水晶礼服、蜘蛛侠战衣与角色眼眸高光呈现出真正的 3D 动画电影光泽！
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environmentIntensity = 0.68;
-    pmrem.dispose();
     this.camera = new THREE.PerspectiveCamera(54, vp0.w / vp0.h, 0.15, 520);
     // 实时正面特写第二镜头（用于练习时左下角 Hero-Cam 画中画，随时看到角色正脸与完整动作）
     this.frontCamera = new THREE.PerspectiveCamera(42, 184 / 156, 0.15, 220);
@@ -58,14 +51,8 @@ export class World3D {
     this.sunLight.shadow.camera.bottom = -d;
     this.scene.add(this.sunLight);
 
-    // 前向暖光补光：让角色正脸、眼眸高光、战甲与服饰在正面视角/商店/特写小窗中更有电影级立体光影
-    this.frontFillLight = new THREE.DirectionalLight(0xfff9f0, 1.18);
-    this.frontFillLight.position.set(-6, 10, -14);
-    this.scene.add(this.frontFillLight);
-
     // World components
     this.currentWorld = WORLDS[0];
-    this.scene.background = new THREE.Color(this.currentWorld.theme.skyTop ?? this.currentWorld.theme.fogColor);
     this.scene.fog = new THREE.Fog(this.currentWorld.theme.fogColor, 65, 225);
 
     this.scenery = new SceneryManager(this.scene, this.currentWorld.theme);
@@ -172,7 +159,6 @@ export class World3D {
     if (this.currentWorld?.id === worldCfg.id) return;
     this.currentWorld = worldCfg;
     const t = worldCfg.theme;
-    this.scene.background = new THREE.Color(t.skyTop ?? t.fogColor);
     this.scene.fog.color.setHex(t.fogColor);
     this.hemiLight.color.setHex(t.hemiSky);
     this.hemiLight.groundColor.setHex(t.hemiGround);
@@ -429,12 +415,13 @@ export class World3D {
       this.camera.position.lerp(new THREE.Vector3(1.15, 1.85, 4.1), Math.min(1, dt * 6));
       this.camera.lookAt(0.75, 1.15, 0);
     } else if (this.mode === 'home') {
-      // 首页取景：正面 3/4 英雄巡航视角，一进主页就能看清角色完整正脸、服饰与座驾！
-      this.camera.fov = damp(this.camera.fov, 46 + fovKick, 6, dt);
+      // 首页取景：跟随骑手顺着赛道正向巡航，镜头位于正后方略抬高并稍抬头看远景，
+      // 让骑手与伴飞宠物落在下方按钮区之下、完整露出身影，同时道路笔直延伸向童话天际线。
+      this.camera.fov = damp(this.camera.fov, 52 + fovKick, 6, dt);
       this.camera.updateProjectionMatrix();
-      const sway = Math.sin(time * 0.65) * 0.28;
-      this.camera.position.lerp(new THREE.Vector3(-2.15 + sway, 2.05, -4.25), Math.min(1, dt * 4));
-      this.camera.lookAt(0.15, 1.32, 0.35);
+      const sway = Math.sin(time * 0.65) * 0.22;
+      this.camera.position.lerp(new THREE.Vector3(sway, 3.1, 6.35), Math.min(1, dt * 4));
+      this.camera.lookAt(0, 2.35, -14);
     } else {
       // Exhilarating third-person riding camera with banking roll, dash FOV & front-hero sweep!
       this.camInspect = damp(this.camInspect ?? 0, inspect ? 1 : 0, 6, dt);
