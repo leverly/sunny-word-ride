@@ -113,10 +113,11 @@ export class PetThumbRenderer {
           bike: item.id,
           pet: 'star',
         });
-        // 单车商店卡片只展示单车本体，侧面 3/4 视角看清车架、轮毂和配色
+        // 座驾商店卡片只展示载具本体，侧面 3/4 视角看清造型、机翼/滑板和配色
         if (rig.riderGroup) rig.riderGroup.visible = false;
+        if (rig.shadowDisc) rig.shadowDisc.visible = false;
         rig.petAnchor.visible = false;
-        rig.group.rotation.y = 1.05;
+        rig.group.rotation.y = (item.type === 'glider' || item.type === 'jet' || item.type === 'ufo') ? 0.62 : 1.02;
         model = rig.group;
         scene.add(model);
       } else {

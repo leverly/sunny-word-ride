@@ -370,57 +370,122 @@ export function buildPet(petCfg) {
     root.add(orbGroup);
     orbiters.push(orbGroup);
   } else {
-    // ── 波波小飞碟（robo）：圆润太空球 + 电子笑脸屏 + 旋转天线 + 悬浮离子环 ──
-    const body = new THREE.Mesh(
-      new THREE.SphereGeometry(0.23, 16, 14),
-      glossMat(0x4cc9f0, { emissive: 0x38b6ff, emissiveIntensity: 0.18, roughness: 0.2 }),
-    );
-    root.add(body);
+    // ── 波波星际机器人（robo）：Pixar/Astro 风格流线白瓷机甲 + 曲面LED笑脸屏 + 能量胸核 + 悬浮翼臂 + 双离子推进 ──
+    const shellMat = glossMat(0xf4f8ff, { roughness: 0.16, metalness: 0.22 });
+    const cyanMat = glossMat(0x38b6ff, { emissive: 0x00bbf9, emissiveIntensity: 0.25, roughness: 0.18 });
+    const goldMat = glossMat(0xffd166, { emissive: 0xffb703, emissiveIntensity: 0.22, metalness: 0.35, roughness: 0.2 });
+    const visorMat = glossMat(0x11182c, { roughness: 0.08, metalness: 0.25 });
+    const ledMat = new THREE.MeshBasicMaterial({ color: 0x5ef2ff });
 
-    // 太空面罩电子屏（朝 -Z）
-    const screen = new THREE.Mesh(
-      new THREE.SphereGeometry(0.185, 14, 12),
-      glossMat(0x1b2238, { roughness: 0.15 }),
-    );
-    screen.scale.set(1.05, 0.78, 0.6);
-    screen.position.set(0, 0.02, -0.145);
+    // 圆润高光头部（略宽胶囊轮廓）
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.21, 18, 16), shellMat);
+    head.scale.set(1.12, 0.94, 0.98);
+    head.position.set(0, 0.09, 0);
+    root.add(head);
+
+    // 顶部青蓝流线盔顶饰条
+    const crest = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.045, 0.26), cyanMat);
+    crest.position.set(0, 0.275, 0.01);
+    root.add(crest);
+
+    // 曲面黑曜石电子面罩（朝 -Z）
+    const screen = new THREE.Mesh(new THREE.SphereGeometry(0.185, 16, 14), visorMat);
+    screen.scale.set(1.06, 0.72, 0.52);
+    screen.position.set(0, 0.08, -0.125);
     root.add(screen);
 
-    // 发光电子青色笑眼
-    const ledMat = new THREE.MeshBasicMaterial({ color: 0x5ef2ff });
+    // 发光电子青色月牙笑眼 + 粉红像素腮红 + 微笑弧线
     [-0.072, 0.072].forEach((ex) => {
-      const ledEye = new THREE.Mesh(new THREE.TorusGeometry(0.032, 0.011, 6, 12, Math.PI), ledMat);
-      ledEye.position.set(ex, 0.03, -0.252);
+      const ledEye = new THREE.Mesh(new THREE.TorusGeometry(0.034, 0.011, 8, 14, Math.PI), ledMat);
+      ledEye.position.set(ex, 0.098, -0.22);
       root.add(ledEye);
+      const cheek = new THREE.Mesh(
+        new THREE.SphereGeometry(0.018, 8, 8),
+        new THREE.MeshBasicMaterial({ color: 0xff70a6 }),
+      );
+      cheek.scale.set(1.3, 0.65, 0.4);
+      cheek.position.set(ex * 1.48, 0.055, -0.205);
+      root.add(cheek);
     });
+    const smile = new THREE.Mesh(new THREE.TorusGeometry(0.024, 0.008, 6, 12, Math.PI), ledMat);
+    smile.rotation.z = Math.PI;
+    smile.position.set(0, 0.052, -0.22);
+    root.add(smile);
 
-    // 两侧可爱小猫耳天线罩
+    // 两侧金色耳机护罩 + 双光感天线
     [-1, 1].forEach((s) => {
-      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), toonMat(0xffd166));
-      ear.scale.set(0.65, 1.0, 1.0);
-      ear.position.set(s * 0.23, 0.02, 0);
-      root.add(ear);
+      const earRim = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.045, 14), goldMat);
+      earRim.rotation.z = Math.PI / 2;
+      earRim.position.set(s * 0.23, 0.09, 0);
+      const earCore = new THREE.Mesh(new THREE.SphereGeometry(0.036, 10, 8), ledMat);
+      earCore.position.set(s * 0.252, 0.09, 0);
+      root.add(earRim, earCore);
     });
 
-    // 头顶旋转雷达小天线
+    // 头顶双雷达小天线（随飞行旋转）
     antenna = new THREE.Group();
-    antenna.position.set(0, 0.23, 0);
-    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.018, 0.14, 6), toonMat(0xe2e8f0));
-    rod.position.y = 0.07;
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.042, 10, 10), new THREE.MeshBasicMaterial({ color: 0xffd166 }));
-    bulb.position.y = 0.16;
-    antenna.add(rod, bulb);
+    antenna.position.set(0, 0.29, 0);
+    [-0.06, 0.06].forEach((ax) => {
+      const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.015, 0.12, 8), shellMat);
+      rod.position.set(ax, 0.055, 0);
+      rod.rotation.z = -ax * 2.4;
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.028, 10, 10), new THREE.MeshBasicMaterial({ color: 0x5ef2ff }));
+      bulb.position.set(ax * 1.35, 0.12, 0);
+      antenna.add(rod, bulb);
+    });
     root.add(antenna);
 
-    // 底部蓝色离子悬浮环
+    // 精致流线小机甲躯干 + 胸口发光弧光反应堆
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.095, 0.22, 16), shellMat);
+    torso.position.set(0, -0.15, 0.01);
+    root.add(torso);
+    const chestCollar = new THREE.Mesh(new THREE.TorusGeometry(0.138, 0.024, 8, 18), cyanMat);
+    chestCollar.rotation.x = Math.PI / 2;
+    chestCollar.position.set(0, -0.055, 0.01);
+    root.add(chestCollar);
+    const core = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.044, 0),
+      new THREE.MeshBasicMaterial({ color: 0x5ef2ff }),
+    );
+    core.position.set(0, -0.14, -0.125);
+    root.add(core);
+
+    // 两侧悬浮机械翼臂（像小翅膀一样灵动摆动！）
+    [-1, 1].forEach((s) => {
+      const wPivot = new THREE.Group();
+      wPivot.position.set(s * 0.16, -0.11, 0.01);
+      const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.042, 0.12, 8, 10), shellMat);
+      arm.rotation.z = -s * 0.65;
+      arm.position.set(s * 0.08, -0.02, 0);
+      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.036, 8, 8), cyanMat);
+      tip.position.set(s * 0.15, -0.06, 0);
+      wPivot.add(arm, tip);
+      root.add(wPivot);
+      wings.push({ mesh: wPivot, side: s, speed: 12, amp: 0.35 });
+    });
+
+    // 底部离子推进喷口 + 旋转全息能量环
+    const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.05, 0.06, 12), visorMat);
+    nozzle.position.set(0, -0.27, 0.01);
+    root.add(nozzle);
+
     const hoverRing = new THREE.Mesh(
-      new THREE.TorusGeometry(0.24, 0.028, 8, 22),
-      new THREE.MeshBasicMaterial({ color: 0x5ef2ff, transparent: true, opacity: 0.85 }),
+      new THREE.TorusGeometry(0.21, 0.022, 8, 24),
+      new THREE.MeshBasicMaterial({ color: 0x5ef2ff, transparent: true, opacity: 0.88 }),
     );
     hoverRing.rotation.x = Math.PI / 2;
-    hoverRing.position.y = -0.25;
+    hoverRing.position.y = -0.31;
     root.add(hoverRing);
     orbiters.push(hoverRing);
+
+    flame = new THREE.Mesh(
+      new THREE.ConeGeometry(0.068, 0.24, 10),
+      new THREE.MeshBasicMaterial({ color: 0x5ef2ff, transparent: true, opacity: 0.9 }),
+    );
+    flame.rotation.x = Math.PI;
+    flame.position.set(0, -0.38, 0.01);
+    flame.visible = false;
+    root.add(flame);
   }
 
   return { root, wings, tail, orbiters, aura, flame, antenna, id: petCfg.id };
