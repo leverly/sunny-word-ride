@@ -118,7 +118,7 @@ function makeBotBadge(name, colorHex) {
   const sprite = new THREE.Sprite(
     new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }),
   );
-  sprite.scale.set(2.35, 0.64, 1);
+  sprite.scale.set(1.75, 0.48, 1);
   sprite.renderOrder = 10;
   return { sprite, draw };
 }

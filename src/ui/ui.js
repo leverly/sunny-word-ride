@@ -1087,9 +1087,11 @@ export class UIController {
     el.className = 'float-pop';
     el.style.color = color;
     el.textContent = text;
-    // 长句（「撞上了！换条道再跳」）不往上飘：上飘会撞进题卡被糊掉，
-    // 而且长句本来就该停住让人读完。短的加分飘字保持原来的抛物线。
-    if (text.length > 8) el.classList.add('float-pop--long');
+    // 长句（「撞上了！换条道再跳」/ 超车提示）不往上飘，且新提示替换旧长句避免文字叠印
+    if (text.length > 8) {
+      fx.querySelectorAll('.float-pop--long').forEach((n) => n.remove());
+      el.classList.add('float-pop--long');
+    }
     fx.appendChild(el);
     setTimeout(() => el.remove(), text.length > 8 ? 1500 : 1100);
   }

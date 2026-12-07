@@ -3082,6 +3082,15 @@ html, body {
   color: #ffe27a;
 }
 
+/* 相邻圆点紧贴时错层排布，避免名字互相叠字 */
+.race-dot.is-bot:nth-child(even) .race-dot-lbl {
+  top: 15px;
+}
+
+.race-dot.is-bot:nth-child(odd) .race-dot-lbl {
+  top: -17px;
+}
+
 .race-sprint-tag {
   padding: 2px 8px;
   border-radius: 999px;
