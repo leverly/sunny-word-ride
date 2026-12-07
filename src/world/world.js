@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { RiderRig } from './rider.js';
 import { SceneryManager } from './scenery.js';
 import { WordGate, TrackExtras, VfxSystem } from './entities.js';
@@ -30,6 +31,12 @@ export class World3D {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     this.scene = new THREE.Scene();
+    // 电影级工作室环境反射贴图（IBL）：让奥特曼拉丝钛银战甲、小黄人镀铬护目镜、
+    // 艾莎冰雪水晶礼服、蜘蛛侠战衣与角色眼眸高光呈现出真正的 3D 动画电影光泽！
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environmentIntensity = 0.68;
+    pmrem.dispose();
     this.camera = new THREE.PerspectiveCamera(54, vp0.w / vp0.h, 0.15, 520);
     // 实时正面特写第二镜头（用于练习时左下角 Hero-Cam 画中画，随时看到角色正脸与完整动作）
     this.frontCamera = new THREE.PerspectiveCamera(42, 184 / 156, 0.15, 220);

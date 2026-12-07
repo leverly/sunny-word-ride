@@ -5,6 +5,9 @@ import {
   buildHeroHead, buildHeroGear, buildHeroPremium,
   buildHeroTorso, getHeroLimbMaterials, getElsaCapeMaterial,
 } from './heroes.js';
+import {
+  createTaperedTube, createSculptedHand, createSculptedShoe,
+} from './sculpt.js';
 import { buildPet as buildPalPet } from './pets.js';
 import { buildVehicle } from './vehicles.js';
 import { buildHeroFlair, updateHeroFlair, getUltPose, getGlowTexture } from './heroFx.js';
@@ -1124,96 +1127,132 @@ export class RiderRig {
     const heroLimbs = isHero ? getHeroLimbMaterials(riderCfg) : null;
     const armMat = heroLimbs ? heroLimbs.armMat : toonMat(armColor);
     const armTilt = isHero ? Math.PI * 0.38 : Math.PI * 0.42;
-    const armCuffY = -0.05 - 0.285 * Math.cos(armTilt);
-    const armCuffZ = -0.26 - 0.285 * Math.sin(armTilt);
 
-    this.armL = new THREE.Group();
-    this.armL.position.set(isHero ? -0.225 : -0.24, isHero ? 0.45 : 0.46, -0.12);
-    const armLMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.062, 0.44, 8, 14), armMat);
-    armLMesh.position.set(-0.04, -0.05, -0.26);
-    armLMesh.rotation.x = armTilt;
-    this.armL.add(armLMesh);
     if (isHero) {
-      const handMat = heroLimbs.handMat;
-      const handL = new THREE.Mesh(new THREE.SphereGeometry(0.068, 14, 12), handMat);
-      handL.scale.set(0.92, 0.88, 1.12);
-      handL.position.set(-0.04, armCuffY, armCuffZ);
-      this.armL.add(handL);
-    }
-    this.riderGroup.add(this.armL);
+      // 有机微弯雕塑手臂（三角肌圆肩 → 上臂 → 自然微屈肘部 → 收细前臂 → 雕塑握把手掌）
+      const shortArm = riderCfg.id === 'pikachu' || riderCfg.id === 'minion';
+      const buildSculptArm = (side) => {
+        const g = new THREE.Group();
+        g.position.set(side * 0.225, 0.46, -0.09);
+        const pts = shortArm
+          ? [[0, 0, 0], [side * 0.05, -0.06, -0.14], [side * 0.02, -0.12, -0.30]]
+          : [[0, 0, 0], [side * 0.065, -0.10, -0.18], [side * 0.035, -0.16, -0.36], [side * 0.015, -0.19, -0.49]];
+        const radFn = shortArm
+          ? (t) => 0.068 * (1 - 0.22 * t)
+          : (t) => 0.068 * (1 - 0.30 * t) + 0.008 * Math.sin(t * Math.PI);
+        const armMesh = new THREE.Mesh(createTaperedTube(pts, radFn, 16, 12, true), armMat);
+        armMesh.castShadow = true;
+        g.add(armMesh);
 
-    this.armR = new THREE.Group();
-    this.armR.position.set(isHero ? 0.225 : 0.24, isHero ? 0.45 : 0.46, -0.12);
-    const armRMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.062, 0.44, 8, 14), armMat);
-    armRMesh.position.set(0.04, -0.05, -0.26);
-    armRMesh.rotation.x = armTilt;
-    this.armR.add(armRMesh);
-    if (isHero) {
-      const handMat = heroLimbs.handMat;
-      const handR = new THREE.Mesh(new THREE.SphereGeometry(0.068, 14, 12), handMat);
-      handR.scale.set(0.92, 0.88, 1.12);
-      handR.position.set(0.04, armCuffY, armCuffZ);
-      this.armR.add(handR);
+        const end = pts[pts.length - 1];
+        const hand = createSculptedHand(heroLimbs.handMat, side, shortArm ? 0.92 : 1.0);
+        hand.position.set(end[0], end[1], end[2] - 0.02);
+        g.add(hand);
+        return g;
+      };
+      this.armL = buildSculptArm(-1);
+      this.armR = buildSculptArm(1);
+      this.riderGroup.add(this.armL, this.armR);
+    } else {
+      this.armL = new THREE.Group();
+      this.armL.position.set(-0.24, 0.46, -0.12);
+      const armLMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.062, 0.44, 8, 14), armMat);
+      armLMesh.position.set(-0.04, -0.05, -0.26);
+      armLMesh.rotation.x = armTilt;
+      this.armL.add(armLMesh);
+      this.riderGroup.add(this.armL);
+
+      this.armR = new THREE.Group();
+      this.armR.position.set(0.24, 0.46, -0.12);
+      const armRMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.062, 0.44, 8, 14), armMat);
+      armRMesh.position.set(0.04, -0.05, -0.26);
+      armRMesh.rotation.x = armTilt;
+      this.armR.add(armRMesh);
+      this.riderGroup.add(this.armR);
     }
-    this.riderGroup.add(this.armR);
 
     // Legs (adapted to vehicle stance: pedaling / surfing / moto / cockpit)
     const legMat = heroLimbs ? heroLimbs.legMat : toonMat(legColor);
     const shoeMat = heroLimbs ? heroLimbs.shoeMat : toonMat(shoeColor);
+    const soleMat = heroLimbs ? heroLimbs.soleMat : toonMat(0x1f222e);
     const shortLegHero = isHero && (riderCfg.id === 'pikachu' || riderCfg.id === 'minion');
-    const legRadius = shortLegHero ? 0.088 : (isHero ? 0.074 : 0.072);
-    const legLen = shortLegHero ? 0.26 : 0.42;
-    const legX = isHero ? 0.118 : 0.16;
-    const shoeGeo = isHero ? new THREE.CapsuleGeometry(0.064, 0.11, 8, 12) : new THREE.BoxGeometry(0.13, 0.09, 0.20);
+    const legX = isHero ? 0.115 : 0.16;
 
     // 明星角色增加胯部/骨盆衔接块，避免双腿悬空像细棍
     if (isHero && this.riderStance !== 'cockpit') {
       const pelvis = new THREE.Mesh(
-        new THREE.SphereGeometry(0.185, 18, 12),
+        new THREE.SphereGeometry(0.188, 20, 14),
         legMat,
       );
-      pelvis.scale.set(1.04, 0.62, 0.86);
+      pelvis.scale.set(1.04, 0.64, 0.88);
       pelvis.position.set(0, 0.045, -0.02);
       pelvis.castShadow = true;
       this.riderGroup.add(pelvis);
-
-      // 圆润肩关节衔接
-      [-1, 1].forEach((side) => {
-        const sh = new THREE.Mesh(new THREE.SphereGeometry(0.076, 14, 12), armMat);
-        sh.position.set(side * 0.215, 0.45, -0.11);
-        this.riderGroup.add(sh);
-      });
     }
 
-    this.legL = new THREE.Group();
-    this.legL.position.set(-legX, shortLegHero ? -0.02 : 0.04, 0);
-    const thighL = new THREE.Mesh(new THREE.CapsuleGeometry(legRadius, legLen, 8, 14), legMat);
-    thighL.position.y = shortLegHero ? -0.18 : -0.23;
-    const shoeL = new THREE.Mesh(shoeGeo, shoeMat);
-    if (isHero) shoeL.rotation.x = Math.PI / 2;
-    shoeL.position.set(0, shortLegHero ? -0.35 : -0.47, -0.05);
-    this.legL.add(thighL, shoeL);
-    this.riderGroup.add(this.legL);
+    if (isHero) {
+      // 有机微屈雕塑腿（大腿肌肉轮廓 → 膝部微屈 → 小腿肚收细 → 脚踝 + 带橡胶厚底雕塑鞋靴）
+      const buildSculptLeg = (side) => {
+        const g = new THREE.Group();
+        g.position.set(side * legX, shortLegHero ? -0.02 : 0.04, -0.02);
+        const pts = shortLegHero
+          ? [[0, 0.03, 0], [0, -0.14, -0.02], [0, -0.31, 0.0]]
+          : [[0, 0.03, 0], [0, -0.18, -0.035], [0, -0.34, -0.01], [0, -0.46, 0.01]];
+        const radFn = shortLegHero
+          ? (t) => 0.088 * (1 - 0.25 * t)
+          : (t) => 0.082 * (1 - 0.34 * t) + 0.010 * Math.sin(t * Math.PI * 1.6);
+        const legMesh = new THREE.Mesh(createTaperedTube(pts, radFn, 16, 12, true), legMat);
+        legMesh.castShadow = true;
+        g.add(legMesh);
 
-    this.legR = new THREE.Group();
-    this.legR.position.set(legX, shortLegHero ? -0.02 : 0.04, 0);
-    const thighR = new THREE.Mesh(new THREE.CapsuleGeometry(legRadius, legLen, 8, 14), legMat);
-    thighR.position.y = shortLegHero ? -0.18 : -0.23;
-    const shoeR = new THREE.Mesh(shoeGeo, shoeMat);
-    if (isHero) shoeR.rotation.x = Math.PI / 2;
-    shoeR.position.set(0, shortLegHero ? -0.35 : -0.47, -0.05);
-    this.legR.add(thighR, shoeR);
-    this.riderGroup.add(this.legR);
+        // 圆润髋关节球帽，避免跨步或滑板站姿时大腿顶部出现平切面
+        const hipCap = new THREE.Mesh(
+          new THREE.SphereGeometry(shortLegHero ? 0.090 : 0.084, 14, 10),
+          legMat,
+        );
+        hipCap.position.set(0, 0.03, 0);
+        g.add(hipCap);
+
+        const end = pts[pts.length - 1];
+        const shoe = createSculptedShoe(shoeMat, soleMat, shortLegHero ? 0.96 : 1.0);
+        shoe.position.set(0, end[1] - 0.06, end[2] - 0.01);
+        g.add(shoe);
+        return g;
+      };
+      this.legL = buildSculptLeg(-1);
+      this.legR = buildSculptLeg(1);
+      this.riderGroup.add(this.legL, this.legR);
+    } else {
+      const shoeGeo = new THREE.BoxGeometry(0.13, 0.09, 0.20);
+      this.legL = new THREE.Group();
+      this.legL.position.set(-legX, 0.04, 0);
+      const thighL = new THREE.Mesh(new THREE.CapsuleGeometry(0.072, 0.42, 8, 14), legMat);
+      thighL.position.y = -0.23;
+      const shoeL = new THREE.Mesh(shoeGeo, shoeMat);
+      shoeL.position.set(0, -0.47, -0.05);
+      this.legL.add(thighL, shoeL);
+      this.riderGroup.add(this.legL);
+
+      this.legR = new THREE.Group();
+      this.legR.position.set(legX, 0.04, 0);
+      const thighR = new THREE.Mesh(new THREE.CapsuleGeometry(0.072, 0.42, 8, 14), legMat);
+      thighR.position.y = -0.23;
+      const shoeR = new THREE.Mesh(shoeGeo, shoeMat);
+      shoeR.position.set(0, -0.47, -0.05);
+      this.legR.add(thighR, shoeR);
+      this.riderGroup.add(this.legR);
+    }
 
     // Adjust limb rest poses for non-bicycle vehicles
     if (this.riderStance === 'skate') {
-      // 滑板/浮板：双脚前后错开稳稳踩在板面上，双臂略微外展保持平衡
-      this.legL.position.set(-legX, shortLegHero ? -0.02 : 0.04, -0.18);
-      this.legL.rotation.x = 0.14;
-      this.legR.position.set(legX, shortLegHero ? -0.02 : 0.04, 0.20);
-      this.legR.rotation.x = -0.14;
-      this.armL.rotation.z = 0.42;
-      this.armR.rotation.z = -0.42;
+      // 滑板/浮板：髋关节始终锚定在骨盆内，通过前后迈腿角度稳踩板面，彻底杜绝腿根脱节
+      const legY = shortLegHero ? -0.01 : 0.045;
+      this.legL.position.set(-legX * 0.92, legY, -0.04);
+      this.legL.rotation.x = 0.34;
+      this.legR.position.set(legX * 0.92, legY, 0.01);
+      this.legR.rotation.x = -0.34;
+      this.armL.rotation.z = 0.38;
+      this.armR.rotation.z = -0.38;
     } else if (this.riderStance === 'moto') {
       this.legL.position.set(-0.20, 0.04, 0.04);
       this.legL.rotation.x = 0.35;
@@ -1447,8 +1486,8 @@ export class RiderRig {
       this.legR.rotation.x = -sn * 0.35;
     } else if (this.riderStance === 'skate') {
       const surf = Math.sin(time * (fever ? 9 : 5)) * 0.06;
-      this.legL.rotation.x = 0.14 + surf;
-      this.legR.rotation.x = -0.14 - surf;
+      this.legL.rotation.x = 0.34 + surf;
+      this.legR.rotation.x = -0.34 - surf;
     }
 
     // Smooth banking into turns (flyers & boards bank more expressively!)
