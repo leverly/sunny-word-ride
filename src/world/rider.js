@@ -1270,7 +1270,14 @@ export class RiderRig {
     if (isHero) {
       buildHeroGear(riderCfg, this.riderGroup);
       // 价格档的做工细节：3★ 起金属扣 / 4★ 肩线 / 5★ 悬浮宝石
-      buildHeroPremium(riderCfg, this.riderGroup);
+      // 注意签名是 ({ head, riderGroup, root })：只传 riderGroup 会让 2★ 以上
+      // 角色（尼克 / 白雪 / 蜘蛛侠 / 奥特曼 / 艾莎）在 head.add() 处直接抛错，
+      // 整局启动失败（#9 改签名时漏改了这里）。
+      buildHeroPremium(riderCfg, {
+        head: this.headGroup,
+        riderGroup: this.riderGroup,
+        root: this.group,
+      });
     }
 
     // 绝招常驻气场：光点 / 光环 / 角色小标志物。
