@@ -475,15 +475,6 @@ export class RideEngine {
   }
 
   /**
-   * 商店买的限时加速（1.5× / 2×）。按真实时间计时，跨局有效；
-   * 分屏对战不享受 —— 两人同屏比谁的车快没有意义，还会白白烧掉买主的时长。
-   */
-  get shopBoost() {
-    if (this.isDuel) return null;
-    return this.store?.getActiveBoost?.() || null;
-  }
-
-  /**
    * DDA 系数：连续全对时提速加速，连续出错时放缓给脚手架。
    * 目标把正确率稳定在 75%–85%。
    */
@@ -520,9 +511,6 @@ export class RideEngine {
     if (this.phase === 'await' || this.camHold > 0 || this.blockedObstacle) return 0;
 
     let spd = this.baseSpeed * this.ddaSpeedMul;
-    // 限时加速道具：买来的一次性 buff，到点自动失效（读取时已排除过期）
-    const shopBoost = this.shopBoost;
-    if (shopBoost) spd *= shopBoost.mul;
     if (this.isFever) spd *= 1.18;
     if (this.boostPadTimer > 0) spd *= 1.25;
     // 撞到障碍：一段可见的减速。比减速更狠的惩罚（冻结）看起来像卡顿，
@@ -1398,7 +1386,7 @@ export class RideEngine {
       timeLeft,
       timeLimit: limit,
       timeRatio: limit > 0 ? timeLeft / limit : 1,
-      boosted: Boolean(this.shopBoost) || this.isFever || this.boostPadTimer > 0,
+      boosted: this.isFever || this.boostPadTimer > 0,
       // 撞到障碍减速中：HUD 用来提示「正在被拖慢」，与加速线正好相反，不能共用 boosted
       slowed: this.obstacleSlow > 0,
       // 预跳已排队：题卡换成「就要跳过」的提示，孩子才知道按下去生效了
