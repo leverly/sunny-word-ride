@@ -3,8 +3,8 @@
  * 数据来源 ket-source.js / pet-source.js / bjzk-source.js（均由脚本自动生成，勿手改）。
  *
  * 结构：
- *   exam（考试）  ket | pet | zk   —— 首页切换，决定用哪套词
- *   词库 id       `ket` / `pet` / `zk`
+ *   exam（考试）  zk | ket | pet   —— 首页下拉切换，决定用哪套词；中考排第一并作为默认
+ *   词库 id       `zk` / `ket` / `pet`
  *
  * 曾经按上游的 `tag` 再分 b1/b2/b3 三档给玩家手动选，现已合并：
  *   · 那个 tag 是「核心高频 / 中频主力 / 拓展词」的频段标注，不是难度梯度
@@ -38,6 +38,14 @@ import { getWordFix, normalizePosZh } from './wordfixes.js';
 
 export const EXAMS = [
   {
+    id: 'zk',
+    name: '中考',
+    fullName: 'Zhongkao',
+    icon: 'ic-flame',
+    accent: '#ff9f1c',
+    desc: 'School-exam words — the Beijing zhongkao list.',
+  },
+  {
     id: 'ket',
     name: 'KET',
     fullName: 'A2 Key',
@@ -52,14 +60,6 @@ export const EXAMS = [
     icon: 'ic-medal',
     accent: '#2ec46a',
     desc: 'Harder words — the B1 Preliminary exam list.',
-  },
-  {
-    id: 'zk',
-    name: '中考',
-    fullName: 'Zhongkao',
-    icon: 'ic-flame',
-    accent: '#ff9f1c',
-    desc: 'School-exam words — the Beijing zhongkao list.',
   },
 ];
 
@@ -76,7 +76,8 @@ const BANDS = ['b1', 'b2', 'b3'];
  */
 const TAG_TO_BAND = { core: 'b1', mid: 'b2', ext: 'b3' };
 
-export const DEFAULT_EXAM_ID = 'ket';
+// 默认词库：中考。EXAMS 的顺序就是下拉列表的顺序，也是新玩家默认选中的那一套。
+export const DEFAULT_EXAM_ID = 'zk';
 
 /**
  * 释义消毒：源词表里混进了 `<br />`、`<美>` 这类标记、「n. 」词性前缀，

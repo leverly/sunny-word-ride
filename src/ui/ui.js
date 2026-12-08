@@ -248,6 +248,23 @@ export class UIController {
     document.getElementById('words-overlay').addEventListener('click', (e) => {
       if (e.target.id === 'words-overlay') this.closeWordList();
     });
+
+    // 考试下拉：点页面别处 / 按 Esc 收起（展开状态记在 #home-exam-switch 的 .open 上）
+    const closeExamMenu = () => {
+      const wrap = document.getElementById('home-exam-switch');
+      if (!wrap?.classList.contains('open')) return;
+      wrap.classList.remove('open');
+      const menu = wrap.querySelector('.exam-select-menu');
+      if (menu) menu.hidden = true;
+      wrap.querySelector('.exam-select-trigger')?.setAttribute('aria-expanded', 'false');
+    };
+    document.addEventListener('pointerdown', (e) => {
+      const wrap = document.getElementById('home-exam-switch');
+      if (wrap && !wrap.contains(e.target)) closeExamMenu();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeExamMenu();
+    });
     document.getElementById('words-prev').addEventListener('click', () => this.turnWordPage(-1));
     document.getElementById('words-next').addEventListener('click', () => this.turnWordPage(1));
 
@@ -915,13 +932,16 @@ export class UIController {
     return row;
   }
 
-  // 首页考试切换（KET / PET / 中考）
+  // 首页考试切换（下拉：中考 / KET / PET）
   renderBankPills() {
     this.renderExamSwitch();
   }
 
   /**
-   * 首页顶栏的考试切换器：KET / PET / 中考三颗药丸。
+   * 首页顶栏的考试切换器：一颗下拉按钮 + 展开的词库列表。
+   *
+   * 顺序跟着 EXAMS 走（中考 → KET → PET），默认选中考。收起时只占一颗
+   * 药丸的宽度，展开后列出三套考试的图标、名称与全名，当前那套打勾。
    *
    * 这是首页唯一的「用哪套词」入口。切换后整套统计（已掌握 / 总数 / 错题）
    * 立刻换成那套考试的数字——三套词库的进度完全隔离，不混算。
@@ -930,30 +950,99 @@ export class UIController {
     const wrap = document.getElementById('home-exam-switch');
     if (!wrap) return;
     wrap.innerHTML = '';
+    wrap.classList.add('exam-select');
+    wrap.classList.remove('open');
+
+    const current = this.store.currentExam;
+    const menuId = 'exam-select-menu';
+
+    const trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.className = 'exam-select-trigger';
+    trigger.style.setProperty('--exam-accent', current.accent);
+    trigger.setAttribute('aria-haspopup', 'listbox');
+    trigger.setAttribute('aria-expanded', 'false');
+    trigger.setAttribute('aria-controls', menuId);
+    trigger.setAttribute('aria-label', `词库：${current.name} — ${current.fullName}，点击切换`);
+    trigger.title = current.desc;
+    trigger.innerHTML = `
+      <svg class="ic exam-select-ic"><use href="#${current.icon}"/></svg>
+      <span class="exam-select-name">${current.name}</span>
+      <small class="exam-select-tag">${current.fullName}</small>
+      <svg class="ic exam-select-caret"><use href="#ic-chevron-down"/></svg>
+    `;
+
+    const menu = document.createElement('div');
+    menu.className = 'exam-select-menu';
+    menu.id = menuId;
+    menu.hidden = true;
+    menu.setAttribute('role', 'listbox');
+    menu.setAttribute('aria-label', '选择词库');
+
+    const setOpen = (open) => {
+      wrap.classList.toggle('open', open);
+      menu.hidden = !open;
+      trigger.setAttribute('aria-expanded', String(open));
+      if (!open) trigger.focus({ preventScroll: true });
+    };
+
+    trigger.addEventListener('click', () => {
+      this.sound.unlock();
+      this.sound.playClick();
+      const willOpen = !wrap.classList.contains('open');
+      setOpen(willOpen);
+      // 打开后把焦点放到当前选中的那一项，方向键/回车可以直接切换
+      if (willOpen) {
+        (menu.querySelector('.exam-option.selected') || menu.querySelector('.exam-option'))
+          ?.focus({ preventScroll: true });
+      }
+    });
+
     EXAMS.forEach((exam) => {
-      const active = exam.id === this.store.examId;
-      const btn = document.createElement('button');
-      btn.className = `exam-pill ${active ? 'active' : ''}`;
-      btn.style.setProperty('--exam-accent', exam.accent);
-      btn.setAttribute('aria-pressed', String(active));
-      btn.setAttribute('aria-label', `${exam.name} — ${exam.fullName}`);
-      btn.title = exam.desc;
-      btn.innerHTML = `
-        <svg class="ic exam-pill-ic"><use href="#${exam.icon}"/></svg>
-        <span class="exam-pill-name">${exam.name}</span>
-        <small class="exam-pill-tag">${exam.fullName}</small>
+      const selected = exam.id === this.store.examId;
+      const opt = document.createElement('button');
+      opt.type = 'button';
+      opt.className = `exam-option ${selected ? 'selected' : ''}`;
+      opt.style.setProperty('--exam-accent', exam.accent);
+      opt.setAttribute('role', 'option');
+      opt.setAttribute('aria-selected', String(selected));
+      opt.title = exam.desc;
+      opt.innerHTML = `
+        <svg class="ic exam-option-ic"><use href="#${exam.icon}"/></svg>
+        <span class="exam-option-name">${exam.name}</span>
+        <small class="exam-option-tag">${exam.fullName}</small>
+        <span class="exam-option-check" aria-hidden="true"><svg class="ic"><use href="#ic-check"/></svg></span>
       `;
-      btn.addEventListener('click', () => {
+      opt.addEventListener('click', () => {
+        setOpen(false);
         if (exam.id === this.store.examId) return;
-        this.sound.unlock();
         this.sound.playClick();
         this.store.setExam(exam.id);
-        // 换考试 = 换一整套进度：档位药丸、已掌握 / 总数 / 错题一起刷新
+        // 换考试 = 换一整套进度：触发器、已掌握 / 总数 / 错题一起刷新
         this.renderBankPills();
         this.refreshHomeStatsOnly();
       });
-      wrap.appendChild(btn);
+      menu.appendChild(opt);
     });
+
+    // 键盘：↑/↓ 在选项间移动，Esc 收起并回到触发器
+    menu.addEventListener('keydown', (e) => {
+      const opts = [...menu.querySelectorAll('.exam-option')];
+      const idx = opts.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const step = e.key === 'ArrowDown' ? 1 : -1;
+        const next = opts[Math.max(0, Math.min(opts.length - 1, idx + step))];
+        next?.focus({ preventScroll: true });
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setOpen(false);
+      }
+    });
+
+    wrap.appendChild(trigger);
+    wrap.appendChild(menu);
   }
 
   /**
