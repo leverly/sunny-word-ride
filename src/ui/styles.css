@@ -549,12 +549,16 @@ html, body {
 .exam-select {
   position: relative;
   display: inline-flex;
+  /* 高度跟着顶栏里最高的兄弟（白色徽章）走：默认 51px、矮横屏 39px，
+     和星星 / 商店 / 设置按钮排在同一水平线上，不自己定高。 */
+  align-self: stretch;
 }
 
 .exam-select-trigger {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  height: 100%;
   font-family: inherit;
   font-weight: 900;
   font-size: 15px;
