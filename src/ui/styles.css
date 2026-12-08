@@ -4473,3 +4473,298 @@ body.is-duel #game-canvas { display: none; }
 
 .reduce-motion .ult-lines { display: none; }
 
+/* ── 首页统计徽章：已掌握 / 错题点开详情 ── */
+/* 徽章原本是 div，现在改成 button：先洗掉浏览器按钮默认样式，
+   再补 hover / 按压反馈，让它看起来仍然是一颗药丸。 */
+button.pill-badge {
+  font-family: inherit;
+  cursor: pointer;
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+button.pill-badge:hover { transform: translateY(-2px); }
+button.pill-badge:active { transform: translateY(1px) scale(0.97); }
+button.pill-badge:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 3px;
+}
+/* 错题徽章自带呼吸动画（mistakePulse）；有错题时不再叠加 hover 位移，
+   否则两个 transform 会互相覆盖、跳动。 */
+.mistake-bank.has-mistakes:hover { transform: none; }
+
+/* ── 单词详情弹窗：已掌握 / 错题（分页 15 个 + 下次复习时间）── */
+/* 与商店同层级：两者都从首页打开，不会同时出现 */
+#words-overlay { z-index: 40; }
+
+.words-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(940px, calc(var(--vp-w, 100vw) * 0.95));
+  max-height: calc(var(--vp-h, 100vh) * 0.94);
+  padding: 22px 20px 16px;
+  border-radius: 30px;
+  text-align: center;
+  background: radial-gradient(circle at 50% 0%, #ffffff 0%, #f7fbf6 46%, #eaf7ef 100%);
+  border: 5px solid #ffffff;
+  box-shadow: 0 0 0 4px rgba(46, 196, 106, 0.32), 0 26px 50px rgba(12, 20, 52, 0.42);
+  animation: pauseIn 0.3s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+/* 顶部徽章：已掌握用绿色（与首页词库徽章同色），错题本回到珊瑚红 */
+.words-card .pause-badge {
+  background: linear-gradient(135deg, #5ee2a0, #22b573);
+  box-shadow: 0 5px 12px rgba(34, 181, 115, 0.45);
+}
+.words-card .pause-badge.is-mistake {
+  background: linear-gradient(135deg, #ff8fab, #ff595e);
+  box-shadow: 0 5px 12px rgba(255, 89, 94, 0.45);
+}
+
+.words-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.words-head .pause-title { margin: 0; }
+
+.words-total {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.4em;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #e8fff0, #b8f0cf);
+  border: 2px solid #ffffff;
+  color: #147a45;
+  font-size: 15px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.words-sub {
+  margin: 6px 0 10px;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #6b7c8f;
+}
+
+/* 列表：卡片高度固定，列表在页内滚动；翻页只换这一块内容。
+   两列排布让一页 15 个词少占一半竖向空间，横屏一屏能看到绝大部分。
+   逻辑宽 < 520（小竖屏旋转后）退回单列，否则每格太窄、语义被截断。 */
+.words-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: start;
+  gap: 6px;
+  padding: 2px 4px 4px;
+  text-align: left;
+}
+
+.xnarrow-ui .words-body { grid-template-columns: 1fr; }
+
+.words-empty {
+  grid-column: 1 / -1;
+  margin: 26px 8px;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 900;
+  color: #7b8a9c;
+}
+
+/* 一行一个词：发音 | 单词+音标+词性 / 释义 | 下次复习时间 + 统计 */
+.wl-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 2px solid #eaf1e6;
+  box-shadow: 0 2px 6px rgba(20, 45, 30, 0.06);
+  flex: 0 0 auto;
+}
+
+.wl-say {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 2px solid #ffffff;
+  background: linear-gradient(160deg, #5ee2a0, #22b573);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(34, 181, 115, 0.3);
+  transition: transform 0.14s ease;
+  flex: 0 0 auto;
+}
+.wl-say:hover { transform: scale(1.08); }
+.wl-say:active { transform: scale(0.94); }
+.wl-say .ic { width: 18px; height: 18px; }
+
+.wl-main { min-width: 0; }
+
+.wl-word-line {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.wl-word {
+  font-size: 17px;
+  font-weight: 900;
+  color: #1f2a44;
+}
+
+.wl-ph {
+  font-size: 11px;
+  font-weight: 800;
+  color: #8a94a6;
+}
+
+.wl-pos {
+  font-size: 10px;
+  font-weight: 900;
+  color: #2c8a5c;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #e4f7ea;
+}
+
+.wl-zh {
+  margin-top: 1px;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #55637a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+}
+
+/* 下次复习时间：颜色就是紧迫度，到期红 → 近期橙 → 远期绿 → 灰 */
+.wl-review {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+.wl-review .ic { width: 12px; height: 12px; }
+.wl-review.is-due { background: #ffe1e4; color: #d92b3a; }
+.wl-review.is-soon { background: #fff0cf; color: #a86200; }
+.wl-review.is-later { background: #e4f7ea; color: #2c8a5c; }
+.wl-review.is-far,
+.wl-review.is-none { background: #eef1f6; color: #7b8a9c; }
+
+.wl-stat {
+  font-size: 10px;
+  font-weight: 800;
+  color: #97a1af;
+  white-space: nowrap;
+}
+
+/* 翻页条：单页时隐藏（见 renderWordList） */
+.words-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 8px 0 4px;
+  flex-shrink: 0;
+}
+.words-pager.hidden { display: none; }
+
+.words-page-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 3px solid #ffffff;
+  background: rgba(255, 255, 255, 0.95);
+  color: #2c8a5c;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 3px 10px rgba(20, 45, 30, 0.16);
+  transition: transform 0.14s ease, opacity 0.14s ease;
+}
+.words-page-btn .ic { width: 20px; height: 20px; }
+.words-page-btn:hover:not(:disabled) { transform: translateY(-1px) scale(1.05); }
+.words-page-btn:active:not(:disabled) { transform: scale(0.95); }
+.words-page-btn:disabled { opacity: 0.32; cursor: default; }
+
+.words-page-num {
+  font-size: 13px;
+  font-weight: 900;
+  color: #5b6b80;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Done 按钮：flex 纵向卡片里默认会被拉成整条，保持居中胶囊宽度 */
+.words-card > .pause-btn {
+  align-self: center;
+  flex-shrink: 0;
+  min-width: 168px;
+  margin-top: 10px;
+}
+
+/* 矮横屏 / 竖屏旋转后：整张卡与行都收紧，保证一页 15 个仍能滚动阅读 */
+.compact-ui .words-card { padding: 10px 12px 8px; border-radius: 24px; }
+.compact-ui .words-card > .pause-btn { min-width: 130px; padding: 7px 20px; font-size: 13.5px; margin-top: 4px; }
+.compact-ui .words-head { margin-top: 2px; }
+.compact-ui .words-head .pause-title { font-size: 20px; }
+.compact-ui .words-sub { display: none; }
+.compact-ui .words-total { font-size: 13px; padding: 2px 8px; }
+
+/* 小屏两列的单元格只有 ~270px：音标和词性会挤到第二行，把行高撑大一倍。
+   这两个是补充信息，先让位给「单词 + 释义 + 复习时间」三件核心内容。 */
+.compact-ui .wl-ph,
+.compact-ui .wl-pos { display: none; }
+.compact-ui .wl-row {
+  grid-template-columns: auto minmax(0, 1fr);
+  padding: 3px 7px;
+  gap: 2px 8px;
+  border-radius: 11px;
+}
+/* 复习时间与统计改到第二行横排：右栏太窄，竖排会把整行撑高 */
+.compact-ui .wl-meta {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  /* 与单词文字左对齐（音效按钮 28 + 间距 8），别贴着卡片边 */
+  padding-left: 36px;
+}
+.compact-ui .wl-say { width: 28px; height: 28px; }
+.compact-ui .wl-say .ic { width: 15px; height: 15px; }
+.compact-ui .wl-word { font-size: 14.5px; }
+.compact-ui .wl-zh { font-size: 11px; }
+.compact-ui .wl-review { font-size: 10.5px; padding: 1px 7px; }
+.compact-ui .wl-stat { font-size: 9px; }
+.compact-ui .words-pager { padding: 2px 0; gap: 9px; }
+.compact-ui .words-page-btn { width: 32px; height: 32px; }
+.compact-ui .words-page-btn .ic { width: 17px; height: 17px; }
+.compact-ui .words-page-num { font-size: 11.5px; }
+
+

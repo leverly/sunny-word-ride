@@ -532,6 +532,41 @@ export class GameStore {
     return new Set([...all].filter((id) => inBank.has(id)));
   }
 
+  /**
+   * 「已掌握 / 错题」详情列表的数据源（首页两个徽章点开时用）。
+   *
+   * kind = 'mastered' 时口径完全等同于 isMastered；'mistakes' 等同于错题本。
+   * 每条带上记忆曲线快照，供 UI 标注下次复习时间；按 due 由近到远排序，
+   * 最该复习的排在列表最前面。没有调度记录的词 due 记为 0，排在最后。
+   *
+   * 只返回当前考试（或指定词库）的词：首页统计也是这个口径，
+   * 列表和数字必须对得上，不能一个说 12 个、点开却列出别的考试的词。
+   */
+  getReviewEntries(kind, bankId) {
+    const words = bankId ? getBankById(bankId).words : this.examWords;
+    const wantMastered = kind === 'mastered';
+    const entries = [];
+    for (const w of words) {
+      const hit = wantMastered ? this.isMastered(w.id) : this.isMistake(w.id);
+      if (!hit) continue;
+      const sc = this.data.wordSched[w.id] || null;
+      entries.push({
+        word: w,
+        box: Math.max(0, Math.min(5, Number(sc?.box) || 0)),
+        due: Number(sc?.due) || 0,
+        seen: Number(sc?.seen) || 0,
+        right: Number(sc?.right) || 0,
+        wrong: Number(sc?.wrong) || 0,
+        last: Number(sc?.last) || 0,
+        // 错题本的「连对计数」：连对 2 次才移出
+        streak: Number(this.data.mistakes[w.id]?.streak) || 0,
+      });
+    }
+    const dueOf = (e) => e.due || Number.MAX_SAFE_INTEGER;
+    entries.sort((a, b) => dueOf(a) - dueOf(b));
+    return entries;
+  }
+
   // ── 自适应难度（跨局）──────────────────────────────────────
   //
   // 难度是「出题」层面的旋钮，不是单词本身的进度：

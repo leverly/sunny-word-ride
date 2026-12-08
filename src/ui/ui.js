@@ -27,6 +27,39 @@ function formatClockMs(ms) {
   return formatClock((Number(ms) || 0) / 1000);
 }
 
+// 单词详情列表每页 15 个：分页固定，翻页只换这一块，卡片高度不跟着词数涨。
+const WORDS_PER_PAGE = 15;
+
+/**
+ * 把记忆曲线的到期时间戳说成人话。
+ *
+ * 列表里给孩子看「2 天后 / 明天 14:30 / 该复习了」，比一个日期时间戳有用得多：
+ * 他们只需要知道「这个词什么时候会回来找我」。
+ * 返回 { text, cls }，cls 只用于控制颜色（到期红、近期橙、远期灰）。
+ */
+function formatReviewDue(dueMs, nowMs = Date.now()) {
+  const due = Number(dueMs) || 0;
+  if (due <= 0) return { text: '待安排', cls: 'is-none' };
+  const diff = due - nowMs;
+  if (diff <= 0) return { text: '该复习了', cls: 'is-due' };
+
+  const mins = Math.ceil(diff / 60000);
+  if (mins < 60) return { text: `${mins} 分钟后`, cls: 'is-soon' };
+
+  const dueDate = new Date(due);
+  const nowDate = new Date(nowMs);
+  const dayStart = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const dayDiff = Math.round((dayStart(dueDate) - dayStart(nowDate)) / 86400000);
+  const hh = String(dueDate.getHours()).padStart(2, '0');
+  const mm = String(dueDate.getMinutes()).padStart(2, '0');
+
+  // 当天晚些时候：说「今天 HH:MM」，比「N 小时后」更容易对上孩子的作息
+  if (dayDiff <= 0) return { text: `今天 ${hh}:${mm}`, cls: 'is-soon' };
+  if (dayDiff === 1) return { text: `明天 ${hh}:${mm}`, cls: 'is-later' };
+  if (dayDiff < 7) return { text: `${dayDiff} 天后`, cls: 'is-later' };
+  return { text: `${dueDate.getMonth() + 1}月${dueDate.getDate()}日`, cls: 'is-far' };
+}
+
 export class UIController {
   constructor({ store, sound, world3d, onStartWorld, onLanePick, onReplayAudio, onPause, onResume, onRestart, onQuitToMap }) {
     this.store = store;
@@ -58,6 +91,9 @@ export class UIController {
     this.shopTab = 'hero';
     // 刚买/刚换的骑手：关店后要放一次绝招（见 closeShop）
     this._pendingUltId = null;
+
+    // 单词详情列表（已掌握 / 错题）的当前类别与页码
+    this.wordList = { kind: 'mastered', page: 0 };
 
     this._bindEvents();
     this._applyAccessibility();
@@ -195,6 +231,26 @@ export class UIController {
     document.getElementById('shop-overlay').addEventListener('click', (e) => {
       if (e.target.id === 'shop-overlay') this.closeShop();
     });
+
+    // 已掌握 / 错题徽章：点开分页详情（每次打开都重新读记忆曲线）
+    document.getElementById('home-mastered-pill')?.addEventListener('click', () => {
+      this.sound.playClick();
+      this.openWordList('mastered');
+    });
+    document.getElementById('home-mistake-pill')?.addEventListener('click', () => {
+      this.sound.playClick();
+      this.openWordList('mistakes');
+    });
+    document.getElementById('btn-words-close').addEventListener('click', () => {
+      this.sound.playClick();
+      this.closeWordList();
+    });
+    document.getElementById('words-overlay').addEventListener('click', (e) => {
+      if (e.target.id === 'words-overlay') this.closeWordList();
+    });
+    document.getElementById('words-prev').addEventListener('click', () => this.turnWordPage(-1));
+    document.getElementById('words-next').addEventListener('click', () => this.turnWordPage(1));
+
     document.getElementById('btn-settings-close').addEventListener('click', () => {
       this.sound.playClick();
       document.getElementById('settings-overlay').classList.add('hidden');
@@ -716,6 +772,147 @@ export class UIController {
     // 错题减少是好事：数字滚动 + 绿色「变少」脉冲
     this.animateStat('home-mistakes', n, 'mistake-bank', { inverted: true });
     if (pill) pill.classList.toggle('has-mistakes', n > 0);
+  }
+
+  // ── 已掌握 / 错题详情（分页 15 个 + 下次复习时间）──────────────────
+  //
+  // 数据全部来自 store 的记忆曲线表：列表只是把 wordSched 的 due 说出来，
+  // 不另算一套复习时间。每次打开都重新读，答完一局回来数字和日期都是新的。
+
+  /** 打开详情：kind = 'mastered' | 'mistakes' */
+  openWordList(kind = 'mastered') {
+    const ov = document.getElementById('words-overlay');
+    if (!ov) return;
+    const isMistakes = kind === 'mistakes';
+    this.wordList = { kind, page: 0 };
+
+    document.getElementById('words-title').textContent = isMistakes ? '错题本里的单词' : '已掌握的单词';
+    const badge = document.getElementById('words-badge');
+    badge.textContent = isMistakes ? '错题本' : '已掌握';
+    badge.classList.toggle('is-mistake', isMistakes);
+    document.getElementById('words-sub').textContent = isMistakes
+      ? '按遗忘曲线排序：连对 2 次移出错题本，每页 15 个'
+      : '按遗忘曲线排序：到期会重新出现在题目里，每页 15 个';
+
+    ov.classList.remove('hidden');
+    this.renderWordList();
+  }
+
+  closeWordList() {
+    document.getElementById('words-overlay')?.classList.add('hidden');
+  }
+
+  /** 翻页：页码夹在合法范围内，越界点击不报错也不白屏 */
+  turnWordPage(delta) {
+    this.sound.playClick();
+    this.wordList.page += delta;
+    this.renderWordList();
+  }
+
+  /** 渲染当前页：按 due 升序（最该复习的排在前面） */
+  renderWordList() {
+    const body = document.getElementById('words-body');
+    if (!body) return;
+    const entries = this.store.getReviewEntries(this.wordList.kind);
+    const total = entries.length;
+    const pages = Math.max(1, Math.ceil(total / WORDS_PER_PAGE));
+    const page = Math.max(0, Math.min(pages - 1, this.wordList.page));
+    this.wordList.page = page;
+
+    document.getElementById('words-total').textContent = String(total);
+
+    // 当前页的词切片
+    const slice = entries.slice(page * WORDS_PER_PAGE, (page + 1) * WORDS_PER_PAGE);
+    body.replaceChildren();
+
+    if (!slice.length) {
+      const empty = document.createElement('p');
+      empty.className = 'words-empty';
+      empty.textContent = this.wordList.kind === 'mistakes'
+        ? '错题本是空的，继续保持！'
+        : '还没有已掌握的单词，先骑一局来学新词吧！';
+      body.appendChild(empty);
+    } else {
+      const now = Date.now();
+      const frag = document.createDocumentFragment();
+      for (const entry of slice) frag.appendChild(this.buildWordRow(entry, now));
+      body.appendChild(frag);
+    }
+
+    // 翻页条：只有一页时收起来，省出高度给列表
+    const pager = document.getElementById('words-pager');
+    pager.classList.toggle('hidden', pages <= 1);
+    document.getElementById('words-page').textContent = `${page + 1} / ${pages}`;
+    document.getElementById('words-prev').disabled = page <= 0;
+    document.getElementById('words-next').disabled = page >= pages - 1;
+  }
+
+  /** 列表的一行：发音按钮 + 单词/音标/词性 + 释义 + 下次复习时间 */
+  buildWordRow(entry, now) {
+    const w = entry.word;
+    const row = document.createElement('div');
+    row.className = 'wl-row';
+    row.setAttribute('role', 'listitem');
+
+    const say = document.createElement('button');
+    say.className = 'wl-say';
+    say.type = 'button';
+    say.setAttribute('aria-label', `朗读 ${w.word}`);
+    say.innerHTML = '<svg class="ic"><use href="#ic-sound"/></svg>';
+    say.addEventListener('click', () => this.sound.speak(w.word, w.audio));
+    row.appendChild(say);
+
+    const main = document.createElement('div');
+    main.className = 'wl-main';
+
+    const head = document.createElement('div');
+    head.className = 'wl-word-line';
+    const wordEl = document.createElement('span');
+    wordEl.className = 'wl-word';
+    wordEl.textContent = w.word;
+    head.appendChild(wordEl);
+    if (w.ph) {
+      const ph = document.createElement('span');
+      ph.className = 'wl-ph';
+      ph.textContent = `/${w.ph}/`;
+      head.appendChild(ph);
+    }
+    if (w.posZh || w.pos) {
+      const pos = document.createElement('span');
+      pos.className = 'wl-pos';
+      pos.textContent = w.posZh || w.pos;
+      head.appendChild(pos);
+    }
+    main.appendChild(head);
+
+    const zh = document.createElement('div');
+    zh.className = 'wl-zh';
+    zh.textContent = w.zh;
+    main.appendChild(zh);
+    row.appendChild(main);
+
+    // 右侧：下次复习时间（主信息）+ 学习统计（辅助）
+    const meta = document.createElement('div');
+    meta.className = 'wl-meta';
+
+    const due = formatReviewDue(entry.due, now);
+    const dueEl = document.createElement('span');
+    dueEl.className = `wl-review ${due.cls}`;
+    dueEl.innerHTML = '<svg class="ic"><use href="#ic-stopwatch"/></svg>';
+    const dueText = document.createElement('span');
+    dueText.textContent = due.text;
+    dueEl.appendChild(dueText);
+    meta.appendChild(dueEl);
+
+    const stat = document.createElement('span');
+    stat.className = 'wl-stat';
+    stat.textContent = this.wordList.kind === 'mistakes'
+      ? `连对 ${entry.streak}/2 · 错 ${entry.wrong} 次`
+      : `答对 ${entry.right} 次 · 盒 ${entry.box}`;
+    meta.appendChild(stat);
+
+    row.appendChild(meta);
+    return row;
   }
 
   // 首页考试切换（KET / PET）
