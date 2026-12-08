@@ -7,7 +7,8 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 5173",
     "build": "vite build",
-    "preview": "node scripts/serve-dist.mjs"
+    "preview": "node scripts/serve-dist.mjs",
+    "gen-hero": "node scripts/gen-hero-glb.mjs"
   },
   "dependencies": {
     "three": "^0.176.0"
