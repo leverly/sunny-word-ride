@@ -915,16 +915,16 @@ export class UIController {
     return row;
   }
 
-  // 首页考试切换（KET / PET）
+  // 首页考试切换（KET / PET / 中考）
   renderBankPills() {
     this.renderExamSwitch();
   }
 
   /**
-   * 首页顶栏的考试切换器：KET / PET 两颗药丸。
+   * 首页顶栏的考试切换器：KET / PET / 中考三颗药丸。
    *
    * 这是首页唯一的「用哪套词」入口。切换后整套统计（已掌握 / 总数 / 错题）
-   * 立刻换成那套考试的数字——两套词库的进度完全隔离，不混算。
+   * 立刻换成那套考试的数字——三套词库的进度完全隔离，不混算。
    */
   renderExamSwitch() {
     const wrap = document.getElementById('home-exam-switch');
@@ -959,7 +959,7 @@ export class UIController {
   /**
    * 首页三项统计的「当前词库视角」刷新：总数、已掌握、错题。
    *
-   * 切考试走这里——两套考试的进度本来就分开存，
+   * 切考试走这里——三套考试的进度本来就分开存，
    * 所以切换后必须把三个数字一起换成新词库的，不能只刷新其中一两个。
    */
   refreshHomeStatsOnly() {

@@ -33,8 +33,10 @@ const POS_ZH = {
   det: '限定词',
   num: '数词',
   exclam: '感叹词',
+  int: '感叹词',        // 中考词表用 int（yes）；和 exclam 同义
   'modal v': '情态动词',
   'aux v': '助动词',
+  aux: '助动词',        // 中考词表把 could / should 标成 aux
   'phr v': '动词短语',
   'prep phr': '介词短语',
   phr: '短语',

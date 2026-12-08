@@ -10,11 +10,14 @@ dist/
 .v2c/
 .video_agent/
 
-# 单词音频（3199 个 MP3，约 25MB）随仓库提交，这样 GitHub Pages 上是自包含的、
+# 单词音频（3477 个 MP3，约 27MB）随仓库提交，这样 GitHub Pages 上是自包含的、
 # 离线也能用。来源：
 #   · PET 3109 个 —— pet-b1-site，用 scripts/sync-audio.sh 重新同步
 #   · KET 独有的 90 个 —— ket-a2-site，用 node scripts/import-ket.mjs 补齐
 #     （两套词表重叠的 1626 个词音频文件名完全一致，只存一份）
+#   · 中考新增的 278 个 —— bj-zk-english-site/audio；另外 1477 个和上面两套
+#     同名同词，直接复用（其中 95 个只是本项目裁剪过尾部静音）
+#   · 中考的整句朗读（书面表达 / 阅读，138 条）不属于词库，没有拷进来
 
 # 工具链生成的计划文档，与产品无关
 .zcode/

@@ -1,12 +1,13 @@
 // 本地持久化：星星、关卡星级、单词熟练度、已解锁与穿戴的 3D 装扮、当前词库与场景
 //
-// 两套考试词库（KET / PET）的进度完全隔离：
+// 三套考试词库（KET / PET / 北京中考）的进度完全隔离：
 //   · 词 id 自带考试前缀（`ket:apple`），记忆曲线表与错题本天然按词库分开
-//   · 个人排行榜按考试各存一份，KET 的分不和 PET 的比
+//   · 个人排行榜按考试各存一份，KET 的分不和 PET / 中考的比
 //   · 每套考试一本词库（原先把词表按频段拆成三档给玩家选，现已合并）
 import {
   DEFAULT_EXAM_ID,
   EXAM_WORDS,
+  EXAMS,
   getBankById,
   getExamById,
   getExamIdOfBank,
@@ -14,6 +15,10 @@ import {
 import { DEFAULT_SPEED_ID, SPEED_KEYS } from './speeds.js';
 
 const STORAGE_KEY = 'sunny-word-ride:v1';
+
+// 所有考试的 id：难度、挑战纪录、排行榜的默认值都由它派生，
+// 加第四套词库时只改 wordbanks.js 的 EXAMS，这里不会漏项。
+const EXAM_IDS = EXAMS.map((e) => e.id);
 
 // 个人排行榜最多保留的局数：再多也只是一串数字，还会把存档撑大
 const MAX_RUNS = 60;
@@ -58,7 +63,7 @@ function defaultState() {
       space: 0,
     },
     // 记忆曲线调度表：{ [wordId]: { box, due, seen, right, wrong, last } }
-    //   wordId 形如 'ket:apple' / 'pet:apple' —— 同一个英文词在两套词库里各记一条
+    //   wordId 形如 'ket:apple' / 'pet:apple' / 'zk:apple' —— 同一个英文词在三套词库里各记一条
     //   box   0..5 熟练盒子（间隔递增）
     //   due   下次该复习的时间戳（ms）
     //   seen  累计作答次数
@@ -73,20 +78,19 @@ function defaultState() {
     //   键是 `${examId}:${mode}`，mode = solo | duel —— 分屏对战只有看词识义，
     //   和单人对局不是一个难度尺度，混用会让一边的表现把另一边调歪。
     //   挑战模式单独一档：它有命数兜底、长度 100 题，准确率尺度和普通局不同。
-    difficultyByMode: {
-      'ket:solo': 0.45, 'ket:duel': 0.45, 'ket:endless': 0.45,
-      'pet:solo': 0.45, 'pet:duel': 0.45, 'pet:endless': 0.45,
-    },
+    difficultyByMode: Object.fromEntries(
+      EXAM_IDS.flatMap((exam) => ['solo', 'duel', 'endless']
+        .map((mode) => [`${exam}:${mode}`, 0.45]))
+    ),
     // 挑战模式最佳纪录：按考试各存一份，记「这一局走到第几题」。
     // 挑战局有命数兜底、题量固定 100，没法和普通局的耗时排行榜混排，所以单独存。
-    endlessBest: {
-      ket: { questions: 0, correct: 0 },
-      pet: { questions: 0, correct: 0 },
-    },
+    endlessBest: Object.fromEntries(
+      EXAM_IDS.map((exam) => [exam, { questions: 0, correct: 0 }])
+    ),
     // 个人排行榜：按考试各一张榜，每局结束记一条 { at, timeMs, correct, total, stars, worldId, bankId }
     //   本局成绩 = 完成整局的耗时 timeMs，越短越强，排名按它从小到大算
     //   stars 是本局路上捡到的星星数（只做货币，不参与排名）
-    runsByExam: { ket: [], pet: [] },
+    runsByExam: Object.fromEntries(EXAM_IDS.map((exam) => [exam, []])),
     // 当前词库：examId 决定用哪套词（每套考试一本词库，不再分档）
     examId: DEFAULT_EXAM_ID,
     worldId: 'forest', // 当前选择的 3D 场景（世界维度）
@@ -191,7 +195,7 @@ const DEFAULT_DIFFICULTY = 0.45;
 function sanitizeDifficultyMap(map) {
   const out = {};
   const modes = ['solo', 'duel', 'endless'];
-  for (const exam of ['ket', 'pet']) for (const mode of modes) {
+  for (const exam of EXAM_IDS) for (const mode of modes) {
     const key = `${exam}:${mode}`;
     const v = Number(map?.[key]);
     out[key] = Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : DEFAULT_DIFFICULTY;
@@ -396,7 +400,7 @@ export class GameStore {
     this.save();
   }
 
-  /** 切换考试（KET ↔ PET）：两套词的进度、错题本、排行榜各自独立 */
+  /** 切换考试（KET ↔ PET ↔ 中考）：三套词的进度、错题本、排行榜各自独立 */
   setExam(examId) {
     const id = getExamById(examId).id;
     if (id === this.data.examId) return;
@@ -718,7 +722,7 @@ export class GameStore {
    *
    * 成绩 = 本局耗时（timeMs），越短越强。同一场考试内跨档位、跨场景统一记一张榜：
    * 孩子关心的是「这次比我自己以前所有局快多少」。
-   * KET 与 PET 的榜分开——两套词难度不同，混在一起比没有意义。
+   * 三套考试的榜分开——词表难度不同，混在一起比没有意义。
    * 同耗时并列（再比答对数，都相同则共享同一名次）。
    *
    * @returns {{rank:number, total:number, best:number|null, isBest:boolean, top:Array}}

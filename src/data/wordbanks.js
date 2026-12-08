@@ -1,10 +1,10 @@
 /**
- * 词库：两套剑桥考试词表（KET / A2 Key 与 PET / B1 Preliminary），每套考试一个词库。
- * 数据来源 ket-source.js / pet-source.js（均由脚本自动生成，勿手改）。
+ * 词库：三套考试词表（KET / A2 Key、PET / B1 Preliminary、北京中考），每套考试一个词库。
+ * 数据来源 ket-source.js / pet-source.js / bjzk-source.js（均由脚本自动生成，勿手改）。
  *
  * 结构：
- *   exam（考试）  ket | pet   —— 首页切换，决定用哪套词
- *   词库 id       `ket` / `pet`
+ *   exam（考试）  ket | pet | zk   —— 首页切换，决定用哪套词
+ *   词库 id       `ket` / `pet` / `zk`
  *
  * 曾经按上游的 `tag` 再分 b1/b2/b3 三档给玩家手动选，现已合并：
  *   · 那个 tag 是「核心高频 / 中频主力 / 拓展词」的频段标注，不是难度梯度
@@ -13,9 +13,10 @@
  *   · 档位还会把复习队列切碎：切走的档位里的词再也不会到期复习。
  * 现在 band 只作为内部出词顺序：新词先出 b1 高频词，短语（b3）最后。
  *
- * 词 id 带考试命名空间（`ket:apple` / `pet:apple`）：
- *   两套词表有 1626 个词重叠，但它们是两场不同的考试，掌握进度必须分开记。
- *   命名空间让记忆曲线表、错题本天然按词库隔离，不需要额外的分组逻辑。
+ * 词 id 带考试命名空间（`ket:apple` / `pet:apple` / `zk:apple`）：
+ *   KET 与 PET 有 1626 个词重叠、中考与前两套重叠 1482 个，但它们是三场不同的
+ *   考试，掌握进度必须分开记。命名空间让记忆曲线表、错题本天然按词库隔离，
+ *   不需要额外的分组逻辑。
  *
  * 字段说明：
  *   id       词 id（`exam:word`，全局唯一）
@@ -32,6 +33,7 @@
  */
 import { PET_RAW, PET_AUDIO } from './pet-source.js';
 import { KET_RAW, KET_AUDIO } from './ket-source.js';
+import { BJZK_RAW, BJZK_AUDIO } from './bjzk-source.js';
 import { getWordFix, normalizePosZh } from './wordfixes.js';
 
 export const EXAMS = [
@@ -51,6 +53,14 @@ export const EXAMS = [
     accent: '#2ec46a',
     desc: 'Harder words — the B1 Preliminary exam list.',
   },
+  {
+    id: 'zk',
+    name: '中考',
+    fullName: 'Zhongkao',
+    icon: 'ic-flame',
+    accent: '#ff9f1c',
+    desc: 'School-exam words — the Beijing zhongkao list.',
+  },
 ];
 
 /**
@@ -58,6 +68,13 @@ export const EXAMS = [
  * 顺序不是难度：难度由记忆盒子决定，这里只保证「先学常用词」。
  */
 const BANDS = ['b1', 'b2', 'b3'];
+
+/**
+ * 中考词表的 tag 是 COCA/BNC 词频分档（core 高频 / mid 中频 / ext 拓展），
+ * 含义与 b1/b2/b3 完全对应，只是名字不同；这里映射成统一的出词顺序。
+ * （ket/pet 的 tag 本来就是 b1/b2/b3，不走这张表。）
+ */
+const TAG_TO_BAND = { core: 'b1', mid: 'b2', ext: 'b3' };
 
 export const DEFAULT_EXAM_ID = 'ket';
 
@@ -118,7 +135,7 @@ function makeWord(raw, examId, audioMap) {
     audio: audioPath ? (import.meta.env?.BASE_URL || '') + audioPath : '',
     phrase: raw.t === 'phrase',
     // 上游 tag 只是频段：未知值按中频处理，避免生成脏数据时整本词库出问题
-    band: BANDS.includes(raw.tag) ? raw.tag : 'b2',
+    band: BANDS.includes(raw.tag) ? raw.tag : (TAG_TO_BAND[raw.tag] || 'b2'),
     examId,
   };
 }
@@ -141,6 +158,7 @@ function buildExamBank(exam, rawList, audioMap) {
 const BANKS_BY_EXAM = {
   ket: buildExamBank(EXAMS.find((e) => e.id === 'ket'), KET_RAW, KET_AUDIO),
   pet: buildExamBank(EXAMS.find((e) => e.id === 'pet'), PET_RAW, PET_AUDIO),
+  zk: buildExamBank(EXAMS.find((e) => e.id === 'zk'), BJZK_RAW, BJZK_AUDIO),
 };
 
 /** 全部词库（每套考试一个），顺序与 EXAMS 一致 */
