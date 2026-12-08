@@ -27,8 +27,8 @@ function formatClockMs(ms) {
   return formatClock((Number(ms) || 0) / 1000);
 }
 
-// 单词详情列表每页 15 个：分页固定，翻页只换这一块，卡片高度不跟着词数涨。
-const WORDS_PER_PAGE = 15;
+// 单词详情列表每页 10 个：分页固定，翻页只换这一块，卡片高度不跟着词数涨。
+const WORDS_PER_PAGE = 10;
 
 /**
  * 把记忆曲线的到期时间戳说成人话。
@@ -774,7 +774,7 @@ export class UIController {
     if (pill) pill.classList.toggle('has-mistakes', n > 0);
   }
 
-  // ── 已掌握 / 错题详情（分页 15 个 + 下次复习时间）──────────────────
+  // ── 已掌握 / 错题详情（分页 10 个 + 下次复习时间）──────────────────
   //
   // 数据全部来自 store 的记忆曲线表：列表只是把 wordSched 的 due 说出来，
   // 不另算一套复习时间。每次打开都重新读，答完一局回来数字和日期都是新的。
@@ -791,8 +791,8 @@ export class UIController {
     badge.textContent = isMistakes ? '错题本' : '已掌握';
     badge.classList.toggle('is-mistake', isMistakes);
     document.getElementById('words-sub').textContent = isMistakes
-      ? '按遗忘曲线排序：连对 2 次移出错题本，每页 15 个'
-      : '按遗忘曲线排序：到期会重新出现在题目里，每页 15 个';
+      ? '按遗忘曲线排序：连对 2 次移出错题本，每页 10 个'
+      : '按遗忘曲线排序：到期会重新出现在题目里，每页 10 个';
 
     ov.classList.remove('hidden');
     this.renderWordList();

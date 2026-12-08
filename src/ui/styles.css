@@ -4491,7 +4491,7 @@ button.pill-badge:focus-visible {
    否则两个 transform 会互相覆盖、跳动。 */
 .mistake-bank.has-mistakes:hover { transform: none; }
 
-/* ── 单词详情弹窗：已掌握 / 错题（分页 15 个 + 下次复习时间）── */
+/* ── 单词详情弹窗：已掌握 / 错题（分页 10 个 + 下次复习时间）── */
 /* 与商店同层级：两者都从首页打开，不会同时出现 */
 #words-overlay { z-index: 40; }
 
@@ -4553,7 +4553,7 @@ button.pill-badge:focus-visible {
 }
 
 /* 列表：卡片高度固定，列表在页内滚动；翻页只换这一块内容。
-   两列排布让一页 15 个词少占一半竖向空间，横屏一屏能看到绝大部分。
+   两列排布让一页 10 个词少占一半竖向空间，横屏一屏能看到绝大部分。
    逻辑宽 < 520（小竖屏旋转后）退回单列，否则每格太窄、语义被截断。 */
 .words-body {
   flex: 1 1 auto;
@@ -4729,7 +4729,7 @@ button.pill-badge:focus-visible {
   margin-top: 10px;
 }
 
-/* 矮横屏 / 竖屏旋转后：整张卡与行都收紧，保证一页 15 个仍能滚动阅读 */
+/* 矮横屏 / 竖屏旋转后：整张卡与行都收紧，保证一页 10 个仍能滚动阅读 */
 .compact-ui .words-card { padding: 10px 12px 8px; border-radius: 24px; }
 .compact-ui .words-card > .pause-btn { min-width: 130px; padding: 7px 20px; font-size: 13.5px; margin-top: 4px; }
 .compact-ui .words-head { margin-top: 2px; }
