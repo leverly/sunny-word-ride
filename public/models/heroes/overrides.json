@@ -1,0 +1,10 @@
+{
+  "_comment": "Optional per-hero transform overrides for public/models/heroes/<heroId>.glb. Supported keys: height (target world units, default 1.56), rotY (radians, default Math.PI so +Z models face -Z), offsetY, offsetZ, emissiveLift (0..0.45, default 0.22).",
+  "elsa": {
+    "height": 1.60,
+    "rotY": 3.14159265,
+    "offsetY": 0,
+    "offsetZ": 0,
+    "emissiveLift": 0.24
+  }
+}

@@ -11,6 +11,7 @@ import {
 import { buildPet as buildPalPet } from './pets.js';
 import { buildVehicle } from './vehicles.js';
 import { buildHeroFlair, updateHeroFlair, getUltPose, getGlowTexture } from './heroFx.js';
+import { hasHeroGlb, loadHeroGlb } from './heroGlb.js';
 
 /**
  * 猫咪骑手的头。
@@ -785,6 +786,9 @@ export class RiderRig {
     this.flipSpeed = 0;
     this.scarfSegs = [];
     this.ears = [];
+    this.glbGroup = null;
+    this.glbMixer = null;
+    this._glbLoadToken = 0;
 
     this.rebuild(equipped);
   }
@@ -840,6 +844,9 @@ export class RiderRig {
 
   rebuild(equipped) {
     // Clear existing meshes cleanly
+    this._glbLoadToken = (this._glbLoadToken || 0) + 1;
+    this.glbGroup = null;
+    this.glbMixer = null;
     while (this.bikeBody.children.length) this.bikeBody.remove(this.bikeBody.children[0]);
     while (this.petAnchor.children.length) this.petAnchor.remove(this.petAnchor.children[0]);
 
@@ -892,10 +899,14 @@ export class RiderRig {
     this.riderGroup.rotation.y = this.riderBaseRotY;
     this.bikeBody.add(this.riderGroup);
 
+    // 程序化角色本体挂在 proceduralBody 下，加载外部高模 .glb 成功后一键隐藏替换（保留晕眩星与绝招光环）
+    this.proceduralBody = new THREE.Group();
+    this.riderGroup.add(this.proceduralBody);
+
     // Torso (customized per star hero silhouette with high-fidelity sculpted LatheGeometry + PBR textures!)
     if (isHero) {
       const torso = buildHeroTorso(riderCfg);
-      this.riderGroup.add(torso);
+      this.proceduralBody.add(torso);
       // 人形/兽人英雄加雕塑颈部，避免头部悬空显低幼
       if (riderCfg.id !== 'minion' && riderCfg.id !== 'pikachu') {
         const neckColor = riderCfg.id === 'spiderman' ? h.mask
@@ -909,7 +920,7 @@ export class RiderRig {
           }),
         );
         neck.position.set(0, 0.58, -0.12);
-        this.riderGroup.add(neck);
+        this.proceduralBody.add(neck);
       }
     } else {
       const torsoGeo = new THREE.CapsuleGeometry(0.23, 0.34, 8, 14);
@@ -917,7 +928,7 @@ export class RiderRig {
       torso.position.set(0, 0.30, -0.05);
       torso.rotation.x = -0.30;
       torso.castShadow = true;
-      this.riderGroup.add(torso);
+      this.proceduralBody.add(torso);
     }
 
     // Cute mini backpack!
@@ -1029,7 +1040,7 @@ export class RiderRig {
     head.position.set(0, this.headBaseY, headZ);
     this.headGroup = head;
     this.ears = ears;
-    this.riderGroup.add(head);
+    this.proceduralBody.add(head);
 
     // 3D 卡通晕眩旋转小星星光环（撞栏/碰雪糕筒时在头顶出现！）
     this.dizzyRing = new THREE.Group();
@@ -1068,7 +1079,7 @@ export class RiderRig {
       // 所以这里节高 0.145 而间距 0.13（互相重叠），宽度由肩到脚收窄。
       const capePivot = new THREE.Group();
       capePivot.position.set(0, 0.53, 0.185);
-      this.riderGroup.add(capePivot);
+      this.proceduralBody.add(capePivot);
       let parentCape = capePivot;
       const SEGS = 5;
       const isIceCape = riderCfg.id === 'elsa';
@@ -1097,7 +1108,7 @@ export class RiderRig {
           toonMat(h.cape, { side: THREE.DoubleSide }),
         );
         collar.position.set(0, 0.55, 0.13);
-        this.riderGroup.add(collar);
+        this.proceduralBody.add(collar);
       }
     } else if (!isHero) {
       let parentScarf = this.riderGroup;
@@ -1154,7 +1165,7 @@ export class RiderRig {
       };
       this.armL = buildSculptArm(-1);
       this.armR = buildSculptArm(1);
-      this.riderGroup.add(this.armL, this.armR);
+      this.proceduralBody.add(this.armL, this.armR);
     } else {
       this.armL = new THREE.Group();
       this.armL.position.set(-0.24, 0.46, -0.12);
@@ -1189,7 +1200,7 @@ export class RiderRig {
       pelvis.scale.set(1.04, 0.64, 0.88);
       pelvis.position.set(0, 0.045, -0.02);
       pelvis.castShadow = true;
-      this.riderGroup.add(pelvis);
+      this.proceduralBody.add(pelvis);
     }
 
     if (isHero) {
@@ -1223,7 +1234,7 @@ export class RiderRig {
       };
       this.legL = buildSculptLeg(-1);
       this.legR = buildSculptLeg(1);
-      this.riderGroup.add(this.legL, this.legR);
+      this.proceduralBody.add(this.legL, this.legR);
     } else {
       const shoeGeo = new THREE.BoxGeometry(0.13, 0.09, 0.20);
       this.legL = new THREE.Group();
@@ -1270,9 +1281,21 @@ export class RiderRig {
     // 放在四肢之后、影盘之前 —— 它们要覆盖在躯干上，但仍在 riderGroup 里，
     // 所以倾身、跳跃、挥舞手臂时都跟着动。
     if (isHero) {
-      buildHeroGear(riderCfg, this.riderGroup);
+      buildHeroGear(riderCfg, this.proceduralBody);
       // 价格档的做工细节：3★ 起金属扣 / 4★ 肩线 / 5★ 悬浮宝石
-      buildHeroPremium(riderCfg, this.riderGroup);
+      buildHeroPremium(riderCfg, this.proceduralBody);
+
+      // 若存在 public/models/heroes/<id>.glb 高模资产，异步加载并无缝替换程序化身体
+      if (hasHeroGlb(riderCfg.id)) {
+        const loadToken = this._glbLoadToken;
+        loadHeroGlb(riderCfg.id, { stance: this.riderStance }).then((res) => {
+          if (!res || loadToken !== this._glbLoadToken) return;
+          this.proceduralBody.visible = false;
+          this.glbGroup = res.group;
+          this.glbMixer = res.mixer;
+          this.riderGroup.add(this.glbGroup);
+        });
+      }
     }
 
     // 绝招常驻气场：光点 / 光环 / 角色小标志物。
@@ -1579,6 +1602,23 @@ export class RiderRig {
     }
 
     // Subtle rider breathing & ear bounce
+    if (this.glbMixer) {
+      this.glbMixer.update(dt);
+    }
+    if (this.glbGroup) {
+      const bob = Math.sin(time * (fever ? 10 : 5)) * 0.018;
+      const cheerHop = (this.ultTimer > 0 || this.cheerTimer > 0) && !reduced
+        ? Math.abs(Math.sin(time * 12)) * 0.08
+        : 0;
+      this.glbGroup.position.y = bob + cheerHop;
+      this.glbGroup.rotation.y = damp(
+        this.glbGroup.rotation.y,
+        (this.ultTimer > 0 || this.cheerTimer > 0) && !reduced
+          ? Math.sin(time * 8) * 0.22
+          : -this.lean * 0.35,
+        8, dt,
+      );
+    }
     this.headGroup.position.y = (this.headBaseY ?? 0.78) + Math.sin(time * (fever ? 14 : 8)) * 0.025;
     this.ears.forEach((ear, idx) => {
       const ud = ear.userData || {};
