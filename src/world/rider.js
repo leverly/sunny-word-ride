@@ -1283,7 +1283,14 @@ export class RiderRig {
     if (isHero) {
       buildHeroGear(riderCfg, this.proceduralBody);
       // 价格档的做工细节：3★ 起金属扣 / 4★ 肩线 / 5★ 悬浮宝石
-      buildHeroPremium(riderCfg, this.proceduralBody);
+      // 注意签名是 ({ head, riderGroup, root })：只传 riderGroup 会让 2★ 以上
+      // 角色（尼克 / 白雪 / 蜘蛛侠 / 奥特曼 / 艾莎）在 head.add() 处直接抛错，
+      // 整局启动失败（#9 改签名时漏改了这里）。
+      buildHeroPremium(riderCfg, {
+        head: this.headGroup,
+        riderGroup: this.proceduralBody,
+        root: this.group,
+      });
 
       // 若存在 public/models/heroes/<id>.glb 高模资产，异步加载并无缝替换程序化身体
       if (hasHeroGlb(riderCfg.id)) {

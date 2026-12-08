@@ -31,8 +31,6 @@ export class World3D {
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(54, vp0.w / vp0.h, 0.15, 520);
-    // 实时正面特写第二镜头（用于练习时左下角 Hero-Cam 画中画，随时看到角色正脸与完整动作）
-    this.frontCamera = new THREE.PerspectiveCamera(42, 184 / 156, 0.15, 220);
 
     // Lighting
     this.hemiLight = new THREE.HemisphereLight(0xd4f1ff, 0x62b850, 0.95);
@@ -97,6 +95,8 @@ export class World3D {
 
     // Camera & track state
     this.mode = 'home'; // 'home' | 'garage' | 'ride'
+    // 首页镜头正对天空：远景太阳光晕会压住标题，首页先关掉（骑行时恢复）
+    this.scenery.setSunGlow(0);
     this.garageYaw = Math.PI - 0.45; // Front 3/4 hero view so kids see the cute face!
     this.riderX = 0;
     this.prevRiderX = 0;
@@ -119,23 +119,12 @@ export class World3D {
     this.camYaw = 0;
     // 绝招的短促 FOV 脉冲（0 表示没有；随镜头 damp 自动回落）
     this.fovKick = 0;
-    // 练习视角模式：'pip'（后方主镜 + 左下角实时正面特写小窗）| 'front'（主镜正面3/4跟拍，答题自动切后方）| 'rear'（纯追尾）
-    this.cameraView = 'pip';
+    // 正面镜头混合：0 = 经典追尾，1 = 正面 3/4。只在起跑倒计时与绝招那一拍
+    // 短暂切到正面（heroSweepTimer），不再常驻小画中画。
     this.camFrontBlend = 0;
     this.heroSweepTimer = 0;
-    this._pipFrameEl = null;
 
     window.addEventListener('resize', () => this.resize());
-  }
-
-  setCameraView(view) {
-    if (view === 'pip' || view === 'front' || view === 'rear') {
-      this.cameraView = view;
-    }
-  }
-
-  setPipFrameEl(el) {
-    this._pipFrameEl = el || null;
   }
 
   /** 实际渲染尺寸：分屏时由 sizeFn 给出半边尺寸 */
@@ -220,7 +209,7 @@ export class World3D {
       const tier = rig.fx.tier || 1;
       this.fovKick = 4.5 + tier * 1.1;
       // 触发绝招时短暂切出正面 3/4 英雄特写运镜（安全非答题阶段生效）
-      if (!this.splitView && this.cameraView !== 'rear') {
+      if (!this.splitView) {
         this.heroSweepTimer = 1.05;
       }
       // 一记短促的镜头震动：只在大招那一拍，幅度远小于撞栏
@@ -231,6 +220,9 @@ export class World3D {
 
   setMode(mode) {
     this.mode = mode;
+    // 首页与骑行共用同一片天空，但首页镜头正对太阳、光晕会糊住标题；
+    // 其余模式保留原来的暖光晕。
+    this.scenery.setSunGlow(mode === 'home' ? 0 : 1);
     if (mode !== 'ride') {
       this.clearEntities();
     }
@@ -428,9 +420,9 @@ export class World3D {
       const ins = this.camInspect;
 
       if (this.heroSweepTimer > 0) this.heroSweepTimer = Math.max(0, this.heroSweepTimer - dt);
+      // 偶尔给一个正面镜头：起跑倒计时，以及触发绝招后的 1 秒英雄特写。
       const wantFront = !this.splitView && !inspect && (
-        this.cameraView === 'front'
-        || (countdown && this.cameraView !== 'rear')
+        countdown
         || this.heroSweepTimer > 0
       );
       this.camFrontBlend = damp(this.camFrontBlend ?? 0, wantFront ? 1 : 0, wantFront ? 7.5 : 9.5, dt);
@@ -508,62 +500,12 @@ export class World3D {
         this.camera.lookAt(rearLookX, rearLookY, rearLookZ);
       }
       this.camera.rotation.z += this.camRoll * (1 - fb) + shakeRoll;
-
-      if (!this.splitView && this.cameraView === 'pip') {
-        const pCos = Math.cos(bikeYaw);
-        const pSin = Math.sin(bikeYaw);
-        const pLocalX = -1.12;
-        const pLocalZ = -2.65;
-        this.frontCamera.position.set(
-          rideX + pLocalX * pCos + pLocalZ * pSin,
-          1.76 + this.rider.jumpY * 0.55,
-          rideZ - pLocalX * pSin + pLocalZ * pCos,
-        );
-        this.frontCamera.lookAt(
-          rideX,
-          1.42 + this.rider.jumpY * 0.45,
-          rideZ,
-        );
-      }
     }
   }
 
   render() {
     const { w, h } = this._viewSize();
-    this.renderer.setScissorTest(false);
     this.renderer.setViewport(0, 0, w, h);
     this.renderer.render(this.scene, this.camera);
-
-    // 练习中实时 3D 角色正面特写小窗（WebGL Scissor 双镜头）
-    if (
-      this.mode === 'ride'
-      && !this.splitView
-      && this.cameraView === 'pip'
-      && this._pipFrameEl
-      && this.camFrontBlend < 0.5
-    ) {
-      const cRect = this.canvas.getBoundingClientRect();
-      const fRect = this._pipFrameEl.getBoundingClientRect();
-      if (fRect.width > 20 && fRect.height > 20 && cRect.width > 0 && cRect.height > 0) {
-        const sx = w / cRect.width;
-        const sy = h / cRect.height;
-        const pad = 3;
-        const vx = Math.max(0, Math.round((fRect.left - cRect.left + pad) * sx));
-        const vw = Math.min(w - vx, Math.round((fRect.width - pad * 2) * sx));
-        const vh = Math.round((fRect.height - pad * 2) * sy);
-        const vy = Math.max(0, Math.round(h - (fRect.bottom - cRect.top - pad) * sy));
-        if (vw > 10 && vh > 10) {
-          this.frontCamera.aspect = vw / vh;
-          this.frontCamera.updateProjectionMatrix();
-          this.renderer.setScissorTest(true);
-          this.renderer.setViewport(vx, vy, vw, vh);
-          this.renderer.setScissor(vx, vy, vw, vh);
-          this.renderer.clear();
-          this.renderer.render(this.scene, this.frontCamera);
-          this.renderer.setScissorTest(false);
-          this.renderer.setViewport(0, 0, w, h);
-        }
-      }
-    }
   }
 }

@@ -8,6 +8,37 @@ import { UIController } from './ui/ui.js';
 import { viewport, syncLayoutFlags } from './ui/viewport.js';
 import { LANE_COUNT } from './world/toon.js';
 
+/**
+ * 启动失败的兜底提示。
+ *
+ * THREE 建 WebGL 上下文失败时会直接抛错，整个 main() 就停在那里 ——
+ * 页面只剩天空蓝背景、0/0 的空数字和点不动的按钮，看起来像「游戏坏了」，
+ * 用户根本不知道要去开硬件加速。把原因写进启动占位里。
+ */
+function showBootFailure(err) {
+  const box = document.getElementById('boot-status');
+  const retry = document.getElementById('boot-retry');
+  if (retry) {
+    retry.classList.add('is-shown');
+    retry.onclick = () => location.reload();
+  }
+  const msg = String((err && err.message) || err || '');
+  console.error('[boot]', err);
+  if (!box) return;
+  box.classList.add('is-error');
+  const title = box.querySelector('.boot-status-title');
+  const detail = box.querySelector('.boot-status-detail');
+  const isWebgl = /webgl/i.test(msg);
+  if (title) {
+    title.textContent = isWebgl ? '这台浏览器无法创建 3D 画面' : '游戏启动失败';
+  }
+  if (detail) {
+    detail.textContent = isWebgl
+      ? '游戏需要 WebGL2。请在浏览器设置里打开「使用图形加速」（Chrome：设置 → 系统 → 使用图形加速），完全退出并重开浏览器后再刷新本页。仍然不行时更新显卡驱动，或换用较新的 Chrome / Edge / Safari。'
+      : `启动时出错：${msg || '未知错误'}。刷新页面可以再试一次。`;
+  }
+}
+
 function main() {
   // 逻辑视口标记（紧凑布局 / 旋转适配都依赖它）
   syncLayoutFlags();
@@ -17,30 +48,27 @@ function main() {
   const canvas = document.getElementById('game-canvas');
   const store = new GameStore();
   const sound = new SoundManager(store.soundOn, store.volumes);
-  const world3d = new World3D(canvas, store.equipped);
-  const heroCamFrame = document.getElementById('hero-cam-frame');
-  const camBtn = document.getElementById('btn-cam-view');
-  const camLabel = document.getElementById('hud-cam-label');
-  const CAM_VIEWS = [
-    { id: 'pip', label: '双视角' },
-    { id: 'front', label: '正面跟拍' },
-    { id: 'rear', label: '经典追尾' },
-  ];
-  let camViewIdx = Math.max(0, CAM_VIEWS.findIndex((v) => v.id === (localStorage.getItem('swr_cam_view') || 'pip')));
-  function applyCamView() {
-    const cur = CAM_VIEWS[camViewIdx];
-    world3d.setCameraView(cur.id);
-    world3d.setPipFrameEl(heroCamFrame);
-    if (camLabel) camLabel.textContent = cur.label;
-    if (camBtn) camBtn.dataset.view = cur.id;
-    if (heroCamFrame) heroCamFrame.classList.toggle('hidden', cur.id !== 'pip');
-    try { localStorage.setItem('swr_cam_view', cur.id); } catch {}
+  let world3d;
+  try {
+    world3d = new World3D(canvas, store.equipped);
+  } catch (err) {
+    // 浏览器关了硬件加速 / 显卡在黑名单里：这里没法继续，先告诉用户为什么
+    showBootFailure(err);
+    return;
   }
-  applyCamView();
-  camBtn?.addEventListener('click', () => {
-    camViewIdx = (camViewIdx + 1) % CAM_VIEWS.length;
-    applyCamView();
-  });
+
+  // 慢启动兜底：着色器首次编译或弱机器上可能久一点，但一直停着又没有任何
+  // 说明，用户会以为坏了。12 秒后把占位文字换成排查提示（失败提示不会被覆盖）。
+  setTimeout(() => {
+    const box = document.getElementById('boot-status');
+    if (!box || box.classList.contains('is-error')) return;
+    const title = box.querySelector('.boot-status-title');
+    const detail = box.querySelector('.boot-status-detail');
+    if (title) title.textContent = '3D 场景加载较慢…';
+    if (detail) {
+      detail.textContent = '如果 30 秒后仍停在这里，请检查浏览器是否启用了「使用图形加速」；chrome://gpu 页面能看到 WebGL2 是否被加速。';
+    }
+  }, 12000);
 
   let ui = null;
 
@@ -258,10 +286,6 @@ function main() {
     } else if (k === 'r') {
       engine.replayAudio();
       e.preventDefault();
-    } else if (k === 'v') {
-      camViewIdx = (camViewIdx + 1) % CAM_VIEWS.length;
-      applyCamView();
-      e.preventDefault();
     } else if (k === 'escape' || k === 'p') {
       if (engine.state === 'riding') {
         engine.pause();
@@ -407,6 +431,14 @@ function main() {
 
   // Debug hook for automated visual verification
   window.__sunnyRide = { store, world3d, engine, ui, get duel() { return duel; } };
+
+  // 启动成功：撤掉启动占位
+  document.getElementById('boot-status')?.remove();
 }
 
-main();
+try {
+  main();
+} catch (err) {
+  // 晚一点才炸的启动错误（比如 UI 构建阶段）也要能看见，而不是空白页
+  showBootFailure(err);
+}

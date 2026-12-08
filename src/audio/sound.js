@@ -4,6 +4,42 @@
 //   语音朗读(0dB 基准) > 核心交互 SFX(-4~-6dB) > 环境音 > BGM(-12~-16dB)
 // 播报语音时 BGM 自动闪避（ducking）6–8dB，播完平滑回升。
 // 三路（语音 / SFX / BGM）各自独立可调，符合 three-channel 规范。
+
+// 复用的 <audio> 上限：一局最多预加载 20 多条，留足余量但不无限增长。
+const AUDIO_CACHE_MAX = 64;
+
+// ── TTS 音色挑选 ────────────────────────────────────────────────
+// 词库录音统一是 Edge TTS 的 en-GB 女声（Sonia）。只有录音放不出来时才会
+// 退回浏览器 TTS，这时也必须挑一个女声，否则一局里会突然冒出 Daniel /
+// 「Google UK English Male」之类的男声，音色忽男忽女。
+// 注意 "Female" 里也含 "male"，所以判断男声时必须排除 female。
+const UK_FEMALE_TTS = /(female|samantha|sonia|serena|kate|martha|hazel|libby|moira|tessa|stephanie|fiona|emily)/i;
+const MALE_TTS = /(daniel|alex|fred|ralph|oliver|arthur|rishi|aaron|george|mark|david|james|tom|male)/i;
+
+function isMaleVoice(v) {
+  const name = String(v?.name || '');
+  return MALE_TTS.test(name) && !/female/i.test(name);
+}
+
+/** 在英文音色里挑最接近录音的那个女声；只有全是男声时才退回男声。 */
+function pickEnglishFemaleVoice(voices) {
+  const scored = voices
+    .filter((v) => /^en/i.test(String(v?.lang || '')))
+    .map((v) => {
+      const name = String(v.name || '');
+      const gb = /en[-_]GB/i.test(String(v.lang || ''));
+      let score;
+      if (isMaleVoice(v)) score = 90; // 英文男声：最后兜底
+      else if (gb && UK_FEMALE_TTS.test(name)) score = 0; // Sonia / Serena / Kate …
+      else if (gb) score = 1; // 其它 en-GB（多为女声）
+      else if (UK_FEMALE_TTS.test(name)) score = 2; // en-US 等女声
+      else score = 3;
+      return { score, v };
+    })
+    .sort((a, b) => a.score - b.score);
+  return scored.length ? scored[0].v : null;
+}
+
 export class SoundManager {
   constructor(enabled = true, volumes = {}) {
     this.enabled = enabled;
@@ -23,6 +59,11 @@ export class SoundManager {
     this.speakAudio = null;
     // 当前这段朗读的收尾回调：被打断时也要调用，让排队等它的补读继续走
     this._speakDone = null;
+    // 当前朗读挂上的事件解绑函数（复用的 <audio> 不能把监听器留到下一段）
+    this._speakDetach = null;
+    // 复用 <audio>：同一道题自动重读 3 遍、错题本重听都走缓存，
+    // 避免每次都重新下载/解码，开念时间更接近题面出现的时间。
+    this._audioCache = new Map();
     // ducking：语音播放期间 BGM 增益系数
     this.duck = 1;
     this.duckTarget = 1;
@@ -33,16 +74,16 @@ export class SoundManager {
     if (typeof window === 'undefined' || !window.speechSynthesis) return;
     const pick = () => {
       const voices = window.speechSynthesis.getVoices();
-      // 词表是剑桥英音，优先 en-GB，再退回任意英文
-      this.enVoice =
-        voices.find((v) => /en-GB/i.test(v.lang) && /Sonia|Daniel|Serena|Google UK English/i.test(v.name)) ||
-        voices.find((v) => /en-GB/i.test(v.lang)) ||
-        voices.find((v) => /en-US/i.test(v.lang) && /Samantha|Aria|Jenny/i.test(v.name)) ||
-        voices.find((v) => /^en/i.test(v.lang)) ||
-        null;
+      if (!voices || !voices.length) return;
+      this.enVoice = pickEnglishFemaleVoice(voices);
     };
     pick();
-    window.speechSynthesis.onvoiceschanged = pick;
+    // Chrome 首次 getVoices() 常常返回空数组，等 voiceschanged 再选一次
+    if (typeof window.speechSynthesis.addEventListener === 'function') {
+      window.speechSynthesis.addEventListener('voiceschanged', pick);
+    } else {
+      window.speechSynthesis.onvoiceschanged = pick;
+    }
   }
 
   unlock() {
@@ -298,6 +339,10 @@ export class SoundManager {
         if (settled) return;
         settled = true;
         if (this._speakDone === done) this._speakDone = null;
+        if (this._speakDetach) {
+          try { this._speakDetach(); } catch { /* ignore */ }
+          this._speakDetach = null;
+        }
         this.duckTarget = 1;
         resolve();
       };
@@ -305,14 +350,45 @@ export class SoundManager {
 
       if (audioPath) {
         try {
-          const audio = new Audio(encodeURI(audioPath));
+          const audio = this._getAudio(audioPath);
           audio.volume = Math.min(1, this.vol.master * this.vol.voice);
           this.speakAudio = audio;
-          audio.addEventListener('ended', done);
-          audio.addEventListener('error', done);
-          audio.play().catch(() => {
+          // 复用的元素可能是上一遍停在结尾的那一个：先归零再播
+          try { audio.pause(); audio.currentTime = 0; } catch { /* ignore */ }
+
+          const onEnd = () => {
+            if (this.speakAudio === audio) this.speakAudio = null;
+            done();
+          };
+          const onError = () => {
+            // 只有录音本身坏了（404 / 解码失败）才补 TTS
+            if (settled) return;
             if (this.speakAudio === audio) this.speakAudio = null;
             this._speakTts(text, done);
+          };
+          audio.addEventListener('ended', onEnd);
+          audio.addEventListener('error', onError);
+          this._speakDetach = () => {
+            audio.removeEventListener('ended', onEnd);
+            audio.removeEventListener('error', onError);
+          };
+
+          audio.play().catch((err) => {
+            // 关键：换题时 _stopSpeakAudio() 会 pause + currentTime = 0，
+            // 这会让我们自己还没完成的 play() 以 AbortError 拒绝。
+            // 旧逻辑在这里无脑退回 TTS —— 于是上一题的词被另一种音色念出来，
+            // 而且正好卡在下一题出现之后（「音色忽男忽女 + 慢半拍」）。
+            // 被打断 / 已被下一段接手：什么都不做。
+            if (settled || this.speakAudio !== audio) return;
+            const name = err && err.name;
+            if (name === 'NotSupportedError') {
+              // 录音格式真的放不了：退 TTS
+              this._speakTts(text, done);
+              return;
+            }
+            // AbortError（被打断）/ NotAllowedError（自动播放限制）：
+            // 静默收尾。换音色硬念只会让音色更乱。
+            done();
           });
           return;
         } catch {
@@ -324,9 +400,49 @@ export class SoundManager {
     });
   }
 
+  /** 预加载即将出现的单词录音（提前下载，题面出现时开念更快） */
+  preloadAudio(paths) {
+    if (typeof window === 'undefined' || !Array.isArray(paths)) return;
+    for (const p of paths) {
+      if (!p) continue;
+      try { this._getAudio(p); } catch { /* ignore */ }
+    }
+  }
+
+  /** 复用 / 缓存一个 <audio>：同一单词重读不必重新下载解码 */
+  _getAudio(audioPath) {
+    const key = encodeURI(audioPath);
+    let audio = this._audioCache.get(key);
+    if (audio) {
+      // LRU：挪到队尾
+      this._audioCache.delete(key);
+      this._audioCache.set(key, audio);
+      return audio;
+    }
+    audio = new Audio(key);
+    audio.preload = 'auto';
+    this._audioCache.set(key, audio);
+    if (this._audioCache.size > AUDIO_CACHE_MAX) {
+      // 淘汰最久没用的；绝不淘汰正在播的那一个
+      const victim = [...this._audioCache.keys()].find(
+        (k) => this._audioCache.get(k) !== this.speakAudio,
+      );
+      if (victim) {
+        const el = this._audioCache.get(victim);
+        this._audioCache.delete(victim);
+        try { el.pause(); el.src = ''; } catch { /* ignore */ }
+      }
+    }
+    return audio;
+  }
+
   _stopSpeakAudio() {
     const finish = this._speakDone;
     this._speakDone = null;
+    if (this._speakDetach) {
+      try { this._speakDetach(); } catch { /* ignore */ }
+      this._speakDetach = null;
+    }
     if (this.speakAudio) {
       try {
         this.speakAudio.pause();
@@ -336,7 +452,18 @@ export class SoundManager {
       }
       this.speakAudio = null;
     }
+    // 音频和 TTS 是两个独立出口：只停 mp3 的话，上一段 TTS 会继续在后台
+    // 念，等它开口时屏幕上已经是下一题了。这里一并掐掉。
+    if (typeof window !== 'undefined' && window.speechSynthesis) {
+      try { window.speechSynthesis.cancel(); } catch { /* ignore */ }
+    }
     if (finish) finish();
+  }
+
+  /** 主动停止朗读（暂停 / 结束一局时调用），不留下任何还在念的尾巴 */
+  cancelSpeak() {
+    this._stopSpeakAudio();
+    this.duckTarget = 1;
   }
 
   _speakTts(text, done) {
@@ -346,7 +473,16 @@ export class SoundManager {
       return;
     }
     try {
-      window.speechSynthesis.cancel();
+      const synth = window.speechSynthesis;
+      // 有些浏览器 onvoiceschanged 不一定按时触发；真到要念的时候还没选到声音，
+      // 就在这一刻再挑一次，避免浏览器拿默认音色（很多机器默认就是男声）。
+      if (!this.enVoice && typeof synth.getVoices === 'function') {
+        const voices = synth.getVoices();
+        if (voices && voices.length) this.enVoice = pickEnglishFemaleVoice(voices);
+      }
+      // 只在真有东西在念/排队时才 cancel：Chrome 里 cancel() 之后
+      // 同一 tick 的 speak() 有概率永远不开口（听起来就是「没声音」）。
+      if (synth.speaking || synth.pending) synth.cancel();
       const utter = new SpeechSynthesisUtterance(text);
       utter.lang = 'en-GB'; // 与录音的英音保持一致
       if (this.enVoice) utter.voice = this.enVoice;
@@ -355,7 +491,7 @@ export class SoundManager {
       utter.volume = Math.min(1, this.vol.master * this.vol.voice);
       utter.onend = finish;
       utter.onerror = finish;
-      window.speechSynthesis.speak(utter);
+      synth.speak(utter);
     } catch {
       finish();
     }

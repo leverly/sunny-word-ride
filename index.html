@@ -10,6 +10,16 @@
   <link rel="stylesheet" href="./src/ui/styles.css" />
 </head>
 <body>
+  <!-- 启动状态：3D 场景建好之前盖在最上层，建好后由 main.js 撤掉。
+       没有这层的话，WebGL 建不起来时整页只剩蓝色背景 + 0/0 的空数字，
+       用户分不清是「加载慢」还是「坏了」。失败时这里会改写成原因和修复办法。 -->
+  <div id="boot-status" class="boot-status" role="status" aria-live="polite">
+    <div class="boot-status-card">
+      <p class="boot-status-title">正在加载 3D 场景…</p>
+      <p class="boot-status-detail">首次打开需要下载约 1.5 MB，通常几秒内完成。</p>
+      <button id="boot-retry" class="boot-retry" type="button">重新加载</button>
+    </div>
+  </div>
   <!-- 图标精灵表：统一矢量图标，替代各平台渲染差异很大的 emoji -->
   <svg class="icon-sprite" aria-hidden="true" focusable="false">
     <symbol id="ic-star" viewBox="0 0 24 24">
@@ -91,6 +101,13 @@
     </symbol>
     <symbol id="ic-cross" viewBox="0 0 24 24">
       <path d="M6.6 5.3 12 10.7l5.4-5.4a1.6 1.6 0 0 1 2.26 2.26L14.26 13l5.4 5.4a1.6 1.6 0 0 1-2.26 2.26L12 15.26l-5.4 5.4a1.6 1.6 0 0 1-2.26-2.26l5.4-5.4-5.4-5.4A1.6 1.6 0 0 1 6.6 5.3Z" fill="currentColor"/>
+    </symbol>
+    <!-- 分页箭头：描边折线，比实心三角更轻，落在白色药丸按钮上也不显重 -->
+    <symbol id="ic-chevron-left" viewBox="0 0 24 24">
+      <path d="M15 5.6 8.4 12l6.6 6.4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="ic-chevron-right" viewBox="0 0 24 24">
+      <path d="M9 5.6l6.6 6.4L9 18.4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
     </symbol>
     <symbol id="ic-ear" viewBox="0 0 24 24">
       <!-- 「听」的图标用耳机：小尺寸下轮廓比耳朵更不会看错 -->
@@ -225,14 +242,16 @@
     <!-- 1. Home / Title Screen -->
     <section id="screen-home" class="screen active">
       <div class="home-top-bar">
-        <div class="pill-badge word-bank" title="当前词库已掌握单词数">
+        <button id="home-mastered-pill" class="pill-badge word-bank is-clickable" type="button"
+                title="已掌握：点开查看单词与下次复习时间" aria-label="查看已掌握的单词">
           <span class="pill-icon ic-badge mint"><svg class="ic"><use href="#ic-book-open"/></svg></span>
           <span id="home-mastered">0</span>/<span id="home-total">0</span>
-        </div>
-        <div class="pill-badge mistake-bank" id="home-mistake-pill" title="错题本：答错的词会优先回来帮你巩固">
+        </button>
+        <button class="pill-badge mistake-bank is-clickable" id="home-mistake-pill" type="button"
+                title="错题本：点开查看单词与下次复习时间" aria-label="查看错题本">
           <span class="pill-icon ic-badge coral"><svg class="ic"><use href="#ic-book-mark"/></svg></span>
           <span id="home-mistakes">0</span>
-        </div>
+        </button>
         <div class="pill-badge star-bank" title="我的星星余额">
           <span class="pill-icon ic-badge gold"><svg class="ic"><use href="#ic-star"/></svg></span>
           <span id="home-stars">0</span>
@@ -345,10 +364,6 @@
         </div>
 
         <div class="hud-right">
-          <button id="btn-cam-view" class="hud-cam-btn" type="button" title="切换角色正面视角 (快捷键 V)" aria-label="切换视角">
-            <span class="cam-dot"></span>
-            <span id="hud-cam-label">双视角</span>
-          </button>
           <div class="hud-chip combo-chip" id="combo-chip">
             <svg class="ic chip-ic flame-ic"><use href="#ic-flame"/></svg>
             <span id="hud-combo">0</span>
@@ -372,15 +387,10 @@
         </div>
       </div>
 
-      <!-- 实时 3D 角色正面特写小窗框（WebGL 第二镜头自动对齐此框渲染） -->
-      <div id="hero-cam-frame" class="hero-cam-frame" aria-hidden="true">
-        <span class="hero-cam-tag">正面特写</span>
-      </div>
-
       <!-- 底部没有按钮了：答案在路面立牌上，换好道、向上跳过去就是作答。
            跳跃本身就是提交，所以既不需要 SUBMIT，也不需要独立的 JUMP。
            停稳再跳和提前预跳都行，后者更省时间（耗时就是成绩）。 -->
-      <div id="ride-tip" class="ride-tip hidden">← → 换道 · 空格/上滑跳过栏与障碍 · V 切正面视角 · R 重听</div>
+      <div id="ride-tip" class="ride-tip hidden">← → 换道 · 空格/上滑跳过栏与障碍 · R 重听</div>
     </section>
 
     <!-- 3b. 双人对战：左右分屏，各自操控自己那一半 -->
@@ -734,6 +744,35 @@
         </div>
 
         <button id="btn-settings-close" class="pause-btn pause-btn-primary">
+          <svg class="ic pb-icon"><use href="#ic-check"/></svg>
+          <span class="pb-text">完成</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 9. Word List Overlay（已掌握 / 错题详情：分页 + 下次复习时间） -->
+    <div id="words-overlay" class="overlay hidden">
+      <div class="words-card" role="dialog" aria-modal="true" aria-labelledby="words-title">
+        <div class="pause-badge" id="words-badge">已掌握</div>
+        <div class="words-head">
+          <h2 class="pause-title" id="words-title">已掌握的单词</h2>
+          <span class="words-total" id="words-total">0</span>
+        </div>
+        <p class="words-sub" id="words-sub">按遗忘曲线排序，每页 15 个</p>
+
+        <div class="words-body" id="words-body" role="list"></div>
+
+        <div class="words-pager" id="words-pager" aria-label="翻页">
+          <button id="words-prev" class="words-page-btn" type="button" aria-label="上一页">
+            <svg class="ic"><use href="#ic-chevron-left"/></svg>
+          </button>
+          <span id="words-page" class="words-page-num">1 / 1</span>
+          <button id="words-next" class="words-page-btn" type="button" aria-label="下一页">
+            <svg class="ic"><use href="#ic-chevron-right"/></svg>
+          </button>
+        </div>
+
+        <button id="btn-words-close" class="pause-btn pause-btn-primary">
           <svg class="ic pb-icon"><use href="#ic-check"/></svg>
           <span class="pb-text">完成</span>
         </button>

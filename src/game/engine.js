@@ -256,6 +256,9 @@ export class RideEngine {
     this.world3d.setMode('ride');
     this.world3d.clearEntities();
     this._clearSpeakTimers();
+    // 结算页点过「重听」后马上再开一局：上一条录音/朗读还在响，
+    // 先掐掉，别让它拖到第一题。
+    this.sound.cancelSpeak?.();
 
     // 题目来自当前选中的词库，与场景主题解耦。普通局 20 词。
     this.bank = this.store.currentBank;
@@ -312,6 +315,8 @@ export class RideEngine {
     this.qIndex = 0;
     this.activeGate = null;
     this.crashCount = 0;
+    // 开局就把前几题的录音拉下来：倒计时那 1.85 秒正好用来下载
+    this._preloadUpcomingAudio();
 
     this.lane = 1;
     // 双人对战固定标准档：两人同屏，速度一致才公平；单人（含挑战）用玩家选的档
@@ -383,6 +388,9 @@ export class RideEngine {
       if (this.endlessEndTimer > 0) return;
       this.state = 'paused';
       this._clearSpeakTimers();
+      // 正在念的那一遍也要掐掉：不掐的话暂停遮罩后面还在念，回来后
+      // resume() 又念一遍，两遍叠在一起，等回到题面时听到的是半句。
+      this.sound.cancelSpeak?.();
       if (!this.noBgm) this.sound.stopBgm();
     }
   }
@@ -399,6 +407,7 @@ export class RideEngine {
   stop() {
     this.state = 'idle';
     this._clearSpeakTimers();
+    this.sound.cancelSpeak?.();
     if (!this.noBgm) this.sound.stopBgm();
     this.world3d.clearEntities();
     this.activeGate = null;
@@ -905,6 +914,29 @@ export class RideEngine {
   }
 
   /**
+   * 提前把接下来几题的录音拉下来。
+   *
+   * 不预载的话，第一遍朗读要等 mp3 下载 + 解码完成才开口，题面已经出现
+   * 半秒了声音才来；孩子会以为「这题没声音」，然后按重听键，又多等一次。
+   */
+  _preloadUpcomingAudio() {
+    if (this.silent) return;
+    const paths = [];
+    for (let i = this.qIndex; i < Math.min(this.questions.length, this.qIndex + 3); i++) {
+      const p = this.questions[i]?.wordItem?.audio;
+      if (p) paths.push(p);
+    }
+    // 挑战模式的题面是逐题现取的，队列里只有词条；录音路径同样可以先拉。
+    if (this.endless && Array.isArray(this.endlessQueue)) {
+      for (let i = 0; i < Math.min(3, this.endlessQueue.length); i++) {
+        const p = this.endlessQueue[i]?.audio;
+        if (p) paths.push(p);
+      }
+    }
+    this.sound.preloadAudio?.(paths);
+  }
+
+  /**
    * 挑战模式：补一批候选词进队列。
    *
    * 出题队列不是「把整本词库一次性排好」：那样每个孩子都会从同一个词开始。
@@ -1071,7 +1103,11 @@ export class RideEngine {
     this.pendingJump = false;
 
     // 分屏对战不朗读：两人同时念两个词只会互相干扰（题面已显示单词）
-    if (!this.silent) this._autoSpeak(q);
+    if (!this.silent) {
+      // 先把下一两题的录音挂上加载，题面出现时才能几乎立刻开口
+      this._preloadUpcomingAudio();
+      this._autoSpeak(q);
+    }
     this.cb.onQuestionChange(q, this.qIndex + 1, this.endless ? ENDLESS_QUESTIONS : this.questions.length, isBoss);
     this.cb.onAnswerPhase?.('approach');
   }
@@ -1225,9 +1261,14 @@ export class RideEngine {
       this.world3d.shake(0.18);
       this.sound.playWrong();
       if (!this.silent) {
-        setTimeout(() => {
+        // 答错后补念一遍正解。必须挂进 _speakTimers：暂停 / 换题 / 结算
+        // 时能一起清掉，不会在下一题出现后再冒出上一题的词。
+        const entry = { timer: null };
+        entry.timer = setTimeout(() => {
+          this._speakTimers = this._speakTimers.filter((x) => x !== entry);
           if (this.state === 'riding') this.sound.speak(q.wordItem.word, q.wordItem.audio);
         }, 280);
+        this._speakTimers.push(entry);
       }
 
       if (timedOut) {
@@ -1263,6 +1304,8 @@ export class RideEngine {
   _finishRound() {
     this.state = 'result';
     this._clearSpeakTimers();
+    // 结算卡出现时别再念题：上一题的最后一遍可能还没播完
+    this.sound.cancelSpeak?.();
     // 结算前清掉可能还挂着的倒计时/暂停遮罩，避免盖住结算卡
     this.cb.onCountdown(null);
     document.getElementById('pause-overlay')?.classList.add('hidden');
