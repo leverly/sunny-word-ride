@@ -11,10 +11,22 @@ import * as THREE from 'three';
 const _vA = new THREE.Vector3();
 const _vB = new THREE.Vector3();
 const _vC = new THREE.Vector3();
-const _tan = new THREE.Vector3();
-const _norm = new THREE.Vector3();
-const _binorm = new THREE.Vector3();
-const _up = new THREE.Vector3(0, 1, 0);
+// 贴图需要把环的首尾拆成两个 UV，光照法线则应连续；球极也只保留一个光照方向。
+function smoothRings(geo, rows, segments, poles = false) {
+  geo.computeVertexNormals();
+  const normals = geo.attributes.normal;
+  const sum = new THREE.Vector3();
+  const v = new THREE.Vector3();
+  for (let row = 0; row < rows; row++) {
+    const first = row * (segments + 1);
+    const step = poles && (row === 0 || row === rows - 1) ? 1 : segments;
+    sum.set(0, 0, 0);
+    for (let i = first; i <= first + segments; i += step) sum.add(v.fromBufferAttribute(normals, i));
+    sum.normalize();
+    for (let i = first; i <= first + segments; i += step) normals.setXYZ(i, sum.x, sum.y, sum.z);
+  }
+  return geo;
+}
 
 /**
  * 3D 解剖雕塑头部：-Z 为正脸，UV 的 u=0.5 严格对齐正脸中轴线，接缝落在脑后 +Z。
@@ -79,8 +91,7 @@ export function createSculptedHead({
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geo.setIndex(indices);
-  geo.computeVertexNormals();
-  return geo;
+  return smoothRings(geo, segV + 1, segU, true);
 }
 
 /** 柔和高斯权重辅助：用于人脸局部雕塑（眼窝、腮颊、鼻梁、眉弓） */
@@ -96,6 +107,8 @@ export function gauss(val, center, sigma) {
  */
 export function createLoftedSpine(rings, segR = 24, closedEnds = true) {
   const nRings = rings.length;
+  // 统一由下往上缝合，包括从鞋口到鞋底定义的截面。
+  if (nRings > 1 && rings[0].pos[1] > rings[nRings - 1].pos[1]) rings = rings.slice().reverse();
   const positions = [];
   const uvs = [];
   const indices = [];
@@ -163,8 +176,7 @@ export function createLoftedSpine(rings, segR = 24, closedEnds = true) {
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geo.setIndex(indices);
-  geo.computeVertexNormals();
-  return geo;
+  return smoothRings(geo, nRings, segR);
 }
 
 /**
@@ -211,8 +223,8 @@ export function createTaperedTube(pts, radiusFn, segU = 22, segV = 12, closedEnd
       const b = a + 1;
       const c = a + stride;
       const d = c + 1;
-      indices.push(a, c, b);
-      indices.push(b, c, d);
+      indices.push(a, b, c);
+      indices.push(b, d, c);
     }
   }
 
@@ -221,22 +233,21 @@ export function createTaperedTube(pts, radiusFn, segU = 22, segV = 12, closedEnd
     curve.getPointAt(0, _vB);
     positions.push(_vB.x, _vB.y, _vB.z);
     uvs.push(0.5, 0);
-    for (let j = 0; j < segV; j++) indices.push(startIdx, j, j + 1);
+    for (let j = 0; j < segV; j++) indices.push(startIdx, j + 1, j);
 
     const endIdx = positions.length / 3;
     curve.getPointAt(1, _vC);
     positions.push(_vC.x, _vC.y, _vC.z);
     uvs.push(0.5, 1);
     const base = segU * stride;
-    for (let j = 0; j < segV; j++) indices.push(endIdx, base + j + 1, base + j);
+    for (let j = 0; j < segV; j++) indices.push(endIdx, base + j, base + j + 1);
   }
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geo.setIndex(indices);
-  geo.computeVertexNormals();
-  return geo;
+  return smoothRings(geo, segU + 1, segV);
 }
 
 /**

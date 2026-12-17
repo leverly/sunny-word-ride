@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { studioMat as heroMat, getStudioEnvMap, getWeaveBumpTex, getFurBumpTex } from './surfaces.js';
 import { glossMat, makeCanvasTexture } from './toon.js';
 import {
   createSculptedHead,
@@ -15,7 +16,7 @@ import {
  *     - createTaperedTube: 渐细丝滑发束/波浪卷发/麻花辫（发根丰盈、发梢收尖）
  *  2. 512×512 高清程序化 UV 纹理（人脸妆容/腮红/眉毛、蜘蛛侠鼻梁放射蛛网、奥特曼拉丝钛银战甲、
  *     尼克夏威夷叶纹衬衫、小黄人丹宁缝线、光头强红黑格纹、艾莎冰晶礼服与雪花薄纱）。
- *  3. 配合 World3D 的 RoomEnvironment IBL 工作室反射贴图，实现电影级金属/丝绸/眼眸高光质感。
+ *  3. 配合 共享的 IBL 工作室反射贴图，实现电影级金属/丝绸/眼眸高光质感。
  */
 
 const _texCache = new Map();
@@ -26,22 +27,6 @@ function cachedTex(key, w, h, drawFn, repeatS = true) {
   tex.wrapT = THREE.ClampToEdgeWrapping;
   _texCache.set(key, tex);
   return tex;
-}
-
-function heroMat(color, opts = {}) {
-  return new THREE.MeshStandardMaterial({
-    color,
-    roughness: opts.roughness ?? 0.42,
-    metalness: opts.metalness ?? 0.04,
-    emissive: opts.emissive ?? 0x000000,
-    emissiveIntensity: opts.emissiveIntensity ?? 0,
-    transparent: opts.transparent ?? false,
-    opacity: opts.opacity ?? 1,
-    side: opts.side ?? THREE.FrontSide,
-    map: opts.map ?? null,
-    bumpMap: opts.bumpMap ?? null,
-    bumpScale: opts.bumpScale ?? 0.012,
-  });
 }
 
 function ball(parent, {
@@ -141,11 +126,17 @@ function addCinemaEye(parent, {
   const g = new THREE.Group();
   g.position.set(x, y, z);
   g.rotation.y = rotY;
+  // 交给 RiderRig.update() 做自然眨眼（按 Y 轴压扁）
+  g.userData.eye = true;
 
   if (pureDark) {
     const eye = new THREE.Mesh(
       new THREE.SphereGeometry(r, 24, 18),
-      heroMat(0x11121a, { roughness: 0.06, metalness: 0.1 }),
+      new THREE.MeshPhysicalMaterial({
+        color: 0x11121a, roughness: 0.06, metalness: 0.1,
+        clearcoat: 1, clearcoatRoughness: 0.03,
+        envMap: getStudioEnvMap(), envMapIntensity: 1.0,
+      }),
     );
     eye.scale.set(scale[0], scale[1], scale[2]);
     g.add(eye);
@@ -163,8 +154,13 @@ function addCinemaEye(parent, {
     g.add(hi1, hi2);
   } else {
     const sclera = new THREE.Mesh(
-      new THREE.SphereGeometry(r, 22, 16),
-      heroMat(0xfcfdff, { roughness: 0.12, metalness: 0.02, emissive: 0x20242c, emissiveIntensity: 0.18 }),
+      new THREE.SphereGeometry(r, 24, 18),
+      new THREE.MeshPhysicalMaterial({
+        color: 0xfcfdff, roughness: 0.12, metalness: 0.02,
+        emissive: 0x20242c, emissiveIntensity: 0.18,
+        clearcoat: 1, clearcoatRoughness: 0.04,
+        envMap: getStudioEnvMap(), envMapIntensity: 0.8,
+      }),
     );
     sclera.scale.set(scale[0], scale[1], scale[2]);
     g.add(sclera);
@@ -172,9 +168,11 @@ function addCinemaEye(parent, {
     const irisTex = getIrisTexture(irisHex, rimHex);
     const iris = new THREE.Mesh(
       new THREE.CircleGeometry(r * 0.80, 28),
-      new THREE.MeshStandardMaterial({
+      new THREE.MeshPhysicalMaterial({
         map: irisTex, roughness: 0.06, metalness: 0.05,
         emissive: new THREE.Color(irisHex), emissiveIntensity: 0.16,
+        clearcoat: 1, clearcoatRoughness: 0.03,
+        envMap: getStudioEnvMap(), envMapIntensity: 1.0,
       }),
     );
     iris.rotation.y = Math.PI;
@@ -216,9 +214,9 @@ function getPrincessFaceTex(key, { skinHex, cheekHex, shadowHex, browHex, lipHex
 
     // 柔和皮肤暖色立体底光（额头微亮、下颌微柔影）
     const g = ctx.createRadialGradient(w * 0.5, h * 0.44, 18, w * 0.5, h * 0.48, 175);
-    g.addColorStop(0, 'rgba(255,252,248,0.34)');
+    g.addColorStop(0, 'rgba(255,246,236,0.22)');
     g.addColorStop(0.65, 'rgba(255,235,222,0.0)');
-    g.addColorStop(1, 'rgba(205,145,125,0.22)');
+    g.addColorStop(1, 'rgba(196,128,108,0.26)');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, w, h);
 
@@ -491,6 +489,28 @@ function getNickShirtTex() {
   });
 }
 
+/** 尼克深蓝斜纹领带 */
+function getNickTieTex() {
+  return cachedTex('nick_tie_v1', 128, 128, (ctx, w, h) => {
+    ctx.fillStyle = '#2b3568';
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#e85d92';
+    for (let i = -h; i < w + h; i += 34) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i + 11, 0);
+      ctx.lineTo(i + 11 + h, h);
+      ctx.lineTo(i + h, h);
+      ctx.closePath();
+      ctx.fill();
+    }
+    // 斜纹边缘一点深色缝线
+    ctx.strokeStyle = 'rgba(14,18,42,0.45)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(0, 0, w, h);
+  });
+}
+
 /** 小黄人丹宁牛仔布纹理 */
 function getDenimTex() {
   return cachedTex('denim_v2', 256, 256, (ctx, w, h) => {
@@ -647,8 +667,11 @@ export function buildHeroTorso(riderCfg) {
       { pos: [0, 0.31, -0.02], rx: 0.11, rz: 0.095 },
     ], 28, true);
     mat = id === 'elsa'
-      ? heroMat(0xffffff, { map: getElsaBodiceTex(), roughness: 0.18, metalness: 0.22, emissive: 0x1a75b8, emissiveIntensity: 0.16 })
-      : heroMat(0x1b4594, { roughness: 0.48 });
+      ? heroMat(0xffffff, {
+        map: getElsaBodiceTex(), bumpMap: getWeaveBumpTex(), bumpScale: 0.012,
+        roughness: 0.18, metalness: 0.22, emissive: 0x1a75b8, emissiveIntensity: 0.16,
+      })
+      : heroMat(0x1b4594, { roughness: 0.48, bumpMap: getWeaveBumpTex(), bumpScale: 0.012 });
     pos = [0, 0.28, -0.04];
     rotX = -0.14;
   } else if (id === 'spiderman' || id === 'ultraman') {
@@ -661,8 +684,14 @@ export function buildHeroTorso(riderCfg) {
       { pos: [0, 0.33, -0.02], rx: 0.135, rz: 0.115 },
     ], 30, true);
     mat = id === 'spiderman'
-      ? heroMat(0xffffff, { map: getSpiderSuitTex(), roughness: 0.36, metalness: 0.08 })
-      : heroMat(0xffffff, { map: getUltramanSuitTex(), roughness: 0.20, metalness: 0.72 });
+      ? heroMat(0xffffff, {
+        map: getSpiderSuitTex(), bumpMap: getSpiderSuitTex(), bumpScale: 0.008,
+        roughness: 0.36, metalness: 0.08,
+      })
+      : heroMat(0xe4ebf5, {
+        map: getUltramanSuitTex(), bumpMap: getUltramanSuitTex(), bumpScale: 0.006,
+        roughness: 0.24, metalness: 0.55, envMapIntensity: 1.25,
+      });
     pos = [0, 0.29, -0.04];
     rotX = -0.20;
   } else if (id === 'nick') {
@@ -674,7 +703,10 @@ export function buildHeroTorso(riderCfg) {
       { pos: [0, 0.27, -0.01], rx: 0.22, rz: 0.155 },
       { pos: [0, 0.33, -0.01], rx: 0.115, rz: 0.10 },
     ], 26, true);
-    mat = heroMat(0xffffff, { map: getNickShirtTex(), roughness: 0.56 });
+    mat = heroMat(0xffffff, {
+      map: getNickShirtTex(), bumpMap: getWeaveBumpTex(), bumpScale: 0.012,
+      roughness: 0.56,
+    });
     pos = [0, 0.28, -0.04];
     rotX = -0.18;
   } else {
@@ -686,7 +718,7 @@ export function buildHeroTorso(riderCfg) {
       { pos: [0, 0.29, -0.01], rx: 0.215, rz: 0.165 },
       { pos: [0, 0.34, -0.01], rx: 0.125, rz: 0.11 },
     ], 26, true);
-    mat = heroMat(h.vest ?? 0xffb703, { roughness: 0.44 });
+    mat = heroMat(h.vest ?? 0xffb703, { roughness: 0.44, bumpMap: getWeaveBumpTex(), bumpScale: 0.010 });
     pos = [0, 0.28, -0.04];
     rotX = -0.18;
   }
@@ -695,6 +727,22 @@ export function buildHeroTorso(riderCfg) {
   mesh.position.set(pos[0], pos[1], pos[2]);
   mesh.rotation.x = rotX;
   mesh.castShadow = true;
+
+  // 皮卡丘后背两道棕色条纹：做成贴合躯干弧面的细环（挂在躯干局部坐标里，
+  // 自动跟着躯干倾角走），比原先悬在背后的两块方片自然得多。
+  if (id === 'pikachu') {
+    const stripeMat = heroMat(h.stripe ?? 0x8a4b1f, { roughness: 0.56 });
+    [[0.04, 0.274, 0.252], [0.17, 0.228, 0.208]].forEach(([sy, srx, srz]) => {
+      const strip = new THREE.Mesh(
+        new THREE.TorusGeometry(1, 0.08, 8, 20, Math.PI * 0.84),
+        stripeMat,
+      );
+      strip.rotation.x = Math.PI / 2;
+      strip.scale.set(srx, srz, 0.24);
+      strip.position.set(0, sy, 0.004);
+      mesh.add(strip);
+    });
+  }
   return mesh;
 }
 
@@ -703,7 +751,7 @@ export function getHeroLimbMaterials(riderCfg) {
   const h = riderCfg.hero || {};
   if (id === 'qiqiang') {
     return {
-      armMat: heroMat(0xffffff, { map: getPlaidTex(), roughness: 0.60 }),
+      armMat: heroMat(0xffffff, { map: getPlaidTex(), bumpMap: getWeaveBumpTex(), bumpScale: 0.016, roughness: 0.60 }),
       legMat: heroMat(h.legs, { roughness: 0.56 }),
       shoeMat: heroMat(h.shoes, { roughness: 0.42 }),
       soleMat: heroMat(0x231b16, { roughness: 0.72 }),
@@ -711,18 +759,18 @@ export function getHeroLimbMaterials(riderCfg) {
     };
   }
   if (id === 'ultraman') {
-    const uSilver = heroMat(0xeef4fc, { roughness: 0.20, metalness: 0.72 });
+    const uSilver = heroMat(0xdfe8f4, { roughness: 0.22, metalness: 0.62, envMapIntensity: 1.3 });
     return {
       armMat: uSilver,
       legMat: uSilver,
-      shoeMat: heroMat(h.shoes, { roughness: 0.22, metalness: 0.55 }),
-      soleMat: heroMat(0x9a1019, { roughness: 0.35, metalness: 0.35 }),
+      shoeMat: heroMat(h.shoes, { roughness: 0.26, metalness: 0.38, envMapIntensity: 0.9 }),
+      soleMat: heroMat(0x9a1019, { roughness: 0.35, metalness: 0.25 }),
       handMat: uSilver,
     };
   }
   if (id === 'spiderman') {
     return {
-      armMat: heroMat(0xffffff, { map: getSpiderHeadTex(), roughness: 0.36, metalness: 0.08 }),
+      armMat: heroMat(0xffffff, { map: getSpiderHeadTex(), bumpMap: getSpiderHeadTex(), bumpScale: 0.012, roughness: 0.36, metalness: 0.08 }),
       legMat: heroMat(h.blue, { roughness: 0.42, metalness: 0.08 }),
       shoeMat: heroMat(h.shoes, { roughness: 0.34, metalness: 0.12 }),
       soleMat: heroMat(0x161822, { roughness: 0.65 }),
@@ -731,7 +779,7 @@ export function getHeroLimbMaterials(riderCfg) {
   }
   if (id === 'nick') {
     return {
-      armMat: heroMat(0xffffff, { map: getNickShirtTex(), roughness: 0.56 }),
+      armMat: heroMat(0xffffff, { map: getNickShirtTex(), bumpMap: getWeaveBumpTex(), bumpScale: 0.012, roughness: 0.56 }),
       legMat: heroMat(h.legs, { roughness: 0.58 }),
       shoeMat: heroMat(h.shoes, { roughness: 0.40 }),
       soleMat: heroMat(0x1a1512, { roughness: 0.7 }),
@@ -741,7 +789,7 @@ export function getHeroLimbMaterials(riderCfg) {
   if (id === 'minion') {
     return {
       armMat: heroMat(h.sleeve, { roughness: 0.40 }),
-      legMat: heroMat(0xffffff, { map: getDenimTex(), roughness: 0.62 }),
+      legMat: heroMat(0xffffff, { map: getDenimTex(), bumpMap: getWeaveBumpTex(), bumpScale: 0.014, roughness: 0.62 }),
       shoeMat: heroMat(h.shoes, { roughness: 0.24, metalness: 0.18 }),
       soleMat: heroMat(0x0c0e14, { roughness: 0.55 }),
       handMat: heroMat(h.hand, { roughness: 0.26, metalness: 0.16 }),
@@ -758,7 +806,7 @@ export function getHeroLimbMaterials(riderCfg) {
 
 // ── 1. 皮卡丘（Pikachu · 剧场版动画质感）─────────────────────
 function buildPikachu(head, h, ears) {
-  const furMat = heroMat(h.skin, { roughness: 0.46 });
+  const furMat = heroMat(h.skin, { roughness: 0.50, bumpMap: getFurBumpTex(), bumpScale: 0.007, envMapIntensity: 0.35 });
   // 3D 雕塑皮卡丘头型：额头微收、双颊丰满外鼓、吻部柔和前探、眼窝微微内凹
   const skullGeo = createSculptedHead({
     rx: 0.285, ry: 0.265, rz: 0.275,
@@ -858,8 +906,8 @@ function buildPikachu(head, h, ears) {
 
 // ── 2. 尼克（Nick Wilde · 疯狂动物城电影质感）─────────────────
 function buildNick(head, h, ears) {
-  const furMat = heroMat(h.skin, { roughness: 0.52 });
-  const creamMat = heroMat(h.cream, { roughness: 0.54 });
+  const furMat = heroMat(h.skin, { roughness: 0.52, bumpMap: getFurBumpTex(), bumpScale: 0.007, envMapIntensity: 0.35 });
+  const creamMat = heroMat(h.cream, { roughness: 0.54, bumpMap: getFurBumpTex(), bumpScale: 0.005, envMapIntensity: 0.35 });
 
   // 3D 一体雕塑狐狸头骨：修长吻部直接从头骨自然拉伸，颧骨外展、眼窝深邃
   const skullGeo = createSculptedHead({
@@ -992,21 +1040,41 @@ function buildMinion(head, h) {
     head.add(buckle);
   });
 
-  // 巨型单眼立体护目镜框（筒身 + 倒角外圈 + 玻璃反光）
+  // 巨型单眼立体护目镜框（筒身 + 倒角外圈 + 真实玻璃镜片反光）
   const goggle = new THREE.Group();
-  goggle.position.set(0, 0.032, -0.258);
+  goggle.position.set(0, 0.032, -0.264);
   const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.146, 0.146, 0.088, 32, 1, true), chromeMat);
   barrel.rotation.x = Math.PI / 2;
   const frontRing = new THREE.Mesh(new THREE.TorusGeometry(0.144, 0.024, 16, 36), chromeMat);
   frontRing.position.z = -0.042;
   const innerRim = new THREE.Mesh(new THREE.TorusGeometry(0.128, 0.011, 10, 32), heroMat(0x303644, { roughness: 0.3, metalness: 0.7 }));
   innerRim.position.z = -0.036;
-  goggle.add(barrel, frontRing, innerRim);
+  // 镀膜玻璃镜片：极低粗糙度 + 透明，让眼球看起来「隔着一层玻璃」而不是裸露的贴图
+  const lens = new THREE.Mesh(
+    new THREE.CircleGeometry(0.127, 36),
+    new THREE.MeshPhysicalMaterial({
+      color: 0xdff2ff, roughness: 0.04, metalness: 0.0,
+      clearcoat: 1, clearcoatRoughness: 0.02,
+      envMap: getStudioEnvMap(), envMapIntensity: 1.4,
+      transparent: true, opacity: 0.16, depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+  );
+  lens.rotation.y = Math.PI;
+  lens.position.z = -0.068;
+  goggle.add(barrel, frontRing, innerRim, lens);
   head.add(goggle);
+
+  // 镜片上的斜向高光条
+  const glintMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.42, depthWrite: false });
+  const glint = new THREE.Mesh(new THREE.CapsuleGeometry(0.008, 0.064, 4, 8), glintMat);
+  glint.position.set(-0.050, 0.058, -0.334);
+  glint.rotation.z = -0.72;
+  head.add(glint);
 
   // 电影级琥珀棕大眼 + 上下微合眼皮
   addCinemaEye(head, {
-    x: 0, y: 0.032, z: -0.264, r: 0.118,
+    x: 0, y: 0.032, z: -0.270, r: 0.118,
     irisHex: '#9c5a20', rimHex: '#4a2608',
     scale: [1.0, 1.0, 0.45], eyelidRatio: 0.30, eyelidColor: h.skin,
   });
@@ -1025,15 +1093,15 @@ function buildMinion(head, h) {
   ball(mouthWrap, { r: 0.036, color: 0xe85a6e, pos: [0, -0.022, -0.016], scale: [1.3, 0.5, 0.4] });
   head.add(mouthWrap);
 
-  // 渐细冲天俏皮发丝
+  // 贴着头顶的稀疏短卷毛（格里经典的几撮黑色小头发，不再像长天线）
   const hairMat = heroMat(0x14141c, { roughness: 0.32 });
   [
-    [[0, 0.27, 0.01], [0.01, 0.36, -0.01], [0.05, 0.42, -0.03]],
-    [[-0.05, 0.26, 0.01], [-0.09, 0.35, -0.02], [-0.15, 0.39, -0.04]],
-    [[0.05, 0.26, 0.01], [0.10, 0.35, 0.0], [0.16, 0.38, -0.02]],
-    [[-0.02, 0.26, 0.05], [-0.05, 0.36, 0.06], [-0.10, 0.40, 0.04]],
-    [[0.03, 0.26, 0.05], [0.07, 0.35, 0.07], [0.12, 0.38, 0.05]],
-  ].forEach((pts) => lock(head, pts, (t) => 0.011 * (1 - t * 0.72), hairMat, 12, 6));
+    [[0, 0.268, 0.005], [0.012, 0.318, -0.012], [0.048, 0.352, -0.030]],
+    [[-0.032, 0.266, 0.005], [-0.052, 0.306, -0.008], [-0.086, 0.334, -0.022]],
+    [[0.032, 0.266, 0.012], [0.058, 0.305, 0.004], [0.090, 0.330, -0.004]],
+    [[-0.008, 0.262, 0.032], [-0.022, 0.304, 0.048], [-0.044, 0.338, 0.058]],
+    [[0.014, 0.262, 0.032], [0.032, 0.304, 0.046], [0.058, 0.336, 0.054]],
+  ].forEach((pts) => lock(head, pts, (t) => 0.0115 * (1 - t * 0.78), hairMat, 12, 6));
 }
 
 // ── 4. 光头强（Qiqiang · 熊出没大电影质感）─────────────────────
@@ -1064,12 +1132,13 @@ function buildQiqiang(head, h) {
   // 标志性圆润红润大蒜鼻头
   ball(head, { r: 0.062, color: 0xe89b72, pos: [0, -0.028, -0.258], scale: [1.05, 0.90, 1.05], roughness: 0.36 });
 
-  // 机灵大眼
+  // 机灵大眼（带一点上眼皮，眼神更自然不凸）
   [-1, 1].forEach((side) => {
     addCinemaEye(head, {
-      x: side * 0.082, y: 0.048, z: -0.214, r: 0.046,
+      x: side * 0.082, y: 0.046, z: -0.216, r: 0.043,
       irisHex: '#3a2a1e', rimHex: '#18100a',
       scale: [0.95, 1.08, 0.56], rotY: -side * 0.16,
+      eyelidRatio: 0.18, eyelidColor: h.skin,
     });
   });
 
@@ -1077,9 +1146,9 @@ function buildQiqiang(head, h) {
   const hairMat = heroMat(0x1c1410, { roughness: 0.44 });
   [-1, 1].forEach((side) => {
     lock(head, [
-      [side * 0.032, 0.118, -0.222],
-      [side * 0.088, 0.132, -0.220],
-      [side * 0.140, 0.112, -0.200],
+      [side * 0.030, 0.104, -0.222],
+      [side * 0.086, 0.118, -0.220],
+      [side * 0.138, 0.098, -0.202],
     ], (t) => 0.015 * (1 - 0.3 * t), hairMat, 10, 6);
   });
   lock(head, [
@@ -1090,37 +1159,38 @@ function buildQiqiang(head, h) {
     [0.102, -0.125, -0.218],
   ], (t) => 0.016 * (0.65 + 0.35 * Math.sin(t * Math.PI)), hairMat, 16, 8);
 
-  // 咧嘴笑白牙
-  const smile = new THREE.Mesh(new THREE.BoxGeometry(0.098, 0.036, 0.022), heroMat(0xffffff, { roughness: 0.18 }));
-  smile.position.set(0, -0.155, -0.228);
-  head.add(smile);
+  // 咧嘴笑：口腔 + 贴合弧度的白牙条（取代原先悬在嘴上的一块方片）
+  ball(head, { r: 0.052, color: 0x4a2318, pos: [0, -0.160, -0.240], scale: [1.15, 0.36, 0.30], roughness: 0.42 });
+  lock(head, [
+    [-0.040, -0.152, -0.245],
+    [0, -0.160, -0.253],
+    [0.040, -0.152, -0.245],
+  ], (t) => [0.011 * Math.sin(t * Math.PI) + 0.005, 0.007], heroMat(0xffffff, { roughness: 0.16 }), 12, 6);
 
-  // 标志性厚实红棕毛绒雷锋帽（略微抬高帽檐，完整露出浓眉与机灵大眼！）
+  // 标志性厚实红棕毛绒雷锋帽（抬高帽檐，完整露出浓眉与机灵大眼！）
   const hatMat = heroMat(h.hat, { roughness: 0.56 });
-  const furMat = heroMat(h.fur, { roughness: 0.78 });
+  const furMat = heroMat(h.hatFur ?? h.fur ?? 0xf5d69b, { roughness: 0.78 });
   const dome = new THREE.Mesh(
     new THREE.SphereGeometry(0.278, 28, 20, 0, Math.PI * 2, 0, Math.PI * 0.52),
     hatMat,
   );
-  dome.position.set(0, 0.118, 0.01);
+  dome.position.set(0, 0.158, 0.01);
   dome.castShadow = true;
   head.add(dome);
 
   // 蓬松毛绒前翻护额（多颗融合绒块）
-  const brimGeo = createLoftedSpine([
-    { pos: [-0.185, 0.222, -0.180], rx: 0.050, rz: 0.050 },
-    { pos: [-0.095, 0.236, -0.235], rx: 0.066, rz: 0.064 },
-    { pos: [0, 0.242, -0.250], rx: 0.072, rz: 0.068 },
-    { pos: [0.095, 0.236, -0.235], rx: 0.066, rz: 0.064 },
-    { pos: [0.185, 0.222, -0.180], rx: 0.050, rz: 0.050 },
-  ], 18, true);
+  // 帽檐沿横向弯曲，截面应垂直于弧线而非平行于地面。
+  const brimGeo = createTaperedTube([
+    [-0.185, 0.256, -0.180], [-0.095, 0.270, -0.235], [0, 0.276, -0.250],
+    [0.095, 0.270, -0.235], [0.185, 0.256, -0.180],
+  ], (t) => 0.05 + 0.02 * Math.sin(t * Math.PI), 20, 12);
   const brim = new THREE.Mesh(brimGeo, furMat);
   brim.castShadow = true;
   head.add(brim);
 
   // 帽徽红星扣
-  ball(head, { r: 0.030, color: 0xe02828, pos: [0, 0.244, -0.318], scale: [1, 1, 0.45], roughness: 0.22, metalness: 0.28 });
-  ball(head, { r: 0.015, color: 0xffd166, pos: [0, 0.244, -0.332], scale: [1, 1, 0.45], roughness: 0.2, metalness: 0.5 });
+  ball(head, { r: 0.030, color: 0xe02828, pos: [0, 0.279, -0.318], scale: [1, 1, 0.45], roughness: 0.22, metalness: 0.28 });
+  ball(head, { r: 0.015, color: 0xffd166, pos: [0, 0.279, -0.332], scale: [1, 1, 0.45], roughness: 0.2, metalness: 0.5 });
 
   // 两侧下垂雷锋帽护耳 + 毛绒衬里 + 系带
   [-1, 1].forEach((side) => {
@@ -1144,16 +1214,16 @@ function buildQiqiang(head, h) {
 
 // ── 5. 白雪公主（Snow White · 迪士尼 3D 电影质感）──────────────
 function buildSnowWhite(head, h) {
-  const faceTex = getPrincessFaceTex('snowwhite_v2', {
-    skinHex: '#ffe8da',
-    cheekHex: 'rgba(255, 118, 142, 0.58)',
-    shadowHex: 'rgba(215, 160, 175, 0.36)',
+  const faceTex = getPrincessFaceTex('snowwhite_v3', {
+    skinHex: '#ffdcc8',
+    cheekHex: 'rgba(255, 104, 128, 0.66)',
+    shadowHex: 'rgba(226, 146, 166, 0.42)',
     browHex: '#1b141c',
     lipHex: '#e01b3d',
   });
   const skinMat = heroMat(0xffffff, {
-    map: faceTex, roughness: 0.34,
-    emissive: 0x3a2016, emissiveIntensity: 0.15,
+    map: faceTex, roughness: 0.42, envMapIntensity: 0.18,
+    emissive: 0x3a2016, emissiveIntensity: 0.10,
   });
 
   // 3D 迪士尼公主演化鹅蛋心形脸：眼窝微凹、鼻梁秀气、下巴柔美收尖、苹果肌饱满
@@ -1193,7 +1263,7 @@ function buildSnowWhite(head, h) {
   });
 
   // 乌黑丝滑波波卷发（全部严格分布在头顶/两侧/脑后 +Z，绝不穿脸！）
-  const hairMat = heroMat(0x161420, { roughness: 0.24, metalness: 0.16 });
+  const hairMat = heroMat(0x1a1724, { roughness: 0.32, metalness: 0.05, envMapIntensity: 0.7 });
   // 头顶与脑后饱满发壳（半球仅包住脑后 +Z）
   const backHair = new THREE.Mesh(
     new THREE.SphereGeometry(0.275, 28, 22, -Math.PI * 0.12, Math.PI * 1.24, 0, Math.PI * 0.88),
@@ -1231,6 +1301,14 @@ function buildSnowWhite(head, h) {
       [side * 0.24, -0.13, 0.20],
       [side * 0.14, -0.22, 0.18],
     ], (t) => [0.065 * (0.9 - 0.45 * t), 0.040 * (0.9 - 0.45 * t)], hairMat, 16, 8);
+
+    // 额前细碎发丝：打破整块「黑头盔」的轮廓，波动感更真实
+    lock(head, [
+      [side * 0.022, 0.266, -0.105],
+      [side * 0.080, 0.238, -0.178],
+      [side * 0.165, 0.165, -0.170],
+      [side * 0.222, 0.068, -0.112],
+    ], (t) => [0.026 * (1 - 0.42 * t), 0.017 * (1 - 0.34 * t)], hairMat, 16, 8);
   });
 
   // 鲜红丝绒发带 + 立体折翼蝴蝶结
@@ -1251,24 +1329,34 @@ function buildSnowWhite(head, h) {
   loopShape.bezierCurveTo(0.06, 0.085, 0.16, 0.075, 0.165, 0.008);
   loopShape.bezierCurveTo(0.16, -0.065, 0.06, -0.065, 0, 0);
   const loopGeo = new THREE.ExtrudeGeometry(loopShape, {
-    depth: 0.032, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.010, bevelSegments: 3,
+    depth: 0.026, bevelEnabled: true, bevelThickness: 0.011, bevelSize: 0.009, bevelSegments: 3,
   });
   loopGeo.center();
   [-1, 1].forEach((side) => {
     const lp = new THREE.Mesh(loopGeo, bowMat);
-    lp.position.set(side * 0.076, 0.016, 0);
-    if (side === -1) lp.scale.x = -1;
-    lp.rotation.z = side * 0.16;
+    lp.position.set(side * 0.080, 0.020, 0);
+    lp.scale.set(side * 1.0, 0.82, 1.0);
+    lp.rotation.z = side * 0.28;
     bowGroup.add(lp);
   });
   ball(bowGroup, { r: 0.034, color: 0xb80e24, pos: [0, 0.005, 0], scale: [1.05, 1.15, 0.9] });
   head.add(bowGroup);
+
+  // 蝴蝶结尾垂下的两条红丝带，让头饰更有层次
+  [-1, 1].forEach((side) => {
+    lock(head, [
+      [side * 0.036, 0.292, -0.068],
+      [side * 0.080, 0.232, -0.038],
+      [side * 0.110, 0.158, 0.002],
+    ], (t) => [0.021 * (1 - 0.32 * t), 0.010 * (1 - 0.25 * t)], bowMat, 12, 6);
+  });
 }
 
 // ── 6. 蜘蛛侠（Spider-Man · 漫威 CG 战衣质感）──────────────────
 function buildSpiderMan(head, h) {
   const webMat = heroMat(0xffffff, {
-    map: getSpiderHeadTex(), roughness: 0.34, metalness: 0.08,
+    map: getSpiderHeadTex(), bumpMap: getSpiderHeadTex(), bumpScale: 0.012,
+    roughness: 0.34, metalness: 0.08,
   });
 
   // 3D 健美超级英雄头雕：利落硬朗下颌线、雕塑颧骨与眉弓、流畅后脑
@@ -1328,9 +1416,9 @@ function buildSpiderMan(head, h) {
 
 // ── 7. 奥特曼（Ultraman · 拉丝钛银光之巨人质感）────────────────
 function buildUltraman(head, h) {
-  // 配合 RoomEnvironment IBL，高金属度呈现真正 SHF 手办/特摄拉丝银辉！
-  const silverMat = heroMat(0xf0f5fc, { roughness: 0.18, metalness: 0.78 });
-  const darkSilverMat = heroMat(0xb8c4d6, { roughness: 0.26, metalness: 0.72 });
+  // 配合程序化摄影棚 IBL，中高金属度呈现真正的拉丝钛银光泽（不再是死灰）
+  const silverMat = heroMat(0xdfe8f4, { roughness: 0.22, metalness: 0.62, envMapIntensity: 1.3 });
+  const darkSilverMat = heroMat(0x9fadc2, { roughness: 0.28, metalness: 0.5, envMapIntensity: 1.1 });
 
   // 3D 光之巨人雕塑头盔：高颧骨、锋利下颌线、后掠流线颅骨
   const skullGeo = createSculptedHead({
@@ -1353,20 +1441,21 @@ function buildUltraman(head, h) {
   skull.castShadow = true;
   head.add(skull);
 
-  // 标志性贯通额头到后脑的立体拉丝钛银头冠
+  // 标志性贯通额头到后脑的流线头镖：贴合颅顶弧度的一条薄刃（不再是宽扁大方块）
   const crestShape = new THREE.Shape();
-  crestShape.moveTo(-0.27, -0.02);
-  crestShape.quadraticCurveTo(-0.08, 0.27, 0.22, 0.18);
-  crestShape.lineTo(0.28, -0.08);
-  crestShape.lineTo(-0.22, -0.05);
+  crestShape.moveTo(0.245, 0.185);                              // 额前起点
+  crestShape.quadraticCurveTo(0.140, 0.320, 0.010, 0.350);      // 顶部外弧（高出颅顶）
+  crestShape.quadraticCurveTo(-0.130, 0.380, -0.245, 0.275);    // 后脑
+  crestShape.lineTo(-0.260, 0.200);
+  crestShape.quadraticCurveTo(-0.130, 0.310, 0.010, 0.275);     // 内弧（略埋入颅顶）
+  crestShape.quadraticCurveTo(0.140, 0.245, 0.225, 0.150);
   crestShape.closePath();
   const crestGeo = new THREE.ExtrudeGeometry(crestShape, {
-    depth: 0.044, bevelEnabled: true, bevelThickness: 0.014, bevelSize: 0.012, bevelSegments: 3,
+    depth: 0.028, bevelEnabled: true, bevelThickness: 0.010, bevelSize: 0.008, bevelSegments: 3,
   });
-  crestGeo.center();
+  crestGeo.translate(0, 0, -0.014);
   const crest = new THREE.Mesh(crestGeo, silverMat);
   crest.rotation.y = Math.PI / 2;
-  crest.position.set(0, 0.275, 0.02);
   crest.castShadow = true;
   head.add(crest);
 
@@ -1388,43 +1477,54 @@ function buildUltraman(head, h) {
   });
   [-1, 1].forEach((side) => {
     const eyeWrap = new THREE.Group();
-    eyeWrap.position.set(side * 0.108, 0.050, -0.246);
+    eyeWrap.position.set(side * 0.106, 0.050, -0.246);
     eyeWrap.rotation.z = side * 0.16;
-    eyeWrap.rotation.y = -side * 0.28;
+    eyeWrap.rotation.y = -side * 0.32;
     const rim = new THREE.Mesh(new THREE.SphereGeometry(0.095, 20, 14), darkSilverMat);
-    rim.scale.set(1.06, 0.70, 0.22);
+    rim.scale.set(1.08, 0.73, 0.22);
     rim.position.z = 0.01;
     const lens = new THREE.Mesh(new THREE.SphereGeometry(0.086, 22, 16), eyeMat);
-    lens.scale.set(1.02, 0.66, 0.30);
+    lens.scale.set(1.04, 0.69, 0.30);
     lens.position.z = -0.004;
     eyeWrap.add(rim, lens);
     head.add(eyeWrap);
 
-    // 雕塑金属侧耳传感器
-    const ear = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.135, 0.086), darkSilverMat);
-    ear.position.set(side * 0.256, 0.01, 0.02);
-    ear.rotation.z = side * 0.08;
+    // 雕塑金属侧耳（椭圆耳盘 + 亮银耳心，取代方块）
+    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.06, 16, 12), darkSilverMat);
+    ear.scale.set(0.40, 1.55, 0.92);
+    ear.position.set(side * 0.250, 0.010, 0.022);
+    ear.rotation.z = side * 0.10;
+    ear.rotation.y = side * 0.18;
     head.add(ear);
+    const earInset = new THREE.Mesh(new THREE.SphereGeometry(0.042, 14, 10), silverMat);
+    earInset.scale.set(0.34, 1.22, 0.70);
+    earInset.position.set(side * 0.272, 0.010, 0.010);
+    earInset.rotation.z = side * 0.10;
+    head.add(earInset);
   });
 
-  // 硬朗银灰下颌嘴线
-  const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.092, 0.014, 0.018), darkSilverMat);
-  mouth.position.set(0, -0.145, -0.258);
-  head.add(mouth);
+  // 硬朗银灰下颌嘴线（贴合脸面的弧线，不再是一块悬空的方片）
+  lock(head, [
+    [-0.055, -0.132, -0.228],
+    [-0.026, -0.146, -0.238],
+    [0, -0.150, -0.242],
+    [0.026, -0.146, -0.238],
+    [0.055, -0.132, -0.228],
+  ], (t) => 0.0075 * (0.6 + 0.4 * Math.sin(t * Math.PI)), darkSilverMat, 14, 6);
 }
 
 // ── 8. 艾莎（Elsa · 冰雪奇缘迪士尼 3D 电影质感）───────────────
 function buildElsa(head, h) {
-  const faceTex = getPrincessFaceTex('elsa_v2', {
-    skinHex: '#ffece0',
-    cheekHex: 'rgba(255, 145, 172, 0.46)',
-    shadowHex: 'rgba(182, 118, 224, 0.48)',
+  const faceTex = getPrincessFaceTex('elsa_v3', {
+    skinHex: '#ffdfcd',
+    cheekHex: 'rgba(255, 122, 152, 0.58)',
+    shadowHex: 'rgba(192, 128, 212, 0.42)',
     browHex: '#c2a972',
     lipHex: '#dd4a78',
   });
   const skinMat = heroMat(0xffffff, {
-    map: faceTex, roughness: 0.32,
-    emissive: 0x3a221a, emissiveIntensity: 0.15,
+    map: faceTex, roughness: 0.42, envMapIntensity: 0.18,
+    emissive: 0x3a221a, emissiveIntensity: 0.10,
   });
 
   // 3D 冰雪女王迪士尼精致瓜子脸：高挑眉弓、精致颧骨、纤细下巴
@@ -1457,7 +1557,10 @@ function buildElsa(head, h) {
   });
 
   // 铂金白金丝滑蓬松大背头 + 标志性搭在左肩的丰盈鱼骨麻花辫
-  const hairMat = heroMat(h.hair, { roughness: 0.28, metalness: 0.10 });
+  const hairMat = heroMat(h.hair, {
+    roughness: 0.30, metalness: 0.04, envMapIntensity: 0.32,
+    emissive: h.hair, emissiveIntensity: 0.20,
+  });
   const backCap = new THREE.Mesh(
     new THREE.SphereGeometry(0.268, 28, 22, -Math.PI * 0.10, Math.PI * 1.20, 0, Math.PI * 0.78),
     hairMat,
@@ -1485,18 +1588,40 @@ function buildElsa(head, h) {
   const crystalMat = heroMat(0xb8f3ff, {
     roughness: 0.08, metalness: 0.25, emissive: 0x45d0ff, emissiveIntensity: 0.65,
   });
-  // 连续麻花辫主芯（带自然编织起伏半径）
+  // 连续麻花辫主芯（收细，让上面的编织瓣成为主体）
   lock(
     head,
     braidPts,
     (t) => [
-      (0.058 * (1 - 0.62 * t)) * (1 + 0.14 * Math.sin(t * Math.PI * 10)),
-      (0.044 * (1 - 0.60 * t)) * (1 + 0.14 * Math.cos(t * Math.PI * 10)),
+      0.042 * (1 - 0.60 * t),
+      0.030 * (1 - 0.56 * t),
     ],
     hairMat,
-    28,
+    26,
     10,
   );
+  // 交替左右偏移的编织瓣：一节节包裹在主芯外，形成真正的鱼骨麻花辫
+  const braidCurve = new THREE.CatmullRomCurve3(braidPts.map((p) => new THREE.Vector3(p[0], p[1], p[2])));
+  const _up = new THREE.Vector3(0, 1, 0);
+  const _tan = new THREE.Vector3();
+  const _side = new THREE.Vector3();
+  const _zAxis = new THREE.Vector3(0, 0, 1);
+  const _p = new THREE.Vector3();
+  const LOBES = 15;
+  for (let i = 0; i < LOBES; i++) {
+    const t = (i + 0.5) / LOBES;
+    braidCurve.getPointAt(t, _p);
+    braidCurve.getTangentAt(t, _tan).normalize();
+    _side.crossVectors(_tan, _zAxis).normalize();
+    const shrink = 1 - 0.55 * t;
+    const sgn = i % 2 === 0 ? 1 : -1;
+    const lobe = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), hairMat);
+    lobe.quaternion.setFromUnitVectors(_up, _tan);
+    lobe.scale.set(0.047 * shrink, 0.072 * shrink, 0.041 * shrink);
+    lobe.position.copy(_p).addScaledVector(_side, sgn * 0.025 * shrink);
+    lobe.castShadow = true;
+    head.add(lobe);
+  }
   // 沿辫身点缀 2 颗冰晶雪花发饰
   [[0.255, -0.36, 0.03], [0.245, -0.54, -0.05]].forEach(([fx, fy, fz]) => {
     const flake = new THREE.Mesh(new THREE.OctahedronGeometry(0.024, 0), crystalMat);
@@ -1539,7 +1664,11 @@ export function buildHeroHead(riderCfg) {
     default:          buildPikachu(head, h, ears); break;
   }
 
-  return { head, ears };
+  const eyes = [];
+  head.traverse((o) => {
+    if (o.userData && o.userData.eye) eyes.push(o);
+  });
+  return { head, ears, eyes };
 }
 
 // ── 明星角色专属服饰与装备（高拟真细节）────────────────────────
@@ -1548,13 +1677,6 @@ export function buildHeroGear(riderCfg, riderGroup) {
   if (!h) return;
 
   if (riderCfg.id === 'pikachu') {
-    const stripeMat = heroMat(h.stripe, { roughness: 0.56 });
-    [0.24, 0.36].forEach((y) => {
-      const s = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.055, 0.05), stripeMat);
-      s.position.set(0, y, 0.215);
-      s.rotation.x = -0.2;
-      riderGroup.add(s);
-    });
     const tailShape = new THREE.Shape();
     tailShape.moveTo(0, 0);
     tailShape.lineTo(0.05, 0.14);
@@ -1572,32 +1694,39 @@ export function buildHeroGear(riderCfg, riderGroup) {
       depth: 0.038, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.010, bevelSegments: 2,
     });
     tailGeo.center();
-    const tail = new THREE.Mesh(tailGeo, heroMat(h.tail, { roughness: 0.42 }));
+    const tail = new THREE.Mesh(tailGeo, heroMat(h.tail ?? h.bolt ?? h.skin, { roughness: 0.42 }));
     tail.position.set(0.06, 0.30, 0.38);
     tail.rotation.y = Math.PI / 2 - 0.15;
     tail.rotation.x = -0.25;
     tail.castShadow = true;
     riderGroup.add(tail);
+    // 尾根棕色毛块（和后背两道条纹呼应，背面一眼认出是皮卡丘）
+    ball(riderGroup, {
+      r: 0.068, color: h.stripe ?? 0x8a4b1f,
+      pos: [0.065, 0.235, 0.33], scale: [1.15, 0.72, 0.62],
+      roughness: 0.56,
+    });
     return;
   }
 
   if (riderCfg.id === 'nick') {
     // 衬衫翻领
-    const collarMat = heroMat(0xffffff, { map: getNickShirtTex(), roughness: 0.56 });
+    const collarMat = heroMat(0xffffff, { map: getNickShirtTex(), bumpMap: getWeaveBumpTex(), bumpScale: 0.012, roughness: 0.56 });
     [-1, 1].forEach((side) => {
       const col = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.055, 0.075), collarMat);
       col.position.set(side * 0.075, 0.56, -0.14);
       col.rotation.set(0.3, side * 0.35, -side * 0.22);
       riderGroup.add(col);
     });
-    // 深蓝红条纹领带
-    const tieMat = heroMat(h.tie, { roughness: 0.38 });
-    const knot = new THREE.Mesh(new THREE.OctahedronGeometry(0.042, 1), tieMat);
-    knot.position.set(0, 0.52, -0.225);
-    const blade = new THREE.Mesh(new THREE.ConeGeometry(0.048, 0.30, 4), tieMat);
+    // 深蓝红条纹领带（带斜纹质感）
+    const tieMat = heroMat(0xffffff, { map: getNickTieTex(), roughness: 0.36 });
+    const knot = new THREE.Mesh(new THREE.SphereGeometry(0.038, 14, 12), tieMat);
+    knot.scale.set(1.0, 1.12, 0.60);
+    knot.position.set(0, 0.518, -0.230);
+    const blade = new THREE.Mesh(new THREE.ConeGeometry(0.060, 0.31, 8), tieMat);
     blade.rotation.x = Math.PI - 0.20;
-    blade.scale.set(1, 1, 0.32);
-    blade.position.set(0, 0.35, -0.220);
+    blade.scale.set(1, 1, 0.28);
+    blade.position.set(0, 0.345, -0.230);
     riderGroup.add(knot, blade);
     // ZPD 金色警徽
     const badge = new THREE.Mesh(
@@ -1624,7 +1753,7 @@ export function buildHeroGear(riderCfg, riderGroup) {
   }
 
   if (riderCfg.id === 'minion') {
-    const denimMat = heroMat(0xffffff, { map: getDenimTex(), roughness: 0.62 });
+    const denimMat = heroMat(0xffffff, { map: getDenimTex(), bumpMap: getWeaveBumpTex(), bumpScale: 0.014, roughness: 0.62 });
     const btnMat = heroMat(0x161822, { roughness: 0.24, metalness: 0.65 });
     const bottom = new THREE.Mesh(new THREE.CylinderGeometry(0.296, 0.278, 0.29, 28), denimMat);
     bottom.position.set(0, 0.155, -0.025);
@@ -1677,7 +1806,10 @@ export function buildHeroGear(riderCfg, riderGroup) {
 
   if (riderCfg.id === 'snowwhite') {
     // 蓬松丝绸金裙（脊柱放样钟形褶皱长裙）
-    const skirtMat = heroMat(0xffffff, { map: getSnowDressTex(), roughness: 0.36, metalness: 0.08 });
+    const skirtMat = heroMat(0xffffff, {
+      map: getSnowDressTex(), bumpMap: getSnowDressTex(), bumpScale: 0.008,
+      roughness: 0.36, metalness: 0.08,
+    });
     const skirt = new THREE.Mesh(createLoftedSpine([
       { pos: [0, -0.22, 0], rx: 0.40, rz: 0.36 },
       { pos: [0, -0.06, 0], rx: 0.35, rz: 0.32 },
@@ -1741,7 +1873,7 @@ export function buildHeroGear(riderCfg, riderGroup) {
     // 标志性金属环发光青蓝「彩色计时器」（精准贴合钛银胸甲前表面）
     const bezel = new THREE.Mesh(
       new THREE.TorusGeometry(0.062, 0.015, 12, 24),
-      heroMat(0xeef4fc, { roughness: 0.16, metalness: 0.88 }),
+      heroMat(0xeef4fc, { roughness: 0.18, metalness: 0.62, envMapIntensity: 1.1 }),
     );
     bezel.position.set(0, 0.38, -0.268);
     bezel.rotation.x = -0.20;
@@ -1756,7 +1888,7 @@ export function buildHeroGear(riderCfg, riderGroup) {
     [-1, 1].forEach((side) => {
       const paul = new THREE.Mesh(
         new THREE.SphereGeometry(0.106, 16, 12),
-        heroMat(h.red, { roughness: 0.22, metalness: 0.48 }),
+        heroMat(h.red ?? h.stripe ?? 0xe62632, { roughness: 0.26, metalness: 0.32, envMapIntensity: 0.85 }),
       );
       paul.scale.set(1.06, 0.80, 1.06);
       paul.position.set(side * 0.255, 0.49, -0.075);
@@ -1768,7 +1900,8 @@ export function buildHeroGear(riderCfg, riderGroup) {
 
   if (riderCfg.id === 'elsa') {
     const skirtMat = heroMat(0xffffff, {
-      map: getElsaBodiceTex(), roughness: 0.16, metalness: 0.24,
+      map: getElsaBodiceTex(), bumpMap: getWeaveBumpTex(), bumpScale: 0.010,
+      roughness: 0.16, metalness: 0.24,
       emissive: 0x1d88d8, emissiveIntensity: 0.20,
     });
     const skirt = new THREE.Mesh(createLoftedSpine([

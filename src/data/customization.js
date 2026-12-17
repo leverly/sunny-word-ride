@@ -270,8 +270,8 @@ export const RIDERS = [
     colors: { body: 0xfddbc4, helmet: 0x5bc8f5, visor: 0xffffff, scarf: 0xb8ebff, shirt: 0x5bc8f5 },
     hero: {
       skin: 0xfddbc4,
-      hair: 0xfcf0c0,
-      hairDark: 0xe5d08a,
+      hair: 0xf7efdd,
+      hairDark: 0xdccda8,
       eye: 0x3b9ee8,
       lip: 0xe07a96,
       cape: 0xbef0ff,

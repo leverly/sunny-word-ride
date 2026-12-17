@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { trackModel } from './trackModels.js';
 import {
   toonMat, glossMat, makeCanvasTexture, rrPath,
   LANE_X, LANE_COLORS, LANE_HEX, LANE_MARKS, getCurveOffset,
@@ -699,53 +700,6 @@ export class WordGate {
 }
 
 // ── Track Extras: Stars, Ramps, Boost Pads, Jumpable Cones, Roadblocks ──
-function makeStarGeo() {
-  const shape = new THREE.Shape();
-  for (let i = 0; i < 10; i++) {
-    const r = i % 2 === 0 ? 0.44 : 0.21;
-    const a = (i * Math.PI) / 5 - Math.PI / 2;
-    if (i === 0) shape.moveTo(Math.cos(a) * r, Math.sin(a) * r);
-    else shape.lineTo(Math.cos(a) * r, Math.sin(a) * r);
-  }
-  shape.closePath();
-  const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.14, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.03, bevelSegments: 2 });
-  geo.center();
-  return geo;
-}
-
-/**
- * 生命道具的心形。
- *
- * 用 SVG 里那条标准心形路径的控制点（viewBox 24）按 0.071 缩到约
- * 1.4 × 1.3 个世界单位，再整体居中。心形不是几何体拼出来的：
- * 两个圆瓣 + 一个尖底，拼装出来的接缝在路面上会很明显。
- */
-function makeHeartGeo() {
-  const s = new THREE.Shape();
-  const K = 0.071;
-  // SVG 的 y 轴向下，three 的 y 轴向上，同时把中心挪到 (12, 12.2)
-  const P = (x, y) => [(x - 12) * K, (12.2 - y) * K];
-  s.moveTo(...P(12, 21.35));
-  s.lineTo(...P(10.55, 20.03));
-  s.bezierCurveTo(...P(5.4, 15.36), ...P(2, 12.28), ...P(2, 8.5));
-  s.bezierCurveTo(...P(2, 5.42), ...P(4.42, 3), ...P(7.5, 3));
-  s.bezierCurveTo(...P(9.24, 3), ...P(10.91, 3.81), ...P(12, 5.09));
-  s.bezierCurveTo(...P(13.09, 3.81), ...P(14.76, 3), ...P(16.5, 3));
-  s.bezierCurveTo(...P(19.58, 3), ...P(22, 5.42), ...P(22, 8.5));
-  s.bezierCurveTo(...P(22, 12.28), ...P(18.6, 15.36), ...P(13.45, 20.04));
-  s.lineTo(...P(12, 21.35));
-  const geo = new THREE.ExtrudeGeometry(s, {
-    depth: 0.2,
-    bevelEnabled: true,
-    bevelThickness: 0.05,
-    bevelSize: 0.04,
-    bevelSegments: 2,
-    curveSegments: 14,
-  });
-  geo.center();
-  return geo;
-}
-
 export class TrackExtras {
   constructor(scene, getTravel = () => 0) {
     this.scene = scene;
@@ -756,20 +710,6 @@ export class TrackExtras {
     this.cones = [];
     this.barriers = [];
     this.hearts = [];
-
-    this.starGeo = makeStarGeo();
-    this.starMat = toonMat(0xffd93d, { emissive: 0xffaa00, emissiveIntensity: 0.45 });
-
-    // 生命道具：粉色心 + 一圈白色光环。光环让它在彩色场景里也能被一眼看见。
-    this.heartGeo = makeHeartGeo();
-    this.heartMat = toonMat(0xff4d79, { emissive: 0xff2a5c, emissiveIntensity: 0.5 });
-    this.heartRingGeo = new THREE.TorusGeometry(0.84, 0.035, 8, 28);
-    this.heartRingMat = new THREE.MeshBasicMaterial({
-      color: 0xfff3f8,
-      transparent: true,
-      opacity: 0.6,
-      depthWrite: false,
-    });
   }
 
   _place(obj, x, y, z) {
@@ -795,8 +735,7 @@ export class TrackExtras {
 
   spawnStarLine(laneIdx, startZ, count = 4, arcHigh = false) {
     for (let i = 0; i < count; i++) {
-      const mesh = new THREE.Mesh(this.starGeo, this.starMat);
-      mesh.castShadow = true;
+      const mesh = trackModel('star');
       const z = startZ - i * 4.2;
       // 坡道上的星按抛物线取点：用 (i+0.5)/count 采样而不是 i/(count-1)，
       // 这样 2 颗星也能落在腾空高度附近 —— 否则首尾都贴地，骑手跳起来反而吃不到。
@@ -814,15 +753,7 @@ export class TrackExtras {
    * 碰到就 +1 条命（见 TrackExtras.update 的 onHeart）。
    */
   spawnHeart(laneIdx, z) {
-    const group = new THREE.Group();
-    const heart = new THREE.Mesh(this.heartGeo, this.heartMat);
-    heart.castShadow = true;
-    group.add(heart);
-
-    const ring = new THREE.Mesh(this.heartRingGeo, this.heartRingMat);
-    ring.position.z = -0.2;
-    group.add(ring);
-
+    const group = trackModel('heart');
     this._place(group, LANE_X[laneIdx], 1.15, z);
     this.scene.add(group);
     this.hearts.push({
@@ -833,69 +764,21 @@ export class TrackExtras {
   }
 
   spawnRamp(laneIdx, z) {
-    const group = new THREE.Group();
-    const shape = new THREE.Shape();
-    shape.moveTo(0, 0);
-    shape.lineTo(3.8, 0);
-    shape.lineTo(3.8, 0.92);
-    shape.closePath();
-    const geo = new THREE.ExtrudeGeometry(shape, { depth: 2.3, bevelEnabled: false });
-    geo.translate(-1.9, 0, -1.15);
-    geo.rotateY(Math.PI / 2);
-
-    const rampMesh = new THREE.Mesh(
-      geo,
-      toonMat(0xff6b8b, { emissive: 0xff2a85, emissiveIntensity: 0.25 }),
-    );
-    group.add(rampMesh);
-
-    for (let i = 0; i < 3; i++) {
-      const bar = new THREE.Mesh(
-        new THREE.BoxGeometry(1.7, 0.06, 0.28),
-        new THREE.MeshBasicMaterial({ color: 0xffe66d }),
-      );
-      bar.position.set(0, 0.22 + i * 0.26, 0.9 - i * 0.95);
-      bar.rotation.x = 0.23;
-      group.add(bar);
-    }
-
+    const group = trackModel('ramp');
     this._place(group, LANE_X[laneIdx], 0, z);
     this.scene.add(group);
     this.ramps.push({ mesh: group, laneIdx, baseX: LANE_X[laneIdx], z, triggered: false });
   }
 
   spawnBoostPad(laneIdx, z) {
-    const group = new THREE.Group();
-    const base = new THREE.Mesh(
-      new THREE.BoxGeometry(2.4, 0.05, 5.2),
-      new THREE.MeshBasicMaterial({ color: 0x00f5d4, transparent: true, opacity: 0.72 }),
-    );
-    base.position.y = 0.03;
-    group.add(base);
-    for (let i = 0; i < 3; i++) {
-      const chev = new THREE.Mesh(
-        new THREE.ConeGeometry(0.58, 0.85, 3),
-        new THREE.MeshBasicMaterial({ color: 0xfff3b0 }),
-      );
-      chev.rotation.x = -Math.PI / 2;
-      chev.position.set(0, 0.09, 1.5 - i * 1.5);
-      group.add(chev);
-    }
+    const group = trackModel('boost');
     this._place(group, LANE_X[laneIdx], 0, z);
     this.scene.add(group);
     this.boostPads.push({ mesh: group, laneIdx, baseX: LANE_X[laneIdx], z, triggered: false });
   }
 
   spawnCone(laneIdx, z) {
-    const group = new THREE.Group();
-    const base = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.12, 0.95), toonMat(0xff6d00));
-    base.position.y = 0.06;
-    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.95, 12), toonMat(0xff7b00));
-    cone.position.y = 0.56;
-    cone.castShadow = true;
-    const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.30, 0.22, 12), toonMat(0xffffff));
-    stripe.position.y = 0.58;
-    group.add(base, cone, stripe);
+    const group = trackModel('cone');
     this._place(group, LANE_X[laneIdx], 0, z);
     this.scene.add(group);
     this.cones.push({ mesh: group, laneIdx, baseX: LANE_X[laneIdx], z, resolved: false });
@@ -909,32 +792,7 @@ export class TrackExtras {
    * 跳得太晚仍会撞上 —— 形状仍然告诉孩子「这个更沉」。
    */
   spawnBarrier(laneIdx, z) {
-    const group = new THREE.Group();
-    // 横杆：黄黑相间的施工挡板，视觉上明确「不能通过」
-    const plank = new THREE.Mesh(
-      new THREE.BoxGeometry(2.35, 0.62, 0.28),
-      toonMat(0xffc02a),
-    );
-    plank.position.y = 1.05;
-    plank.castShadow = true;
-    group.add(plank);
-
-    for (let i = 0; i < 3; i++) {
-      const stripe = new THREE.Mesh(
-        new THREE.BoxGeometry(0.3, 0.64, 0.3),
-        toonMat(0x2b2d42),
-      );
-      stripe.position.set(-0.75 + i * 0.75, 1.05, 0);
-      group.add(stripe);
-    }
-
-    // 两条支腿：让挡板看起来是立在地上的，而不是飘着
-    for (const sx of [-0.95, 0.95]) {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.05, 0.16), toonMat(0x9aa7b8));
-      leg.position.set(sx, 0.52, 0);
-      group.add(leg);
-    }
-
+    const group = trackModel('barrier');
     this._place(group, LANE_X[laneIdx], 0, z);
     this.scene.add(group);
     this.barriers.push({ mesh: group, laneIdx, baseX: LANE_X[laneIdx], z, resolved: false });

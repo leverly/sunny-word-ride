@@ -87,7 +87,6 @@ export class PetThumbRenderer {
 
     let model = null;
     let url = null;
-    let flairGroup = null;
     try {
       // 骑手走 RiderRig：整辆单车 + 骑在上面那只，和赛道上是同一个装配过程。
       // 只换 rider，单车固定用第一套涂装 —— 商店这一栏卖的是「谁骑车」，
@@ -106,7 +105,9 @@ export class PetThumbRenderer {
         // 否则白色角色（艾莎/奥特曼）会被叠加两盏灯烧成一片白。
         if (rig.premiumLights) rig.premiumLights.forEach((l) => { l.intensity = 0; });
         if (rig.premiumGround) rig.premiumGround.visible = false;
-        flairGroup = rig.flair?.group || null;
+        rig.shadowDisc.visible = false;
+        rig.groundFx.visible = false;
+        if (rig.heroFill) rig.heroFill.visible = false;
       } else if (kind === 'bike') {
         const rig = new RiderRig({
           rider: equipped?.rider || 'pikachu',
@@ -115,7 +116,10 @@ export class PetThumbRenderer {
         });
         // 座驾商店卡片只展示载具本体，侧面 3/4 视角看清造型、机翼/滑板和配色
         if (rig.riderGroup) rig.riderGroup.visible = false;
-        if (rig.shadowDisc) rig.shadowDisc.visible = false;
+        rig.shadowDisc.visible = false;
+        rig.groundFx.visible = false;
+        if (rig.premiumGround) rig.premiumGround.visible = false;
+        rig.premiumLights.forEach((l) => { l.visible = false; });
         rig.petAnchor.visible = false;
         rig.group.rotation.y = (item.type === 'glider' || item.type === 'jet' || item.type === 'ufo') ? 0.62 : 1.02;
         model = rig.group;
@@ -126,15 +130,15 @@ export class PetThumbRenderer {
         scene.add(model);
       }
 
-      // 自动取景前先把「气场」摘下来：Box3 不看 visible，
-      // 光点/能量翼的包围盒会把骑手挤小、把取景中心顶到头顶上方，
-      // 卡片上就变成「人缩在下半张、上半张全是空」。
-      const flairParent = flairGroup?.parent || null;
-      if (flairParent) flairParent.remove(flairGroup);
-
-      // 自动取景：不同体量差很多（一辆车 vs 一只小蜜蜂），按包围盒定距离，
-      // 每张卡上的主体视觉大小才一致。
-      const box = new THREE.Box3().setFromObject(model);
+      // Box3.setFromObject 也会计算隐藏的骑手、气场、影子和特效，让车和宠物在卡片上缩小。
+      model.updateMatrixWorld(true);
+      const box = new THREE.Box3();
+      const part = new THREE.Box3();
+      model.traverseVisible((obj) => {
+        if (!obj.isMesh) return;
+        if (!obj.geometry.boundingBox) obj.geometry.computeBoundingBox();
+        box.union(part.copy(obj.geometry.boundingBox).applyMatrix4(obj.matrixWorld));
+      });
       const sphere = box.getBoundingSphere(new THREE.Sphere());
       const size = box.getSize(new THREE.Vector3());
       let center = sphere.center;
@@ -186,10 +190,6 @@ export class PetThumbRenderer {
       camera.position.copy(center).addScaledVector(dir, dist);
       camera.lookAt(center);
 
-      if (flairParent) flairParent.add(flairGroup);
-
-      // 渲染缩略图前把角色身上的「绝招气场」重新挂上但保持隐藏 ——
-      // 它只是模型的一部分，卡片上不显示（否则 5 星光点会盖住脸）。
       renderer.render(scene, camera);
       url = renderer.domElement.toDataURL('image/png');
       this.cache.set(key, url);
@@ -236,7 +236,7 @@ function softShadowTexture() {
 
 function disposeTree(root) {
   root.traverse((o) => {
-    if (o.geometry) o.geometry.dispose();
+    if (o.isMesh && !o.geometry.userData.sharedFx) o.geometry.dispose();
     const m = o.material;
     if (!m) return;
     if (Array.isArray(m)) m.forEach((mm) => mm.dispose());

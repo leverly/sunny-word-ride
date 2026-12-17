@@ -33,13 +33,16 @@ export class World3D {
     this.camera = new THREE.PerspectiveCamera(54, vp0.w / vp0.h, 0.15, 520);
 
     // Lighting
-    this.hemiLight = new THREE.HemisphereLight(0xd4f1ff, 0x62b850, 0.95);
+    const { hemiSky, hemiGround, sunColor } = WORLDS[0].theme;
+    this.hemiLight = new THREE.HemisphereLight(hemiSky, hemiGround, 0.95);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xfff5d6, 1.45);
+    this.sunLight = new THREE.DirectionalLight(sunColor, 1.45);
     this.sunLight.position.set(-14, 24, 14);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(1024, 1024);
+    // 细小倒角与坡面也接收阴影，偏移小于一个阴影纹素，避免自遮挡条纹。
+    this.sunLight.shadow.normalBias = 0.018;
     this.sunLight.shadow.camera.near = 2;
     this.sunLight.shadow.camera.far = 70;
     const d = 16;

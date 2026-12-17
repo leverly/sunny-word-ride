@@ -1,492 +1,487 @@
 import * as THREE from 'three';
-import { toonMat, glossMat } from './toon.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { createLoftedSpine, createSculptedHead, createTaperedTube } from './sculpt.js';
+import { studioMat, getFurBumpTex, getStudioEnvMap } from './surfaces.js';
 
-/** 统一添加水灵卡通眼睛 + 白色高光 + 粉红腮红（脸朝 -Z，兼容商店缩略图与赛道前视） */
-function addCuteFace(parent, { y = 0.04, z = -0.22, eyeX = 0.095, eyeR = 0.042, cheekCol = 0xff85a1, smile = true } = {}) {
-  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x222536 });
-  const shineMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-  const cheekMat = toonMat(cheekCol, { emissive: cheekCol, emissiveIntensity: 0.15 });
+const sides = [-1, 1];
+const tau = Math.PI * 2;
+const basic = (color, opacity = 1) => new THREE.MeshBasicMaterial({
+  color, opacity, transparent: opacity < 1, depthWrite: opacity === 1,
+});
+const plush = (color, opts = {}) => studioMat(color, {
+  roughness: 0.62, metalness: 0, envMapIntensity: 0.36,
+  bumpMap: getFurBumpTex(), bumpScale: 0.006, ...opts,
+});
 
-  [-1, 1].forEach((s) => {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(eyeR, 10, 10), eyeMat);
-    eye.position.set(s * eyeX, y, z);
-    parent.add(eye);
-
-    const shine = new THREE.Mesh(new THREE.SphereGeometry(eyeR * 0.4, 8, 8), shineMat);
-    shine.position.set(s * eyeX - s * eyeR * 0.25, y + eyeR * 0.28, z - eyeR * 0.8);
-    parent.add(shine);
-
-    const cheek = new THREE.Mesh(new THREE.SphereGeometry(eyeR * 0.78, 8, 8), cheekMat);
-    cheek.scale.set(1.2, 0.72, 0.5);
-    cheek.position.set(s * (eyeX + eyeR * 1.15), y - eyeR * 0.95, z + 0.015);
-    parent.add(cheek);
-  });
-
-  if (smile) {
-    const mouth = new THREE.Mesh(
-      new THREE.TorusGeometry(eyeR * 0.75, eyeR * 0.22, 6, 12, Math.PI),
-      eyeMat,
-    );
-    mouth.position.set(0, y - eyeR * 0.75, z - 0.01);
-    mouth.rotation.z = Math.PI;
-    parent.add(mouth);
-  }
+function pivot(parent, x, y, z) {
+  const group = new THREE.Group();
+  group.position.set(x, y, z);
+  parent.add(group);
+  return group;
 }
 
-function makeStarGeo(outerR = 0.30, innerR = 0.15, depth = 0.13) {
-  const shape = new THREE.Shape();
-  for (let i = 0; i < 10; i++) {
-    const r = i % 2 === 0 ? outerR : innerR;
-    const a = (i / 10) * Math.PI * 2 + Math.PI / 2;
-    const x = Math.cos(a) * r;
-    const y = Math.sin(a) * r;
-    if (i === 0) shape.moveTo(x, y);
-    else shape.lineTo(x, y);
+// 只合并同一骨点、同一材质的静态部件；眼、耳、翼和尾巴保留各自的局部坐标。
+function add(parent, material, ...parts) {
+  const mesh = new THREE.Mesh(parts.length === 1 ? parts[0] : mergeGeometries(parts), material);
+  parent.add(mesh);
+  return mesh;
+}
+
+function oval(rx, ry, rz, x = 0, y = 0, z = 0, segments = 12) {
+  return new THREE.SphereGeometry(1, segments, Math.ceil(segments * 0.7))
+    .scale(rx, ry, rz).translate(x, y, z);
+}
+
+function tube(points, radius, length = 8, around = 7) {
+  return createTaperedTube(points, radius, length, around);
+}
+
+function paint(geo, colorAt) {
+  const { position, uv } = geo.attributes;
+  const colors = new Float32Array(position.count * 3);
+  const color = new THREE.Color();
+  for (let i = 0; i < position.count; i++) {
+    color.set(colorAt(position.getX(i), position.getY(i), position.getZ(i), uv.getX(i), uv.getY(i)));
+    color.toArray(colors, i * 3);
   }
-  shape.closePath();
-  const geo = new THREE.ExtrudeGeometry(shape, {
-    depth,
-    bevelEnabled: true,
-    bevelThickness: 0.045,
-    bevelSize: 0.032,
-    bevelSegments: 3,
-  });
-  geo.center();
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   return geo;
 }
 
-/**
- * 伴飞宠物 3D 建模工坊：全部 6 只萌宠均有完整角色造型、表情与动态组件
- * 模型默认朝 -Z（骑行前进方向，同时兼容商店 3/4 正面缩略图）。
- */
-export function buildPet(petCfg) {
-  const root = new THREE.Group();
-  const wings = [];
-  const orbiters = [];
-  let tail = null;
-  let flame = null;
-  let antenna = null;
+// 只在建模时采样局部表面。五官沿曲面落位，避免侧视时浮在脸前或埋进脸里。
+function faceDepth({ geometry, material }) {
+  const surface = new THREE.Mesh(geometry, material);
+  const ray = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, 0, 1));
+  return (x, y) => {
+    ray.ray.origin.set(x, y, -1);
+    return ray.intersectObject(surface, false)[0].point.z;
+  };
+}
 
-  // Fever 能量光环（平时隐藏，Fever / 冲刺时点亮）
-  const aura = new THREE.Mesh(
-    new THREE.TorusGeometry(0.42, 0.035, 8, 24),
-    new THREE.MeshBasicMaterial({ color: 0xffe66d, transparent: true, opacity: 0.65 }),
-  );
-  aura.rotation.x = Math.PI / 2;
-  aura.position.y = -0.18;
-  aura.visible = false;
-  root.add(aura);
+function smile(parent, depth, y, width, mat) {
+  const points = [-1, -0.5, 0, 0.5, 1].map(t => {
+    const x = width * t;
+    const h = y + width * 0.46 * t * t;
+    return [x, h, depth(x, h) - 0.002];
+  });
+  add(parent, mat, tube(points, t => 0.005 + 0.003 * Math.sin(Math.PI * t), 8, 6));
+}
 
-  if (petCfg.id === 'star') {
-    // ── 发光小星：圆润金星 + 迷你小皇冠 + 水灵大眼腮红 + 环绕星尘 ──
-    const body = new THREE.Mesh(
-      makeStarGeo(0.32, 0.16, 0.12),
-      glossMat(petCfg.color, { emissive: 0xffb703, emissiveIntensity: 0.42, roughness: 0.22 }),
-    );
-    root.add(body);
-    addCuteFace(root, { y: 0.01, z: -0.105, eyeX: 0.072, eyeR: 0.034 });
-
-    // 迷你小皇冠
-    const crown = new THREE.Group();
-    crown.position.set(0, 0.29, 0);
-    crown.rotation.z = -0.12;
-    const cMat = glossMat(0xffd166, { emissive: 0xff9f1c, emissiveIntensity: 0.35, metalness: 0.25 });
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.07, 0.06, 10), cMat);
-    crown.add(base);
-    [-0.06, 0, 0.06].forEach((cx, i) => {
-      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.028, i === 1 ? 0.09 : 0.065, 6), cMat);
-      tip.position.set(cx, 0.05, 0);
-      crown.add(tip);
-    });
-    const gem = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 8), new THREE.MeshBasicMaterial({ color: 0xff4d8d }));
-    gem.position.set(0, 0.01, -0.075);
-    crown.add(gem);
-    root.add(crown);
-
-    // 3 颗环绕小星尘
-    const orbGroup = new THREE.Group();
-    const orbCols = [0xffffff, 0x72efdd, 0xff85b3];
-    for (let i = 0; i < 3; i++) {
-      const a = (i / 3) * Math.PI * 2;
-      const orb = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.055, 0),
-        new THREE.MeshBasicMaterial({ color: orbCols[i] }),
-      );
-      orb.position.set(Math.cos(a) * 0.42, Math.sin(a * 2) * 0.1, Math.sin(a) * 0.42);
-      orbGroup.add(orb);
-    }
-    root.add(orbGroup);
-    orbiters.push(orbGroup);
-  } else if (petCfg.id === 'bee') {
-    // ── 糖果小蜜蜂：圆胖条纹蜜蜂 + 笑脸 + 弹性触角 + 半透明彩虹双翼 + 小尾针 ──
-    const body = new THREE.Mesh(new THREE.SphereGeometry(0.24, 16, 14), toonMat(0xffd22b));
-    body.scale.set(0.96, 0.94, 1.24);
-    root.add(body);
-
-    // 两条饱满黑条纹
-    const stripeMat = toonMat(0x2b2d42);
-    [-0.01, 0.13].forEach((sz, idx) => {
-      const r = idx === 0 ? 0.228 : 0.195;
-      const stripe = new THREE.Mesh(new THREE.TorusGeometry(r, 0.036, 8, 20), stripeMat);
-      stripe.position.z = sz;
-      root.add(stripe);
-    });
-
-    // 小尾针
-    const stinger = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.11, 8), stripeMat);
-    stinger.rotation.x = Math.PI / 2;
-    stinger.position.set(0, -0.02, 0.32);
-    root.add(stinger);
-
-    // 脸朝 -Z
-    addCuteFace(root, { y: 0.02, z: -0.26, eyeX: 0.088, eyeR: 0.038 });
-
-    // 两根可爱的弹性触角
-    [-1, 1].forEach((s) => {
-      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.14, 6), stripeMat);
-      stem.position.set(s * 0.07, 0.24, -0.14);
-      stem.rotation.z = -s * 0.32;
-      stem.rotation.x = -0.25;
-      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.034, 8, 8), toonMat(0xff6b8b, { emissive: 0xff6b8b, emissiveIntensity: 0.2 }));
-      tip.position.set(s * 0.11, 0.31, -0.17);
-      root.add(stem, tip);
-    });
-
-    // 半透明发光双翼（前大后小）
-    const wingMat = new THREE.MeshStandardMaterial({
-      color: 0xe6faff,
-      emissive: 0x72efdd,
-      emissiveIntensity: 0.25,
-      transparent: true,
-      opacity: 0.78,
-      roughness: 0.15,
-    });
-    [-1, 1].forEach((s) => {
-      const wPivot = new THREE.Group();
-      wPivot.position.set(s * 0.14, 0.15, 0.02);
-      const wMain = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), wingMat);
-      wMain.scale.set(1.35, 0.22, 0.82);
-      wMain.position.set(s * 0.16, 0.04, 0);
-      const wSub = new THREE.Mesh(new THREE.SphereGeometry(0.10, 8, 8), wingMat);
-      wSub.scale.set(1.15, 0.2, 0.75);
-      wSub.position.set(s * 0.12, 0.01, 0.12);
-      wPivot.add(wMain, wSub);
-      root.add(wPivot);
-      wings.push({ mesh: wPivot, side: s, speed: 32, amp: 0.65 });
-    });
-  } else if (petCfg.id === 'dragon') {
-    // ── 迷你小飞龙：完整萌龙（圆龙头 + 小弯角 + 浅色肚皮 + 背鳍 + 龙翼 + 摆尾 + 喷火） ──
-    const scaleMat = toonMat(0x38e4f5, { emissive: 0x22c7e8, emissiveIntensity: 0.14 });
-    const bellyMat = toonMat(0xfff5c0);
-    const accentMat = toonMat(0xa855f7, { emissive: 0x9333ea, emissiveIntensity: 0.18 });
-
-    // 圆胖龙身 + 浅黄小肚皮
-    const torso = new THREE.Mesh(new THREE.SphereGeometry(0.21, 14, 12), scaleMat);
-    torso.scale.set(0.95, 0.92, 1.25);
-    torso.position.set(0, -0.04, 0.08);
-    const belly = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), bellyMat);
-    belly.scale.set(0.92, 0.85, 1.05);
-    belly.position.set(0, -0.08, 0.02);
-    root.add(torso, belly);
-
-    // 萌萌大龙头（朝 -Z）
-    const head = new THREE.Group();
-    head.position.set(0, 0.14, -0.16);
-    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.19, 14, 12), scaleMat);
-    skull.scale.set(1.04, 0.95, 1.08);
-    const snout = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 10), scaleMat);
-    snout.scale.set(1.15, 0.75, 0.95);
-    snout.position.set(0, -0.05, -0.14);
-    head.add(skull, snout);
-    addCuteFace(head, { y: 0.03, z: -0.175, eyeX: 0.085, eyeR: 0.038, smile: false });
-
-    // 一对小金色龙角 + 小尖耳
-    const hornMat = toonMat(0xffd166);
-    [-1, 1].forEach((s) => {
-      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.13, 8), hornMat);
-      horn.position.set(s * 0.085, 0.19, 0.02);
-      horn.rotation.z = -s * 0.35;
-      horn.rotation.x = 0.25;
-      const ear = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.09, 6), accentMat);
-      ear.position.set(s * 0.17, 0.07, 0.05);
-      ear.rotation.z = -s * 1.1;
-      head.add(horn, ear);
-    });
-    root.add(head);
-
-    // 背部紫色小锯齿鳍
-    [0, 0.11, 0.22].forEach((sz, i) => {
-      const fin = new THREE.Mesh(new THREE.ConeGeometry(0.042, 0.095 - i * 0.015, 6), accentMat);
-      fin.position.set(0, 0.15 - i * 0.02, sz);
-      fin.rotation.x = 0.35;
-      root.add(fin);
-    });
-
-    // 小脚丫
-    [-1, 1].forEach((s) => {
-      const foot = new THREE.Mesh(new THREE.SphereGeometry(0.058, 8, 8), scaleMat);
-      foot.position.set(s * 0.11, -0.21, 0.06);
-      root.add(foot);
-    });
-
-    // 紫色扇动龙翼
-    [-1, 1].forEach((s) => {
-      const wPivot = new THREE.Group();
-      wPivot.position.set(s * 0.15, 0.05, 0.06);
-      const wing = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.36, 4), accentMat);
-      wing.scale.set(0.32, 1, 1.15);
-      wing.rotation.z = -s * 1.25;
-      wing.position.set(s * 0.16, 0.06, 0.02);
-      wPivot.add(wing);
-      root.add(wPivot);
-      wings.push({ mesh: wPivot, side: s, speed: 18, amp: 0.55 });
-    });
-
-    // 摇摆龙尾 + 爱心紫色尾尖
-    tail = new THREE.Group();
-    tail.position.set(0, -0.05, 0.28);
-    const tSeg = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.32, 8), scaleMat);
-    tSeg.rotation.x = Math.PI / 2 + 0.15;
-    tSeg.position.set(0, 0.02, 0.14);
-    const tTip = new THREE.Mesh(new THREE.OctahedronGeometry(0.068, 0), accentMat);
-    tTip.position.set(0, 0.05, 0.30);
-    tail.add(tSeg, tTip);
-    root.add(tail);
-
-    // 冲刺/Fever 时嘴前喷出可爱彩虹小火苗
-    flame = new THREE.Mesh(
-      new THREE.ConeGeometry(0.065, 0.22, 8),
-      new THREE.MeshBasicMaterial({ color: 0xff9f1c, transparent: true, opacity: 0.9 }),
-    );
-    flame.rotation.x = -Math.PI / 2;
-    flame.position.set(0, 0.07, -0.42);
-    flame.visible = false;
-    root.add(flame);
-  } else if (petCfg.id === 'unicorn') {
-    // ── 彩虹独角兽：奶白小飞马 + 金色螺旋独角 + 七彩鬃毛 + 天使羽翼 ──
-    const bodyMat = toonMat(0xffffff);
-    const hoofMat = toonMat(0xff85b3);
-    const body = new THREE.Mesh(new THREE.SphereGeometry(0.20, 14, 12), bodyMat);
-    body.scale.set(0.9, 0.92, 1.25);
-    body.position.set(0, -0.04, 0.08);
-    root.add(body);
-
-    const head = new THREE.Group();
-    head.position.set(0, 0.15, -0.15);
-    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.18, 14, 12), bodyMat);
-    const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.105, 10, 10), toonMat(0xffe5f0));
-    muzzle.scale.set(1.1, 0.85, 0.95);
-    muzzle.position.set(0, -0.055, -0.13);
-    head.add(skull, muzzle);
-    addCuteFace(head, { y: 0.03, z: -0.165, eyeX: 0.08, eyeR: 0.037, smile: false });
-
-    // 发光金色独角
-    const horn = new THREE.Mesh(
-      new THREE.ConeGeometry(0.038, 0.21, 10),
-      glossMat(0xffd166, { emissive: 0xffb703, emissiveIntensity: 0.45 }),
-    );
-    horn.position.set(0, 0.22, -0.08);
-    horn.rotation.x = -0.35;
-    head.add(horn);
-
-    // 双尖耳
-    [-1, 1].forEach((s) => {
-      const ear = new THREE.Mesh(new THREE.ConeGeometry(0.042, 0.11, 8), bodyMat);
-      ear.position.set(s * 0.105, 0.17, 0.02);
-      ear.rotation.z = -s * 0.35;
-      head.add(ear);
-    });
-
-    // 七彩小鬃毛球
-    [0xff595e, 0xffd166, 0x4cd964, 0x4cc9f0, 0xa855f7].forEach((col, i) => {
-      const puff = new THREE.Mesh(new THREE.SphereGeometry(0.062, 8, 8), toonMat(col));
-      puff.position.set(0, 0.14 - i * 0.055, 0.12 + i * 0.04);
-      head.add(puff);
-    });
-    root.add(head);
-
-    // 4 只粉蹄小脚
-    [[-0.09, -0.02], [0.09, -0.02], [-0.09, 0.18], [0.09, 0.18]].forEach(([fx, fz]) => {
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.13, 8), hoofMat);
-      leg.position.set(fx, -0.21, fz);
-      root.add(leg);
-    });
-
-    // 奶白天使羽翼
-    [-1, 1].forEach((s) => {
-      const wPivot = new THREE.Group();
-      wPivot.position.set(s * 0.15, 0.04, 0.06);
-      const featherA = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8), toonMat(0xfff5fa, { emissive: 0xffd6e7, emissiveIntensity: 0.2 }));
-      featherA.scale.set(1.4, 0.24, 0.72);
-      featherA.position.set(s * 0.15, 0.05, 0);
-      wPivot.add(featherA);
-      root.add(wPivot);
-      wings.push({ mesh: wPivot, side: s, speed: 20, amp: 0.58 });
-    });
-
-    // 彩虹蓬松尾巴
-    tail = new THREE.Group();
-    tail.position.set(0, -0.02, 0.30);
-    [0xff85b3, 0xffe66d, 0x72efdd].forEach((col, i) => {
-      const tPuff = new THREE.Mesh(new THREE.SphereGeometry(0.075 - i * 0.01, 8, 8), toonMat(col));
-      tPuff.position.set(0, -i * 0.03, 0.04 + i * 0.075);
-      tail.add(tPuff);
-    });
-    root.add(tail);
-  } else if (petCfg.id === 'cloud') {
-    // ── 软糖云宝宝：多层蓬松白云 + 笑眼腮红 + 头顶迷你彩虹桥 + 环绕小金星 ──
-    const cloudMat = toonMat(0xffffff, { emissive: 0xdff6ff, emissiveIntensity: 0.22 });
-    const puffs = [
-      [0, 0.02, 0, 0.23],
-      [-0.17, -0.03, 0.02, 0.17],
-      [0.17, -0.03, 0.02, 0.17],
-      [-0.08, 0.13, 0.03, 0.15],
-      [0.10, 0.12, 0.03, 0.14],
-    ];
-    puffs.forEach(([x, y, z, r]) => {
-      const m = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), cloudMat);
-      m.position.set(x, y, z);
-      root.add(m);
-    });
-    addCuteFace(root, { y: -0.01, z: -0.22, eyeX: 0.085, eyeR: 0.036 });
-
-    // 头顶迷你小彩虹桥
-    [0xff595e, 0xffd166, 0x4cd964, 0x38b6ff].forEach((col, i) => {
-      const arc = new THREE.Mesh(
-        new THREE.TorusGeometry(0.22 - i * 0.026, 0.015, 6, 18, Math.PI),
-        toonMat(col, { emissive: col, emissiveIntensity: 0.25 }),
-      );
-      arc.position.set(0, 0.18, 0.02);
-      root.add(arc);
-    });
-
-    // 下方漂浮 2 颗小星星
-    const orbGroup = new THREE.Group();
-    [-1, 1].forEach((s) => {
-      const st = new THREE.Mesh(new THREE.OctahedronGeometry(0.055, 0), new THREE.MeshBasicMaterial({ color: 0xffe66d }));
-      st.position.set(s * 0.26, -0.24, 0);
-      orbGroup.add(st);
-    });
-    root.add(orbGroup);
-    orbiters.push(orbGroup);
-  } else {
-    // ── 波波星际机器人（robo）：Pixar/Astro 风格流线白瓷机甲 + 曲面LED笑脸屏 + 能量胸核 + 悬浮翼臂 + 双离子推进 ──
-    const shellMat = glossMat(0xf4f8ff, { roughness: 0.16, metalness: 0.22 });
-    const cyanMat = glossMat(0x38b6ff, { emissive: 0x00bbf9, emissiveIntensity: 0.25, roughness: 0.18 });
-    const goldMat = glossMat(0xffd166, { emissive: 0xffb703, emissiveIntensity: 0.22, metalness: 0.35, roughness: 0.2 });
-    const visorMat = glossMat(0x11182c, { roughness: 0.08, metalness: 0.25 });
-    const ledMat = new THREE.MeshBasicMaterial({ color: 0x5ef2ff });
-
-    // 圆润高光头部（略宽胶囊轮廓）
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.21, 18, 16), shellMat);
-    head.scale.set(1.12, 0.94, 0.98);
-    head.position.set(0, 0.09, 0);
-    root.add(head);
-
-    // 顶部青蓝流线盔顶饰条
-    const crest = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.045, 0.26), cyanMat);
-    crest.position.set(0, 0.275, 0.01);
-    root.add(crest);
-
-    // 曲面黑曜石电子面罩（朝 -Z）
-    const screen = new THREE.Mesh(new THREE.SphereGeometry(0.185, 16, 14), visorMat);
-    screen.scale.set(1.06, 0.72, 0.52);
-    screen.position.set(0, 0.08, -0.125);
-    root.add(screen);
-
-    // 发光电子青色月牙笑眼 + 粉红像素腮红 + 微笑弧线
-    [-0.072, 0.072].forEach((ex) => {
-      const ledEye = new THREE.Mesh(new THREE.TorusGeometry(0.034, 0.011, 8, 14, Math.PI), ledMat);
-      ledEye.position.set(ex, 0.098, -0.22);
-      root.add(ledEye);
-      const cheek = new THREE.Mesh(
-        new THREE.SphereGeometry(0.018, 8, 8),
-        new THREE.MeshBasicMaterial({ color: 0xff70a6 }),
-      );
-      cheek.scale.set(1.3, 0.65, 0.4);
-      cheek.position.set(ex * 1.48, 0.055, -0.205);
-      root.add(cheek);
-    });
-    const smile = new THREE.Mesh(new THREE.TorusGeometry(0.024, 0.008, 6, 12, Math.PI), ledMat);
-    smile.rotation.z = Math.PI;
-    smile.position.set(0, 0.052, -0.22);
-    root.add(smile);
-
-    // 两侧金色耳机护罩 + 双光感天线
-    [-1, 1].forEach((s) => {
-      const earRim = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.045, 14), goldMat);
-      earRim.rotation.z = Math.PI / 2;
-      earRim.position.set(s * 0.23, 0.09, 0);
-      const earCore = new THREE.Mesh(new THREE.SphereGeometry(0.036, 10, 8), ledMat);
-      earCore.position.set(s * 0.252, 0.09, 0);
-      root.add(earRim, earCore);
-    });
-
-    // 头顶双雷达小天线（随飞行旋转）
-    antenna = new THREE.Group();
-    antenna.position.set(0, 0.29, 0);
-    [-0.06, 0.06].forEach((ax) => {
-      const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.015, 0.12, 8), shellMat);
-      rod.position.set(ax, 0.055, 0);
-      rod.rotation.z = -ax * 2.4;
-      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.028, 10, 10), new THREE.MeshBasicMaterial({ color: 0x5ef2ff }));
-      bulb.position.set(ax * 1.35, 0.12, 0);
-      antenna.add(rod, bulb);
-    });
-    root.add(antenna);
-
-    // 精致流线小机甲躯干 + 胸口发光弧光反应堆
-    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.095, 0.22, 16), shellMat);
-    torso.position.set(0, -0.15, 0.01);
-    root.add(torso);
-    const chestCollar = new THREE.Mesh(new THREE.TorusGeometry(0.138, 0.024, 8, 18), cyanMat);
-    chestCollar.rotation.x = Math.PI / 2;
-    chestCollar.position.set(0, -0.055, 0.01);
-    root.add(chestCollar);
-    const core = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.044, 0),
-      new THREE.MeshBasicMaterial({ color: 0x5ef2ff }),
-    );
-    core.position.set(0, -0.14, -0.125);
-    root.add(core);
-
-    // 两侧悬浮机械翼臂（像小翅膀一样灵动摆动！）
-    [-1, 1].forEach((s) => {
-      const wPivot = new THREE.Group();
-      wPivot.position.set(s * 0.16, -0.11, 0.01);
-      const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.042, 0.12, 8, 10), shellMat);
-      arm.rotation.z = -s * 0.65;
-      arm.position.set(s * 0.08, -0.02, 0);
-      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.036, 8, 8), cyanMat);
-      tip.position.set(s * 0.15, -0.06, 0);
-      wPivot.add(arm, tip);
-      root.add(wPivot);
-      wings.push({ mesh: wPivot, side: s, speed: 12, amp: 0.35 });
-    });
-
-    // 底部离子推进喷口 + 旋转全息能量环
-    const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.05, 0.06, 12), visorMat);
-    nozzle.position.set(0, -0.27, 0.01);
-    root.add(nozzle);
-
-    const hoverRing = new THREE.Mesh(
-      new THREE.TorusGeometry(0.21, 0.022, 8, 24),
-      new THREE.MeshBasicMaterial({ color: 0x5ef2ff, transparent: true, opacity: 0.88 }),
-    );
-    hoverRing.rotation.x = Math.PI / 2;
-    hoverRing.position.y = -0.31;
-    root.add(hoverRing);
-    orbiters.push(hoverRing);
-
-    flame = new THREE.Mesh(
-      new THREE.ConeGeometry(0.068, 0.24, 10),
-      new THREE.MeshBasicMaterial({ color: 0x5ef2ff, transparent: true, opacity: 0.9 }),
-    );
-    flame.rotation.x = Math.PI;
-    flame.position.set(0, -0.38, 0.01);
-    flame.visible = false;
-    root.add(flame);
+function addFace(pet, surface, eyeX, y, r, iris, mouth = true) {
+  const parent = surface.parent;
+  const depth = faceDepth(surface);
+  const glass = studioMat(0xffffff, {
+    vertexColors: true, roughness: 0.18, metalness: 0,
+    envMap: getStudioEnvMap(), envMapIntensity: 0.28,
+  });
+  // 球极朝 -Z，用同一网格的纬圈画出深色瞳孔、下亮上暗的虹膜与外缘。
+  const tint = new THREE.Color(iris);
+  const pupil = paint(new THREE.SphereGeometry(1, 16, 12).rotateX(-Math.PI / 2), (x, h, z) => {
+    if (z < -0.78 || z > -0.18) return 0x17172c;
+    return tint.clone().multiplyScalar(0.12 + 0.6 * Math.max(0, -h));
+  }).scale(r, r * 1.16, r * 0.56);
+  const shine = basic(0xfffdf9);
+  const lights = mergeGeometries([
+    oval(0.25, 0.3, 0.11, 0.28, 0.4, -0.49, 8),
+    oval(0.115, 0.115, 0.075, -0.32, -0.38, -0.49, 6),
+  ]).scale(r, r, r);
+  const cheeks = [];
+  for (const s of sides) {
+    const x = s * eyeX;
+    const eye = pivot(parent, x, y, depth(x, y) - 0.002);
+    eye.rotation.y = -Math.atan((depth(x + 0.005, y) - depth(x - 0.005, y)) / 0.01) * 0.8;
+    add(eye, glass, pupil);
+    add(eye, shine, lights);
+    pet.blinkEyes.push(eye);
+    const cx = x + s * r * 0.97;
+    const cy = y - 1.14 * r;
+    const yaw = -Math.atan((depth(cx + 0.005, cy) - depth(cx - 0.005, cy)) / 0.01);
+    cheeks.push(oval(r * 0.83, r * 0.4, r * 0.21, 0, 0, 0, 10)
+      .rotateY(yaw).translate(cx, cy, depth(cx, cy)));
   }
+  add(parent, studioMat(0xff8e9a, { roughness: 0.64 }), ...cheeks);
+  if (mouth) smile(parent, depth, y - r * 1.45, r * 0.8, basic(0x542c42));
+}
 
-  return { root, wings, tail, orbiters, aura, flame, antenna, id: petCfg.id };
+function wingPair(pet, x, y, z, speed, amp, build) {
+  for (const side of sides) {
+    const mesh = pivot(pet.root, side * x, y, z);
+    // 镜像在局部空间完成，动画仍按原来的 side 绕 Z 轴扇动。
+    mesh.scale.x = side;
+    mesh.rotation.z = side * 0.35;
+    build(mesh);
+    pet.wings.push({ mesh, side, speed, amp });
+  }
+}
+
+function star(pet, cfg) {
+  // 双面鼓起的星体，星尖和凹口都保持连续的曲面。
+  const body = new THREE.SphereGeometry(1, 50, 14).rotateX(-Math.PI / 2);
+  const p = body.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const wave = Math.sin(5 * Math.atan2(y, x));
+    const radius = 0.222 + (0.076 * wave + 0.021 * wave * wave) * (1 - z * z);
+    p.setXYZ(i, radius * x, radius * y, 0.129 * z);
+  }
+  body.computeVertexNormals();
+  const sun = add(pet.root, studioMat(cfg.color, {
+    roughness: 0.3, emissive: 0xffa314, emissiveIntensity: 0.25, vertexColors: true,
+  }), paint(body, (x, y) => y < -0.08 ? 0xffbd83 : 0xffffff));
+  addFace(pet, sun, 0.071, 0.013, 0.036, 0x9860bc);
+
+  const crown = pivot(pet.root, 0, 0.27, 0);
+  crown.rotation.z = -0.12;
+  const band = new THREE.CylinderGeometry(0.088, 0.065, 0.07, 30, 2);
+  const bp = band.attributes.position;
+  for (let i = 0; i < bp.count; i++) {
+    const x = bp.getX(i), z = bp.getZ(i);
+    if (bp.getY(i) > 0 && x * x + z * z > 0.001) {
+      bp.setY(i, 0.042 + 0.055 * Math.pow(Math.cos(3 * Math.atan2(x, z)), 4));
+    }
+  }
+  band.computeVertexNormals();
+  add(crown, studioMat(0xffbc39, { metalness: 0.5, roughness: 0.26 }), band);
+  add(crown, studioMat(0xf64173, { roughness: 0.2 }), oval(0.021, 0.026, 0.015, 0, 0.01, -0.077));
+  const dust = pivot(pet.root, 0, 0, 0);
+  [0xfff9de, 0x72efdd, 0xff85b3].forEach((color, i) => {
+    const a = tau * i / 3;
+    add(dust, basic(color), new THREE.OctahedronGeometry(0.048)
+      .scale(0.72, 1.18, 0.72).translate(Math.cos(a) * 0.42, Math.sin(2 * a) * 0.1, Math.sin(a) * 0.42));
+  });
+  pet.orbiters.push(dust);
+}
+
+// 水滴形翼片：收根、拱起再向后掠，前后两端不会呈现球状切面。
+function plume(span, chord, lift, sweep, thickness) {
+  const geo = new THREE.SphereGeometry(1, 10, 8).rotateZ(-Math.PI / 2);
+  const p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const t = (p.getX(i) + 1) / 2;
+    p.setXYZ(i, span * t, p.getY(i) * thickness + lift * Math.sin(t * 1.9),
+      p.getZ(i) * chord * (0.52 + 0.65 * t) + sweep * t * t);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function bee(pet, cfg) {
+  // 条纹和绒面共用同一腹部，尾端自然收尖，不再套两只硬圆环。
+  const body = new THREE.SphereGeometry(1, 22, 32).rotateX(Math.PI / 2);
+  const p = body.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const z = p.getZ(i), width = 1 - 0.17 * z;
+    p.setXYZ(i, p.getX(i) * 0.236 * width, p.getY(i) * 0.226 * width - 0.022 * z, z * 0.3);
+  }
+  body.computeVertexNormals();
+  const fuzz = add(pet.root, plush(0xffffff, { vertexColors: true }), paint(body, (x, y, z) =>
+    (z > -0.055 && z < 0.044) || (z > 0.112 && z < 0.196) ? cfg.accent : cfg.color));
+  addFace(pet, fuzz, 0.091, 0.039, 0.041, 0xba6f43);
+  const feelers = sides.map(s => tube([
+    [s * 0.063, 0.169, -0.148], [s * 0.075, 0.268, -0.155], [s * 0.129, 0.315, -0.19],
+  ], t => 0.014 - t * 0.006));
+  add(pet.root, studioMat(cfg.accent), ...feelers,
+    tube([[0, -0.014, 0.258], [0, -0.023, 0.32], [0, -0.008, 0.38]], t => 0.05 * (1 - t)));
+  add(pet.root, studioMat(0xff7180, { roughness: 0.27 }),
+    ...sides.map(s => oval(0.033, 0.03, 0.03, s * 0.129, 0.315, -0.19, 10)));
+  const wing = studioMat(0xc1f6ff, {
+    transparent: true, opacity: 0.76, depthWrite: false, roughness: 0.22,
+    emissive: 0x80d8f7, emissiveIntensity: 0.2, vertexColors: true,
+  });
+  wingPair(pet, 0.116, 0.159, -0.004, 32, 0.65, group => {
+    const main = plume(0.401, 0.124, 0.048, -0.022, 0.024);
+    const rear = plume(0.294, 0.083, 0.016, 0.16, 0.019).translate(0, 0, 0.05);
+    const opal = (x, y, z, u, v) => v > 0.65 ? 0xffffff : 0x91c6ff;
+    add(group, wing, paint(main, opal), paint(rear, opal));
+  });
+}
+
+// 小片错行叠鳞，只在龙身上使用一张可复用的灰度高度图。
+let scaleTex;
+function scaleBump() {
+  if (scaleTex) return scaleTex;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#aaa';
+  ctx.fillRect(0, 0, 64, 64);
+  ctx.lineWidth = 3;
+  for (let row = -1; row <= 2; row++) {
+    for (let col = -1; col < 3; col++) {
+      const x = col * 32 + (row % 2) * 16;
+      for (const [offset, shade] of [[0, '#dadada'], [3, '#666']]) {
+        ctx.strokeStyle = shade;
+        ctx.beginPath();
+        ctx.arc(x, row * 32 + offset, 16, 0, Math.PI);
+        ctx.stroke();
+      }
+    }
+  }
+  scaleTex = new THREE.CanvasTexture(canvas);
+  scaleTex.wrapS = scaleTex.wrapT = THREE.RepeatWrapping;
+  scaleTex.repeat.set(10, 5);
+  return scaleTex;
+}
+
+// 角质由根部蜂蜜色渐变到象牙尖，独角沿 UV 环向刻出螺纹。
+function horn(points, radius, spiral = false) {
+  const geo = tube(points, t => radius * (1 - t) ** 0.78, spiral ? 24 : 10, 10);
+  if (spiral) {
+    const { position, normal, uv } = geo.attributes;
+    const v = new THREE.Vector3(), n = new THREE.Vector3();
+    for (let i = 0; i < position.count; i++) {
+      const t = uv.getY(i);
+      const ridge = Math.cos(tau * (uv.getX(i) + t * 4));
+      v.fromBufferAttribute(position, i).addScaledVector(n.fromBufferAttribute(normal, i),
+        0.1 * radius * ridge * Math.sin(Math.PI * t));
+      position.setXYZ(i, v.x, v.y, v.z);
+    }
+    geo.computeVertexNormals();
+  }
+  const base = new THREE.Color(0xe79735), tip = new THREE.Color(0xfff4c5);
+  return paint(geo, (x, y, z, u, t) => {
+    const ridge = spiral ? Math.cos(tau * (u + t * 4)) : 0;
+    return base.clone().lerp(tip, Math.min(1, t + 0.14)).multiplyScalar(1 + 0.2 * ridge);
+  });
+}
+
+function flyingFoalOrDragon(pet, cfg, dragon) {
+  const hide = dragon
+    ? studioMat(0x45ddea, { roughness: 0.39, bumpMap: scaleBump(), bumpScale: 0.006 })
+    : plush(0xfffaf5);
+  const keratin = studioMat(0xffffff, { roughness: 0.29, metalness: 0.18, vertexColors: true });
+  const body = createLoftedSpine([
+    { pos: [0, -0.226, 0.07], rx: 0.056, rz: 0.075 },
+    { pos: [0, -0.195, 0.083], rx: 0.126, rz: 0.158 },
+    { pos: [0, -0.127, 0.085], rx: 0.175, rz: 0.219 },
+    { pos: [0, -0.044, 0.08], rx: 0.191, rz: 0.249 },
+    { pos: [0, 0.043, 0.07], rx: 0.175, rz: 0.231 },
+    { pos: [0, 0.108, 0.017], rx: 0.143, rz: 0.177 },
+    { pos: [0, 0.151, -0.059], rx: 0.105, rz: 0.102 },
+    { pos: [0, 0.18, -0.09], rx: 0.076, rz: 0.068 },
+  ], 18);
+  add(pet.root, hide, body);
+  const head = pivot(pet.root, 0, 0.147, -0.155);
+  const skull = add(head, hide, createSculptedHead({
+    rx: dragon ? 0.204 : 0.187, ry: 0.183, rz: dragon ? 0.203 : 0.186, segU: 24, segV: 16,
+    deform(pt) {
+      pt.x *= 1 - 0.09 * pt.ny - 0.16 * pt.ny ** 2;
+      pt.z += 0.022 * pt.ny;
+    },
+  }));
+  addFace(pet, skull, dragon ? 0.091 : 0.084, 0.034, 0.038, dragon ? 0x36e4aa : 0x8361ee, false);
+  const nose = add(head, dragon ? studioMat(0x7dedda) : plush(0xffdae3),
+    oval(0.116, 0.073, 0.096, 0, -0.05, -0.15, 16));
+  const depth = faceDepth(nose);
+  const ink = studioMat(dragon ? 0x206779 : 0x995263);
+  add(head, ink, ...sides.map(s => oval(0.01, 0.012, 0.006, s * 0.045, -0.034, depth(0.045, -0.034), 8)));
+  smile(head, depth, -0.08, 0.035, ink);
+
+  const inner = studioMat(dragon ? 0xb388fb : 0xff9fb6, { roughness: 0.54 });
+  for (const s of sides) {
+    const ear = pivot(head, s * (dragon ? 0.141 : 0.109), dragon ? 0.055 : 0.112, 0.013);
+    ear.userData.side = s;
+    ear.rotation.z = -s * 0.26;
+    ear.scale.x = s;
+    const outer = createLoftedSpine([
+      { pos: [0, 0, 0], rx: 0.037, rz: 0.034 },
+      { pos: [0.012, 0.054, 0.01], rx: 0.053, rz: 0.032 },
+      { pos: [0.021, 0.1, 0.023], rx: 0.035, rz: 0.021 },
+      { pos: [0.034, 0.141, 0.04], rx: 0.005, rz: 0.004 },
+    ], 12);
+    const inset = oval(0.03, 0.051, 0.012, 0, 0, 0, 10).rotateX(0.4).rotateZ(-0.21).translate(0.016, 0.068, -0.012);
+    if (dragon) {
+      outer.rotateZ(-0.61);
+      inset.rotateZ(-0.61);
+    }
+    add(ear, hide, outer);
+    add(ear, inner, inset);
+    pet.ears.push(ear);
+  }
+  pet.tail = pivot(pet.root, 0, -0.022, 0.273);
+  if (dragon) {
+    add(head, keratin, ...sides.map(s => horn([
+      [s * 0.073, 0.126, 0.007], [s * 0.105, 0.208, 0.036], [s * 0.111, 0.259, 0.1],
+    ], 0.043)));
+    dragonBody(pet, cfg, hide);
+  } else {
+    add(head, keratin, horn([[0, 0.121, -0.069], [0, 0.218, -0.107], [0, 0.322, -0.134]], 0.043, true));
+    unicornBody(pet, cfg, hide);
+  }
+}
+
+function dragonBody(pet, cfg, hide) {
+  const violet = studioMat(cfg.accent, { roughness: 0.38 });
+  const cream = studioMat(0xffefbc, { roughness: 0.51 });
+  add(pet.root, cream, oval(0.148, 0.15, 0.153, 0, -0.084, -0.029, 16));
+  add(pet.root, hide, ...sides.map(s => oval(0.056, 0.061, 0.082, s * 0.113, -0.197, 0.05)));
+  const fins = [0.028, 0.128, 0.22].map((z, i) => {
+    const h = 0.133 - 0.013 * i * i;
+    return tube([[0, h - 0.018, z], [0, h + 0.049, z + 0.025], [0, h + 0.078, z + 0.071]],
+      t => [0.026 * (1 - t * t), 0.056 * (1 - t * t)]);
+  });
+  add(pet.root, violet, ...fins);
+  add(pet.tail, hide, tube([[0, -0.019, -0.038], [0, -0.034, 0.082], [0, -0.014, 0.204], [0, 0.07, 0.292]],
+    t => 0.088 * (1 - t) ** 1.2 + 0.017, 14, 10));
+  add(pet.tail, violet, tube([[0, 0.044, 0.27], [0, 0.092, 0.302], [0, 0.138, 0.336]],
+    t => [0.054 * Math.sin(Math.PI * t) + 0.004, 0.018 * Math.sin(Math.PI * t)]));
+
+  // 弧形翼梁与扇面共用前缘曲线；后缘分三段内收，形成柔软的翼膜。
+  const membrane = studioMat(0xffffff, { side: THREE.DoubleSide, vertexColors: true, roughness: 0.48 });
+  wingPair(pet, 0.138, 0.043, 0.048, 18, 0.55, group => {
+    const web = new THREE.PlaneGeometry(1, 1, 18, 5);
+    const { uv, position } = web.attributes;
+    const edge = t => [0.365 * t, 0.109 * Math.sin(t * 2.65), -0.081 * Math.sin(Math.PI * t) + 0.103 * t * t];
+    for (let i = 0; i < position.count; i++) {
+      const t = uv.getX(i), v = uv.getY(i);
+      const [x, y, z] = edge(t);
+      const chord = (0.218 + 0.077 * Math.sin(Math.PI * t) - 0.06 * Math.abs(Math.sin(3 * Math.PI * t))) * (1 - t ** 5);
+      position.setXYZ(i, x, y - 0.107 * v * (1 - t) + 0.028 * Math.sin(Math.PI * v) * (1 - t), z + chord * v);
+    }
+    web.computeVertexNormals();
+    add(group, membrane, paint(web, (x, y, z, u, v) => new THREE.Color(0x9451d8).lerp(new THREE.Color(0xf1acfa), v)));
+    add(group, violet, tube([0, 0.25, 0.5, 0.75, 1].map(edge), t => 0.023 * (1 - t) + 0.004, 12));
+  });
+  pet.flame = add(pet.root, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9 }),
+    paint(tube([[0, 0, 0], [0.008, 0.084, 0], [-0.016, 0.151, 0], [0, 0.212, 0]],
+      t => 0.054 * Math.sin(Math.PI * t) + 0.022 * (1 - t), 12),
+    (x, y) => y < 0.07 ? 0xfff291 : y < 0.14 ? 0xff9854 : 0xff508f));
+  pet.flame.position.set(0, 0.067, -0.388);
+  pet.flame.rotation.x = -Math.PI / 2;
+  pet.flame.visible = false;
+}
+
+function unicornBody(pet, cfg, hide) {
+  const silk = plush(0xffffff, { vertexColors: true, roughness: 0.44 });
+  const colors = [0xff78a0, 0xffcc63, 0x72e5ce, 0x61baff, 0xac80f4];
+  const lock = (points, r, color) => paint(tube(points,
+    t => r * (0.61 + 0.58 * Math.sin(t * Math.PI)) * (1 - t ** 3), 8, 7), () => color);
+  const mane = colors.map((color, i) => {
+    const y = 0.291 - i * 0.043, z = -0.097 + i * 0.051;
+    return lock([[0, y - 0.018, z], [0, y + 0.028, z + 0.056], [0.024, y, z + 0.109], [0.042, y - 0.064, z + 0.142]], 0.052, color);
+  });
+  add(pet.root, silk, ...mane,
+    lock([[-0.07, 0.28, -0.196], [0, 0.293, -0.252], [0.088, 0.256, -0.276], [0.131, 0.222, -0.25]], 0.035, colors[0]));
+  add(pet.tail, silk, ...[0, 1, 2].map(i => lock([
+    [0, 0.017, 0], [(i - 1) * 0.043, 0.055 - 0.039 * i, 0.079],
+    [(i - 1) * 0.054, 0.019 - 0.044 * i, 0.162], [0.028, -0.026 - 0.033 * i, 0.249 - i * 0.021],
+  ], 0.046, colors[i * 2])));
+  const legs = [], hooves = [];
+  for (const x of [-0.096, 0.096]) {
+    for (const s of sides) {
+      const z = 0.081 + s * 0.102;
+      legs.push(tube([[x, -0.126, z], [x, -0.196, z + s * 0.015], [x, -0.241, z + s * 0.043]],
+        t => 0.057 - 0.021 * t, 5, 8));
+      hooves.push(oval(0.043, 0.034, 0.051, x, -0.244, z + s * 0.046, 10));
+    }
+  }
+  add(pet.root, hide, ...legs);
+  add(pet.root, studioMat(cfg.accent, { roughness: 0.31 }), ...hooves);
+  const down = plush(0xffffff, { vertexColors: true });
+  wingPair(pet, 0.138, 0.043, 0.033, 20, 0.58, group => {
+    add(group, down, ...[0, 1, 2].map(i => paint(
+      plume(0.382 - i * 0.052, 0.082, 0.098 - i * 0.044, 0.034 + i * 0.084, 0.034)
+        .translate(0, 0, 0.023 * i), () => [0xfffdfa, 0xe6efff, 0xdac9f8][i])));
+  });
+}
+
+function cloud(pet, cfg) {
+  const fleece = plush(cfg.color, { emissive: 0xc6e6ff, emissiveIntensity: 0.09, vertexColors: true });
+  const shade = (x, y) => new THREE.Color(0xaccdfd).lerp(new THREE.Color(0xffffff), THREE.MathUtils.smoothstep(y, -0.215, 0.085));
+  const cloudBody = add(pet.root, fleece, ...[
+    oval(0.228, 0.208, 0.224, 0, 0.007, -0.019, 20),
+    oval(0.163, 0.147, 0.169, -0.193, -0.022, 0.024, 14),
+    oval(0.157, 0.155, 0.167, 0.191, -0.012, 0.016, 14),
+    oval(0.148, 0.141, 0.156, -0.067, 0.133, 0.019, 14),
+    oval(0.139, 0.124, 0.133, 0.111, 0.103, 0.024, 12),
+  ].map(geo => paint(geo, shade)));
+  addFace(pet, cloudBody, 0.083, 0, 0.037, 0x347cce);
+  add(pet.root, studioMat(0xffffff, { vertexColors: true, roughness: 0.39 }),
+    ...[0xff7a85, 0xffce5f, cfg.accent, 0x65aaff].map((col, i) => paint(
+      new THREE.TorusGeometry(0.243 - i * 0.027, 0.016, 8, 24, Math.PI).translate(0, 0.117, 0.035), () => col)));
+  const dust = pivot(pet.root, 0, -0.235, 0);
+  add(dust, studioMat(0xffd34a, { emissive: 0xffb21a, emissiveIntensity: 0.28 }),
+    ...sides.map(s => new THREE.OctahedronGeometry(0.053).scale(0.72, 1.24, 0.72).translate(s * 0.26, 0, 0)));
+  pet.orbiters.push(dust);
+}
+
+// 圆角外壳和面屏共用超椭球曲率，侧面依然保留清晰轮廓。
+function capsule(rx, ry, rz, y, z) {
+  const rounded = v => Math.sign(v) * Math.abs(v) ** 0.77;
+  return createSculptedHead({ rx, ry, rz, segU: 24, segV: 16, deform(pt) {
+    pt.x = rx * rounded(pt.nx);
+    pt.y = ry * rounded(pt.ny) + y;
+    pt.z = rz * rounded(pt.nz) + z;
+  } });
+}
+
+function robot(pet, cfg) {
+  const shell = studioMat(0xeff6ff, { roughness: 0.25, metalness: 0.18 });
+  const blue = studioMat(cfg.color, { roughness: 0.26, metalness: 0.24 });
+  const gold = studioMat(cfg.accent, { roughness: 0.27, metalness: 0.48 });
+  const glass = studioMat(0x0e1732, { roughness: 0.16, envMapIntensity: 0.29 });
+  const led = basic(0x65f6ff);
+  const screen = add(pet.root, glass, capsule(0.201, 0.134, 0.101, 0.081, -0.13));
+  const depth = faceDepth(screen);
+  add(pet.root, shell, capsule(0.236, 0.195, 0.199, 0.09, 0), createLoftedSpine([
+    { pos: [0, -0.264, 0.01], rx: 0.065 }, { pos: [0, -0.241, 0.01], rx: 0.1 },
+    { pos: [0, -0.176, 0.01], rx: 0.135 }, { pos: [0, -0.115, 0.01], rx: 0.149 },
+    { pos: [0, -0.063, 0.01], rx: 0.132 },
+  ], 16));
+  add(pet.root, blue, oval(0.083, 0.038, 0.137, 0, 0.261, 0, 16),
+    new THREE.TorusGeometry(0.137, 0.019, 8, 18).rotateX(Math.PI / 2).translate(0, -0.098, 0.01));
+  for (const s of sides) {
+    const eye = pivot(pet.root, s * 0.077, 0.103, 0);
+    const curve = [-1, -0.5, 0, 0.5, 1].map(t => {
+      const x = t * 0.033, y = 0.017 - 0.026 * t * t;
+      return [x, y, depth(x + s * 0.077, y + 0.103) - 0.003];
+    });
+    add(eye, led, tube(curve, t => 0.007 + 0.005 * Math.sin(Math.PI * t), 10, 8));
+    pet.blinkEyes.push(eye);
+  }
+  smile(pet.root, depth, 0.037, 0.027, led);
+  add(pet.root, basic(0xff7f9e), ...sides.map(s => oval(0.023, 0.009, 0.006, 0, 0, 0, 8)
+    .rotateY(-s * 0.23).translate(s * 0.115, 0.06, depth(s * 0.115, 0.06) - 0.002)));
+  add(pet.root, gold, ...sides.map(s => oval(0.045, 0.075, 0.075, s * 0.221, 0.089, 0)));
+  add(pet.root, led, ...sides.map(s => oval(0.021, 0.042, 0.042, s * 0.255, 0.089, 0)),
+    oval(0.039, 0.039, 0.022, 0, -0.165, -0.125));
+  pet.antenna = pivot(pet.root, 0, 0.279, 0);
+  add(pet.antenna, shell, ...sides.map(s => tube([
+    [s * 0.042, 0, 0], [s * 0.06, 0.066, 0], [s * 0.095, 0.126, 0],
+  ], t => 0.016 - t * 0.007, 6)));
+  add(pet.antenna, led, ...sides.map(s => oval(0.028, 0.028, 0.028, s * 0.095, 0.126, 0, 8)));
+  wingPair(pet, 0.149, -0.112, 0.014, 12, 0.35, group => {
+    add(group, shell, tube([[0, 0, 0], [0.087, -0.03, 0.008], [0.151, -0.114, 0.042]],
+      t => 0.025 + 0.032 * Math.sin(Math.PI * t), 10, 10));
+    add(group, blue, oval(0.035, 0.044, 0.039, 0.143, -0.101, 0.037, 10));
+  });
+  add(pet.root, glass, new THREE.CylinderGeometry(0.078, 0.059, 0.059, 14).translate(0, -0.269, 0.01));
+  const ring = add(pet.root, basic(0x5ef2ff, 0.84), new THREE.TorusGeometry(0.201, 0.016, 8, 28));
+  ring.position.y = -0.31;
+  ring.rotation.x = Math.PI / 2;
+  pet.orbiters.push(ring);
+  pet.flame = add(pet.root, basic(0x5ef2ff, 0.9), new THREE.ConeGeometry(0.058, 0.211, 12).translate(0, 0.105, 0));
+  pet.flame.rotation.x = Math.PI;
+  pet.flame.position.set(0, -0.292, 0.01);
+  pet.flame.visible = false;
+}
+
+/** 模型朝 -Z；动画节点由 RiderRig 驱动，缩略图直接使用静止姿势。 */
+export function buildPet(petCfg) {
+  const pet = {
+    id: petCfg.id, root: new THREE.Group(), wings: [], ears: [], blinkEyes: [], orbiters: [],
+    tail: null, flame: null, antenna: null,
+  };
+  pet.aura = add(pet.root, basic(0xffe66d, 0.65), new THREE.TorusGeometry(0.42, 0.035, 8, 24));
+  pet.aura.rotation.x = Math.PI / 2;
+  pet.aura.position.y = -0.18;
+  pet.aura.visible = false;
+  switch (pet.id) {
+    case 'star': star(pet, petCfg); break;
+    case 'bee': bee(pet, petCfg); break;
+    case 'dragon': case 'unicorn': flyingFoalOrDragon(pet, petCfg, pet.id === 'dragon'); break;
+    case 'cloud': cloud(pet, petCfg); break;
+    default: robot(pet, petCfg);
+  }
+  return pet;
 }

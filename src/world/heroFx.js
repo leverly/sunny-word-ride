@@ -96,6 +96,7 @@ export function getFxGeometry(shape = 'spark') {
   // beam 的起点必须留在原点，不能居中
   if (shape !== 'beam' && g.center) g.center();
   if (g.computeBoundingSphere) g.computeBoundingSphere();
+  g.userData.sharedFx = true;
   geoCache.set(shape, g);
   return g;
 }
@@ -109,6 +110,7 @@ export function getGlowGeometry() {
   if (geoCache.has('glow')) return geoCache.get('glow');
   // 一个永远朝向镜头的方块，贴柔光贴图 → 头脑上的「光球」，加色混合后很亮
   const g = new THREE.PlaneGeometry(1, 1);
+  g.userData.sharedFx = true;
   geoCache.set('glow', g);
   return g;
 }

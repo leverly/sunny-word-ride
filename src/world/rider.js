@@ -10,6 +10,8 @@ import {
 } from './sculpt.js';
 import { buildPet as buildPalPet } from './pets.js';
 import { buildVehicle } from './vehicles.js';
+import { getWeaveBumpTex, studioMat } from './surfaces.js';
+import { bindGrip, buildCape, buildCyclingLeg } from './rideFit.js';
 import { buildHeroFlair, updateHeroFlair, getUltPose, getGlowTexture } from './heroFx.js';
 
 /**
@@ -764,7 +766,16 @@ export class RiderRig {
     this.group.add(this.bikeBody);
 
     this.petAnchor = new THREE.Group();
-    this.group.add(this.petAnchor);
+    this.groundFx = new THREE.Group();
+    this.shadowDisc = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.65, 3.1),
+      new THREE.MeshBasicMaterial({
+        color: 0x101831, map: getGlowTexture(), transparent: true, opacity: 0.46, depthWrite: false,
+      }),
+    );
+    this.shadowDisc.rotation.x = -Math.PI / 2;
+    this.shadowDisc.position.y = 0.03;
+    this.group.add(this.petAnchor, this.groundFx, this.shadowDisc);
 
     // Animation state
     this.wheelAngle = 0;
@@ -795,14 +806,7 @@ export class RiderRig {
    * 4★ 起有地面光环，5★ 再加一盏顶光。
    */
   _buildPremiumAura(tier) {
-    // 旧灯先撤掉，换人时不叠加
-    if (this.premiumLights) {
-      this.premiumLights.forEach((l) => this.bikeBody.remove(l));
-    }
-    if (this.premiumGround) {
-      this.bikeBody.remove(this.premiumGround);
-      this.premiumGround = null;
-    }
+    this.premiumGround = null;
     this.premiumLights = [];
     if (tier < 4) return;
 
@@ -839,9 +843,17 @@ export class RiderRig {
   }
 
   rebuild(equipped) {
-    // Clear existing meshes cleanly
-    while (this.bikeBody.children.length) this.bikeBody.remove(this.bikeBody.children[0]);
-    while (this.petAnchor.children.length) this.petAnchor.remove(this.petAnchor.children[0]);
+    // 只释放这一套装配的 GPU 资源。皮肤贴图及气场几何还会被商店和另一位玩家复用。
+    const owned = new Set();
+    for (const group of [this.bikeBody, this.petAnchor, this.groundFx]) {
+      group.traverse((obj) => {
+        if (obj.isMesh && !obj.geometry.userData.sharedFx) owned.add(obj.geometry);
+        if (Array.isArray(obj.material)) obj.material.forEach((mat) => owned.add(mat));
+        else if (obj.material) owned.add(obj.material);
+      });
+      group.clear();
+    }
+    for (const resource of owned) resource.dispose();
 
     const riderCfg = getRiderCfg(equipped.rider);
     const bikeCfg = getBikeCfg(equipped.bike);
@@ -1023,13 +1035,25 @@ export class RiderRig {
     }
 
     // Head
-    const { head, ears } = buildAnimalHead(riderCfg);
+    const { head, ears, eyes } = buildAnimalHead(riderCfg);
+    this.eyes = eyes || [];
     this.headBaseY = riderCfg.id === 'pikachu' ? 0.66 : riderCfg.id === 'minion' ? 0.65 : 0.78;
     const headZ = riderCfg.id === 'pikachu' ? -0.14 : riderCfg.id === 'minion' ? -0.15 : -0.16;
     head.position.set(0, this.headBaseY, headZ);
     this.headGroup = head;
     this.ears = ears;
     this.riderGroup.add(head);
+
+    // 角色正面柔光：赛道主光从后上方打来，正面（倒计时 / 商店 / 绝招特写）
+    // 只剩半球光会显得扁。跟着骑手走的小范围暖白点光，只勾亮脸、胸甲
+    // 与车把，距离衰减压到 2.4 不污染路面。
+    this.heroFill = null;
+    if (isHero) {
+      const fill = new THREE.PointLight(0xfff4e6, 0.16, 2.4, 2);
+      fill.position.set(0.04, 0.66, -0.52);
+      this.riderGroup.add(fill);
+      this.heroFill = fill;
+    }
 
     // 3D 卡通晕眩旋转小星星光环（撞栏/碰雪糕筒时在头顶出现！）
     this.dizzyRing = new THREE.Group();
@@ -1056,48 +1080,18 @@ export class RiderRig {
     // 围巾是动物骑手的造型语言，挂在这几位脖子上只会是一根横着的条子，
     // 从背后看尤其像插了一根棍子。
     this.scarfSegs = [];
-    const capeMode = isHero && h.cape != null;
-    const scarfMat = toonMat(capeMode ? h.cape : riderColors.scarf);
-    if (capeMode) {
-      // 披风挂在双肩之间、位置比围巾低：围巾挂脖子，披风挂肩胛。
-      //
-      // 每一节是「竖直往下垂的一片」，整串沿 -y 连下去，每节只错开一点点 z，
-      // 让整片贴着后背往下淌。两个坑都踩过：
-      //   · 沿 +z 往后排的水平薄片 → 得到一块从背后伸出去的红板；
-      //   · 每节窄、节间有空隙 → 侧面看是一叠分开的红色方片，不像布。
-      // 所以这里节高 0.145 而间距 0.13（互相重叠），宽度由肩到脚收窄。
-      const capePivot = new THREE.Group();
-      capePivot.position.set(0, 0.53, 0.185);
-      this.riderGroup.add(capePivot);
-      let parentCape = capePivot;
-      const SEGS = 5;
-      const isIceCape = riderCfg.id === 'elsa';
-      const capeMat = isIceCape
-        ? getElsaCapeMaterial()
-        : glossMat(h.cape, { side: THREE.DoubleSide, roughness: 0.48, metalness: 0.05 });
-      for (let i = 0; i < SEGS; i++) {
-        const segPivot = new THREE.Group();
-        segPivot.position.set(0, i === 0 ? 0 : -0.13, i === 0 ? 0 : 0.014);
-        // 越往下越窄，收成一件披风该有的梯形
-        const w = (isIceCape ? 0.44 : 0.4) - i * 0.032;
-        const segMesh = new THREE.Mesh(
-          new THREE.BoxGeometry(w, 0.16, 0.032),
-          capeMat,
-        );
-        segMesh.position.set(0, -0.08, 0);
-        segPivot.add(segMesh);
-        parentCape.add(segPivot);
-        this.scarfSegs.push(segPivot);
-        parentCape = segPivot;
-      }
-      // 领口：肩上一条横片，把披风和脖子连起来，抬头看不到「披风凭空长出来」
-      const collar = new THREE.Mesh(
-        new THREE.BoxGeometry(0.42, 0.07, 0.1),
-        toonMat(h.cape, { side: THREE.DoubleSide }),
-      );
-      collar.position.set(0, 0.55, 0.13);
-      this.riderGroup.add(collar);
+    this.cape = null;
+    if (isHero && h.cape != null) {
+      const ice = riderCfg.id === 'elsa';
+      const fabric = studioMat(h.cape, { roughness: 0.57, bumpMap: getWeaveBumpTex() });
+      this.cape = buildCape(ice ? getElsaCapeMaterial() : fabric, ice ? 0.44 : 0.40);
+      const collar = new THREE.Mesh(createTaperedTube([
+        [-0.19, 0.505, 0], [-0.12, 0.54, 0.125], [0, 0.55, 0.16],
+        [0.12, 0.54, 0.125], [0.19, 0.505, 0],
+      ], 0.038, 16, 8), fabric);
+      this.riderGroup.add(this.cape.mesh, collar);
     } else if (!isHero) {
+      const scarfMat = toonMat(riderColors.scarf);
       let parentScarf = this.riderGroup;
       for (let i = 0; i < 4; i++) {
         const segPivot = new THREE.Group();
@@ -1115,28 +1109,25 @@ export class RiderRig {
       }
     }
 
-    // Arms (animated to raise & cheer on correct answers!)
-    //
-    // 动物骑手是「两只前爪朝前伸」，圆滚滚的胶囊横着出去正好是毛茸茸的手感；
-    // 明星骑手是人，同样的姿势会像稻草人 —— 两条胳膊平举在胸前。
-    // 人形压到 0.38π（约 68°）：向前下方够车把，袖口正好落在横把上方。
-    //
-    // 手掌必须算在袖口末端，不能凭感觉给一个 z：手臂是绕 X 转的胶囊，
-    // 末端位置 = 组内位移 - 0.285·(cos θ, sin θ)。给错了就是一个
-    // 悬在车把旁边的肉球 —— 渲染图里看得很清楚。
+    // 自行车按把套位置握持；站姿和驾驶舱保留各自的手臂比例。
+    this.gripPoses = [];
     const heroLimbs = isHero ? getHeroLimbMaterials(riderCfg) : null;
     const armMat = heroLimbs ? heroLimbs.armMat : toonMat(armColor);
-    const armTilt = isHero ? Math.PI * 0.38 : Math.PI * 0.42;
+    const armTilt = Math.PI * 0.42;
 
     if (isHero) {
       // 有机微弯雕塑手臂（三角肌圆肩 → 上臂 → 自然微屈肘部 → 收细前臂 → 雕塑握把手掌）
       const shortArm = riderCfg.id === 'pikachu' || riderCfg.id === 'minion';
+      const shooterMat = riderCfg.id === 'spiderman'
+        ? studioMat(0xd9e0ec, { roughness: 0.24, metalness: 0.45 }) : null;
       const buildSculptArm = (side) => {
         const g = new THREE.Group();
         g.position.set(side * 0.225, 0.46, -0.09);
-        const pts = shortArm
-          ? [[0, 0, 0], [side * 0.05, -0.06, -0.14], [side * 0.02, -0.12, -0.30]]
-          : [[0, 0, 0], [side * 0.065, -0.10, -0.18], [side * 0.035, -0.16, -0.36], [side * 0.015, -0.19, -0.49]];
+        const pts = vehicle.grips
+          ? [[0, 0, 0], [side * 0.10, -0.19, -0.21], [side * 0.105, -0.245, -0.39], [side * 0.095, -0.27, -0.55]]
+          : shortArm
+            ? [[0, 0, 0], [side * 0.05, -0.06, -0.14], [side * 0.02, -0.12, -0.30]]
+            : [[0, 0, 0], [side * 0.065, -0.10, -0.18], [side * 0.035, -0.16, -0.36], [side * 0.015, -0.19, -0.49]];
         const radFn = shortArm
           ? (t) => 0.068 * (1 - 0.22 * t)
           : (t) => 0.068 * (1 - 0.30 * t) + 0.008 * Math.sin(t * Math.PI);
@@ -1148,6 +1139,17 @@ export class RiderRig {
         const hand = createSculptedHand(heroLimbs.handMat, side, shortArm ? 0.92 : 1.0);
         hand.position.set(end[0], end[1], end[2] - 0.02);
         g.add(hand);
+        if (shooterMat) {
+          const band = new THREE.Mesh(new THREE.TorusGeometry(0.056, 0.012, 10, 22), shooterMat);
+          if (vehicle.grips) band.position.set(side * 0.10, -0.26, -0.49);
+          else band.position.set(side * 0.030, -0.171, -0.412);
+          band.rotation.x = Math.PI - 0.22;
+          g.add(band);
+        }
+        if (vehicle.grips) {
+          const grip = vehicle.grips[side < 0 ? 0 : 1];
+          this.gripPoses.push(bindGrip(g, hand, grip, this.riderGroup));
+        }
         return g;
       };
       this.armL = buildSculptArm(-1);
@@ -1190,7 +1192,12 @@ export class RiderRig {
       this.riderGroup.add(pelvis);
     }
 
-    if (isHero) {
+    this.cyclingLegs = null;
+    if (isHero && vehicle.pedals) {
+      this.cyclingLegs = [-1, 1].map((side) => buildCyclingLeg(side, heroLimbs, shortLegHero));
+      [this.legL, this.legR] = this.cyclingLegs.map((leg) => leg.root);
+      this.riderGroup.add(this.legL, this.legR);
+    } else if (isHero) {
       // 有机微屈雕塑腿（大腿肌肉轮廓 → 膝部微屈 → 小腿肚收细 → 脚踝 + 带橡胶厚底雕塑鞋靴）
       const buildSculptLeg = (side) => {
         const g = new THREE.Group();
@@ -1276,31 +1283,19 @@ export class RiderRig {
       buildHeroPremium(riderCfg, {
         head: this.headGroup,
         riderGroup: this.riderGroup,
-        root: this.group,
+        root: this.groundFx,
       });
     }
 
     // 绝招常驻气场：光点 / 光环 / 角色小标志物。
     // 初始不可见（见 heroFx.js），因此商店静态缩略图不会多出光点。
-    this.flair = null;
     this.flair = buildHeroFlair(this.fx);
     if (this.flair) this.riderGroup.add(this.flair.group);
 
     // 高价位角色的轮廓补光 + 地面光环
     this._buildPremiumAura(this.fx?.tier || 1);
 
-    // Soft contact ground shadow disc
-    const shadowGeo = new THREE.CircleGeometry(0.82, 20);
-    const shadowMat = new THREE.MeshBasicMaterial({
-      color: 0x16213e,
-      transparent: true,
-      opacity: 0.28,
-      depthWrite: false,
-    });
-    this.shadowDisc = new THREE.Mesh(shadowGeo, shadowMat);
-    this.shadowDisc.rotation.x = -Math.PI / 2;
-    this.shadowDisc.position.set(0, 0.03, 0);
-    this.group.add(this.shadowDisc);
+    this._poseCyclist();
 
     // Companion Pet
     this.pet = buildPet(petCfg);
@@ -1345,6 +1340,16 @@ export class RiderRig {
     });
     this.rocketFlames.visible = false;
     this.bikeBody.add(this.rocketFlames);
+  }
+
+  _poseCyclist() {
+    if (!this.cyclingLegs) return;
+    for (let i = 0; i < 2; i++) {
+      const pedal = this.vehicle.pedals[i];
+      pedal.rotation.x = -this.crankGroup.rotation.x;
+      this.cyclingLegs[i].pose(pedal, this.riderGroup);
+      this.gripPoses[i]();
+    }
   }
 
   triggerJump(power = 11.5) {
@@ -1484,7 +1489,7 @@ export class RiderRig {
 
     // Pedaling legs synced to crank (bike) or carving/hovering posture (skateboard/hoverboard/moto)
     const pAngle = this.wheelAngle * 0.65;
-    if (this.riderStance === 'sit') {
+    if (this.riderStance === 'sit' && !this.cyclingLegs) {
       const c = Math.cos(pAngle);
       const sn = Math.sin(pAngle);
       this.legL.position.y = 0.04 + c * 0.12;
@@ -1512,7 +1517,7 @@ export class RiderRig {
 
     const hoverBob = this.hoverHeight > 0
       ? this.hoverHeight + Math.sin(time * (fever ? 6.5 : 3.8)) * this.hoverAmp
-      : (showcase ? Math.sin(time * 3) * 0.03 : 0);
+      : 0;
     this.bikeBody.position.y = this.jumpY + hoverBob;
     this.bikeBody.rotation.z = this.lean + wobbleZ;
     const wheeliePitch = dashing && this.jumpY <= 0.05 ? 0.22 : 0;
@@ -1529,12 +1534,14 @@ export class RiderRig {
     // Shadow shrinks slightly when jumping high or hovering
     const shadowScale = Math.max(0.45, 1 - (this.jumpY + this.hoverHeight * 0.4) * 0.14);
     this.shadowDisc.scale.setScalar(shadowScale);
-    this.shadowDisc.material.opacity = 0.28 * shadowScale;
+    this.shadowDisc.material.opacity = 0.46 * shadowScale ** 2;
 
     // Subtle pedaling torso rhythm + aero crouch when dashing
     this.riderGroup.rotation.z = damp(this.riderGroup.rotation.z, Math.sin(pAngle) * (showcase ? 0.02 : 0.05), 10, dt);
     const crouchTilt = this.riderStance === 'moto' ? -0.18 : 0;
     this.riderGroup.rotation.x = damp(this.riderGroup.rotation.x, dashing ? -0.14 + crouchTilt : crouchTilt, 10, dt);
+
+    this._poseCyclist();
 
     // 3D dizzy stars halo on bump/wobble
     if (this.dizzyRing) {
@@ -1579,8 +1586,20 @@ export class RiderRig {
       this.armR.rotation.x = damp(this.armR.rotation.x, 0, 10, dt);
       this.armL.rotation.z = damp(this.armL.rotation.z, 0, 10, dt);
       this.armR.rotation.z = damp(this.armR.rotation.z, 0, 10, dt);
-      this.headGroup.rotation.y = damp(this.headGroup.rotation.y, -this.lean * 0.55, 8, dt);
+      this.headGroup.rotation.y = damp(
+        this.headGroup.rotation.y,
+        -this.lean * 0.55 + (reduced ? 0 : Math.sin(time * 1.4) * 0.035),
+        8, dt,
+      );
       this.headGroup.rotation.z = damp(this.headGroup.rotation.z, 0, 8, dt);
+    }
+
+    // 明星角色自然眨眼：约每 4 秒眨一次，每次 0.13 秒（沿 Y 轴压扁眼睛组）。
+    if (this.eyes.length) {
+      const blinkT = (time + 0.9) % 4.2;
+      const close = blinkT < 0.13 ? Math.sin((blinkT / 0.13) * Math.PI) : 0;
+      const eyeScaleY = 1 - close * 0.92;
+      for (const eye of this.eyes) eye.scale.y = eyeScaleY;
     }
 
     // Subtle rider breathing & ear bounce
@@ -1623,6 +1642,10 @@ export class RiderRig {
     const ultWind = this.ultTimer > 0 ? 0.2 : 0;
     const windAmp = (fever ? 0.34 : 0.18) + ultWind;
     const windFreq = fever ? 18 : 11;
+    if (this.cape) {
+      const wind = Math.min(1, speed * 0.025 + ultWind + (fever ? 0.25 : 0.08));
+      this.cape.update(reduced ? 0 : time, wind);
+    }
     this.scarfSegs.forEach((seg, i) => {
       seg.rotation.y = Math.sin(time * windFreq - i * 0.85) * windAmp;
       seg.rotation.x = 0.08 + Math.cos(time * windFreq * 0.7 - i * 0.6) * 0.09;
@@ -1685,6 +1708,11 @@ export class RiderRig {
     this.pet.root.rotation.z = damp(this.pet.root.rotation.z, this.lean * 0.7 + Math.sin(time * 2.4) * 0.08, 8, dt);
     this.pet.root.rotation.x = petFlipX || (dashing ? -0.22 : Math.sin(time * 3.1) * 0.06);
 
+    if (this.pet.blinkEyes) {
+      const phase = time % 3.7;
+      const open = !reduced && phase < 0.14 ? 1 - 0.92 * Math.sin(phase / 0.14 * Math.PI) : 1;
+      for (const eye of this.pet.blinkEyes) eye.scale.y = open;
+    }
     if (this.pet.tail) {
       this.pet.tail.rotation.y = Math.sin(time * (fever ? 11 : 6.2)) * 0.38;
       this.pet.tail.rotation.x = Math.cos(time * 3.2) * 0.12;
