@@ -146,15 +146,19 @@ export function ridgeLine(theme) {
     };
     for (let i = 0; i <= segments; i++) {
       const a = (i / segments) * Math.PI * 2;
-      const y = ridge(a);
+      // 略微收软雪峰的单列尖刺，避免小屏平移时亚像素亮点忽隐忽现。
+      const step = Math.PI * 2 / segments;
+      const y = ice ? (ridge(a - step) + 4 * ridge(a) + ridge(a + step)) / 6 : ridge(a);
       const steep = (ridge(a + 0.025) - ridge(a - 0.025)) * 16;
       const cap = (ice || sugar) && layer < 2;
-      const snowLine = sugar ? 0.7 + Math.sin(119 * a) * 0.082 : 0.81 + Math.cos(a * 97) * 0.105;
-      const heights = [-0.092, y * 0.36, y * snowLine, y * (snowLine + 0.02), y];
+      const snowLine = sugar ? 0.7 + Math.sin(119 * a) * 0.082 : 0.78 + Math.cos(a * 43) * 0.085;
+      const heights = [-0.092, y * 0.36, y * snowLine, y * (snowLine + 0.065), y];
+      // 同一列共用一个方位角。按高度扭转顶点会让陡坡处的雪线翻面、与山体争深度。
+      const x = Math.sin(a) * radius;
+      const z = -Math.cos(a) * radius;
       for (let k = 0; k < heights.length; k++) {
         const top = k === 4;
-        const angle = a - (1 - k / 4) * 0.024 * Math.cos(25 * a);
-        verts.push(Math.sin(angle) * radius, heights[k] * radius, -Math.cos(angle) * radius);
+        verts.push(x, heights[k] * radius, z);
         const color = base.clone().lerp(haze, [0.67, 0.41, 0.19, 0.13, 0.1][k]);
         if (cap && k >= 3) color.lerp(tint, (top ? 0.86 : 0.62) - layer * 0.14);
         color.multiplyScalar(1 + Math.min(0.22, Math.max(-0.24, steep * 0.31)) * (k / 4));

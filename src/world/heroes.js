@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { studioMat as heroMat, getStudioEnvMap, getWeaveBumpTex, getFurBumpTex } from './surfaces.js';
+import { TessellateModifier } from 'three/addons/modifiers/TessellateModifier.js';
+import { studioMat as heroMat, getStudioEnvMap, getWeaveBumpTex, getFurBumpTex, getStrandBumpTex, getBrushedMetalTex } from './surfaces.js';
 import { glossMat, makeCanvasTexture } from './toon.js';
 import {
   createSculptedHead,
@@ -59,7 +60,12 @@ function getIrisTexture(irisHex, rimHex) {
   return cachedTex(`iris_v2_${irisHex}_${rimHex}`, 256, 256, (ctx, w, h) => {
     const cx = w / 2;
     const cy = h / 2;
-    ctx.fillStyle = '#fafcff';
+    const white = ctx.createLinearGradient(0, 0, 0, h);
+    white.addColorStop(0, '#9a7777');
+    white.addColorStop(0.32, '#e2d7cf');
+    white.addColorStop(0.64, '#fffcf4');
+    white.addColorStop(1, '#c5a8a1');
+    ctx.fillStyle = white;
     ctx.fillRect(0, 0, w, h);
 
     // 虹膜外圈深色边缘环（limbal ring）
@@ -78,20 +84,20 @@ function getIrisTexture(irisHex, rimHex) {
     // 细密虹膜放射肌理
     ctx.save();
     ctx.translate(cx, cy);
-    for (let i = 0; i < 42; i++) {
-      ctx.rotate((Math.PI * 2) / 42);
+    for (let i = 0; i < 106; i++) {
+      ctx.rotate((Math.PI * 2) / 106);
       ctx.strokeStyle = i % 2 === 0 ? 'rgba(255,255,255,0.24)' : 'rgba(0,0,0,0.18)';
-      ctx.lineWidth = 2.4;
+      ctx.lineWidth = 1.35 + 0.75 * Math.cos(i * 7.65);
       ctx.beginPath();
-      ctx.moveTo(40, 0);
-      ctx.lineTo(96, 0);
+      ctx.moveTo(46 + Math.sin(i * 3.72) * 6, 0);
+      ctx.lineTo(89 + Math.sin(i * 5.75) * 11, 2 * Math.cos(i));
       ctx.stroke();
     }
     ctx.restore();
 
     // 底部电影级反光月牙（Pixar 眼眸通透感核心）
     const glow = ctx.createRadialGradient(cx, cy + 56, 6, cx, cy + 56, 60);
-    glow.addColorStop(0, 'rgba(255,255,255,0.68)');
+    glow.addColorStop(0, 'rgba(255,255,255,0.32)');
     glow.addColorStop(1, 'rgba(255,255,255,0)');
     ctx.fillStyle = glow;
     ctx.beginPath();
@@ -107,7 +113,7 @@ function getIrisTexture(irisHex, rimHex) {
     // 主高光 + 次高光
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.ellipse(cx - 32, cy - 34, 24, 18, -0.35, 0, Math.PI * 2);
+    ctx.ellipse(cx - 32, cy - 34, 20, 15, -0.35, 0, Math.PI * 2);
     ctx.fill();
     ctx.beginPath();
     ctx.arc(cx + 30, cy + 28, 10, 0, Math.PI * 2);
@@ -115,95 +121,104 @@ function getIrisTexture(irisHex, rimHex) {
   }, false);
 }
 
-/**
- * 迪士尼/皮克斯电影级立体眼眸：嵌入雕塑眼窝中，包含眼白、高清虹膜、清漆角膜高光、上下睫毛与眼睑
- */
+// 上下眼睑沿椭球面滑动；只在眨眼时更新这一小片几何，眼球和虹膜本身不缩放。
+function buildLids(r, color, upperAngle, lashes) {
+  const cols = 24;
+  const rings = [0, 0.045, 0.1, 0.22, 0.42, 0.64, 0.84, 1];
+  const count = 2 * (cols + 1) * rings.length;
+  const geo = new THREE.BufferGeometry();
+  const position = new THREE.BufferAttribute(new Float32Array(count * 3), 3);
+  const normal = new THREE.BufferAttribute(new Float32Array(count * 3), 3);
+  const colors = new THREE.BufferAttribute(new Float32Array(count * 3), 3);
+  const indices = [];
+  const skin = new THREE.Color(color);
+  const lash = new THREE.Color(0x271b24);
+  let index = 0;
+  for (const side of [1, -1]) {
+    for (let j = 0; j < rings.length; j++) {
+      const rim = side === 1 && (j === 0 || (lashes && j === 1));
+      const tint = rim ? lash : skin.clone().multiplyScalar(j < 2 ? 0.64 : 0.96);
+      for (let i = 0; i <= cols; i++, index++) {
+        colors.setXYZ(index, tint.r, tint.g, tint.b);
+        if (!i || !j) continue;
+        const a = index - cols - 2, b = index - cols - 1;
+        if (side === 1) indices.push(a, index - 1, b, b, index - 1, index);
+        else indices.push(a, b, index - 1, b, index, index - 1);
+      }
+    }
+  }
+  geo.setAttribute('color', colors);
+  geo.setAttribute('position', position.setUsage(THREE.DynamicDrawUsage));
+  geo.setAttribute('normal', normal.setUsage(THREE.DynamicDrawUsage));
+  geo.setIndex(indices);
+  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), r * 1.1);
+  const mesh = new THREE.Mesh(geo, heroMat(0xffffff, { vertexColors: true, roughness: 0.54, metalness: 0 }));
+  let previous = -1;
+  function blink(closed) {
+    if (previous === closed) return;
+    previous = closed;
+    let k = 0;
+    for (const side of [1, -1]) {
+      const radius = r * (side === 1 ? 1.047 : 1.025);
+      const opening = THREE.MathUtils.lerp(side === 1 ? upperAngle : -1.08, side === 1 ? -0.22 : -0.2, closed);
+      for (const row of rings) {
+        const theta = THREE.MathUtils.lerp(opening, side * Math.PI / 2, row);
+        for (let i = 0; i <= cols; i++, k++) {
+          const a = (i / cols - 0.5) * Math.PI;
+          const x = Math.sin(a), y = Math.cos(a) * Math.sin(theta), z = -Math.cos(a) * Math.cos(theta);
+          position.setXYZ(k, x * radius, y * radius, z * radius);
+          normal.setXYZ(k, x, y, z);
+        }
+      }
+    }
+    position.needsUpdate = normal.needsUpdate = true;
+  }
+  blink(0);
+  return { mesh, blink };
+}
+
 function addCinemaEye(parent, {
   x, y, z, r = 0.056, irisHex = '#3c8ce7', rimHex = '#17386b',
-  scale = [1, 1.06, 0.56], rotY = 0, eyelidRatio = 0, eyelidColor = null,
+  scale = [1, 1.06, 0.56], rotY = 0, eyelidRatio = 0, eyelidColor,
   lashes = false, pureDark = false,
 }) {
   const g = new THREE.Group();
   g.position.set(x, y, z);
   g.rotation.y = rotY;
-  // 交给 RiderRig.update() 做自然眨眼（按 Y 轴压扁）
+  g.scale.set(...scale);
   g.userData.eye = true;
 
-  if (pureDark) {
-    const eye = new THREE.Mesh(
-      new THREE.SphereGeometry(r, 24, 18),
-      new THREE.MeshPhysicalMaterial({
-        color: 0x11121a, roughness: 0.06, metalness: 0.1,
-        clearcoat: 1, clearcoatRoughness: 0.03,
-        envMap: getStudioEnvMap(), envMapIntensity: 1.0,
-      }),
-    );
-    eye.scale.set(scale[0], scale[1], scale[2]);
-    g.add(eye);
-    // 双重锐利电影高光
-    const hi1 = new THREE.Mesh(
-      new THREE.SphereGeometry(r * 0.34, 12, 10),
-      new THREE.MeshBasicMaterial({ color: 0xffffff }),
-    );
-    hi1.position.set(r * 0.24, r * 0.28, -r * scale[2] * 0.94);
-    const hi2 = new THREE.Mesh(
-      new THREE.SphereGeometry(r * 0.14, 10, 8),
-      new THREE.MeshBasicMaterial({ color: 0xffffff }),
-    );
-    hi2.position.set(-r * 0.24, -r * 0.26, -r * scale[2] * 0.92);
-    g.add(hi1, hi2);
-  } else {
-    const sclera = new THREE.Mesh(
-      new THREE.SphereGeometry(r, 24, 18),
-      new THREE.MeshPhysicalMaterial({
-        color: 0xfcfdff, roughness: 0.12, metalness: 0.02,
-        emissive: 0x20242c, emissiveIntensity: 0.18,
-        clearcoat: 1, clearcoatRoughness: 0.04,
-        envMap: getStudioEnvMap(), envMapIntensity: 0.8,
-      }),
-    );
-    sclera.scale.set(scale[0], scale[1], scale[2]);
-    g.add(sclera);
-
-    const irisTex = getIrisTexture(irisHex, rimHex);
-    const iris = new THREE.Mesh(
-      new THREE.CircleGeometry(r * 0.80, 28),
-      new THREE.MeshPhysicalMaterial({
-        map: irisTex, roughness: 0.06, metalness: 0.05,
-        emissive: new THREE.Color(irisHex), emissiveIntensity: 0.16,
-        clearcoat: 1, clearcoatRoughness: 0.03,
-        envMap: getStudioEnvMap(), envMapIntensity: 1.0,
-      }),
-    );
-    iris.rotation.y = Math.PI;
-    iris.position.set(0, 0, -r * scale[2] - 0.0025);
-    g.add(iris);
+  // 前视投影贴在同一个眼球上，侧看不再露出悬在眼白前面的平面圆片。
+  const globe = new THREE.SphereGeometry(r, 32, 24);
+  const { position, uv } = globe.attributes;
+  const irisRadius = pureDark ? 1.24 : 0.83;
+  for (let i = 0; i < position.count; i++) {
+    const u = 0.5 - position.getX(i) / (2 * r * irisRadius);
+    const v = 0.5 + position.getY(i) / (2 * r * irisRadius);
+    uv.setXY(i, u, v);
   }
-
-  if (eyelidRatio > 0 && eyelidColor !== null) {
-    const lid = new THREE.Mesh(
-      new THREE.SphereGeometry(r * 1.07, 22, 14, 0, Math.PI * 2, 0, Math.PI * eyelidRatio),
-      heroMat(eyelidColor, { roughness: 0.44 }),
-    );
-    lid.scale.set(scale[0], scale[1], scale[2] * 1.06);
-    lid.rotation.x = -0.14;
-    g.add(lid);
-  }
-
-  if (lashes) {
-    const side = x < 0 ? -1 : 1;
-    const lashMat = heroMat(0x16111c, { roughness: 0.28 });
-    // 上眼线弧 + 外挑翘睫毛
-    lock(g, [
-      [-side * r * 0.92, r * 0.24, -r * scale[2] * 0.72],
-      [0, r * 0.94, -r * scale[2] * 0.86],
-      [side * r * 0.96, r * 0.44, -r * scale[2] * 0.68],
-      [side * r * 1.24, r * 0.72, -r * scale[2] * 0.42],
-    ], (t) => 0.009 * (1 - 0.5 * t) + 0.004 * Math.sin(t * Math.PI), lashMat, 14, 6);
-  }
-
+  const map = pureDark ? getIrisTexture('#272333', '#161526') : getIrisTexture(irisHex, rimHex);
+  const eye = new THREE.Mesh(globe, new THREE.MeshPhysicalMaterial({
+    map, emissiveMap: map, emissive: 0xffffff, emissiveIntensity: 0.1,
+    roughness: 0.24, clearcoat: 0.72, clearcoatRoughness: 0.105,
+    envMap: getStudioEnvMap(), envMapIntensity: 0.46,
+  }));
+  const open = THREE.MathUtils.clamp(1.12 - eyelidRatio * 1.57, 0.36, 1.12);
+  const lids = buildLids(r, eyelidColor, open, lashes);
+  g.userData.blink = lids.blink;
+  g.add(eye, lids.mesh);
   parent.add(g);
   return g;
+}
+
+// 以面部贴图相同的 UV 定位唇峰和眉弓，表情不会因头型或比例改变而错位。
+function shapeFace(p) {
+  const u = Math.abs(p.u - 0.5);
+  const brow = gauss(u, 0.073, 0.042) * gauss(p.v, 0.405, 0.02);
+  const lip = gauss(u, 0, 0.032) * gauss(p.v, 0.617 - u * 0.16, 0.014);
+  const chin = gauss(u, 0, 0.056) * gauss(p.v, 0.69, 0.033);
+  const bridge = gauss(u, 0, 0.012) * gauss(p.v, 0.48, 0.044);
+  p.z -= 0.008 * brow + 0.008 * lip + 0.009 * chin + 0.007 * bridge;
 }
 
 /** 公主面部高清 UV 贴图（白雪公主 / 艾莎）：柔和颊红、眼影、肤色明暗，u=0.5 对齐正脸中轴 */
@@ -625,6 +640,41 @@ function getSnowDressTex() {
   });
 }
 
+// 保留原有控制环与 UV 对应关系，在肩、腰和下摆之间补出圆滑的过渡截面。
+function torsoSurface(rings, segments, fabric) {
+  const slices = [];
+  const profile = new THREE.CatmullRomCurve3(
+    rings.map(({ rx, rz, frontScale = 1 }) => new THREE.Vector3(rx, rz, frontScale)),
+    false, 'catmullrom', 0.42,
+  );
+  for (let i = 0; i < rings.length - 1; i++) {
+    for (let j = 0; j < 5; j++) {
+      const t = j / 5;
+      const { x: rx, y: rz, z: frontScale } = profile.getPoint((i + t) / (rings.length - 1));
+      const pos = rings[i].pos.map((x, k) => THREE.MathUtils.lerp(x, rings[i + 1].pos[k], t));
+      slices.push({ pos, rx, rz, frontScale });
+    }
+  }
+  slices.push(rings[rings.length - 1]);
+  const geo = createLoftedSpine(slices, segments, true, fabric ? (a, v) => {
+    // 骑行俯身时，腰侧的布料向腹部汇拢，下摆稍厚。首尾同相，背面不留接缝。
+    const waist = gauss(v, 0.29 + 0.04 * Math.sin(a), 0.155);
+    const wrinkle = Math.sin(43 * v + 2.5 * Math.cos(a) + Math.sin(3 * a));
+    return 1 + 0.026 * waist * wrinkle + 0.034 * gauss(v, 0.05, 0.038);
+  } : null);
+  const { uv } = geo.attributes;
+  const colors = new THREE.BufferAttribute(new Float32Array(uv.count * 3), 3);
+  for (let i = 0; i < uv.count; i++) {
+    const a = uv.getX(i) * Math.PI * 2;
+    const v = uv.getY(i);
+    const arm = Math.sin(a) ** 6 * gauss(v, 0.67, 0.16);
+    const shade = 1 - 0.29 * arm - 0.36 * gauss(v, 1, 0.21) - 0.2 * gauss(v, 0, 0.13);
+    colors.setXYZ(i, shade, shade, shade);
+  }
+  geo.setAttribute('color', colors);
+  return geo;
+}
+
 // ── 雕塑化连续躯干（脊柱放样，胸腰胯一体成形，供 rider.js 使用）──
 export function buildHeroTorso(riderCfg) {
   const id = riderCfg.id;
@@ -635,31 +685,31 @@ export function buildHeroTorso(riderCfg) {
   let rotX = -0.18;
 
   if (id === 'minion') {
-    geo = createLoftedSpine([
+    geo = torsoSurface([
       { pos: [0, -0.25, 0], rx: 0.14, rz: 0.14 },
       { pos: [0, -0.18, 0], rx: 0.26, rz: 0.24 },
       { pos: [0, 0.0, 0], rx: 0.285, rz: 0.265, frontScale: 1.06 },
       { pos: [0, 0.22, 0], rx: 0.28, rz: 0.26 },
       { pos: [0, 0.34, 0], rx: 0.24, rz: 0.23 },
-    ], 28, true);
+    ], 28, false);
     mat = heroMat(h.skin, { roughness: 0.40 });
     pos = [0, 0.27, -0.05];
     rotX = -0.14;
   } else if (id === 'pikachu') {
     // 丰满梨形宝可梦身躯（下圆上收，自带可爱小肚腩曲线）
-    geo = createLoftedSpine([
+    geo = torsoSurface([
       { pos: [0, -0.26, 0.02], rx: 0.14, rz: 0.14 },
       { pos: [0, -0.16, 0.01], rx: 0.28, rz: 0.26, frontScale: 1.12 },
       { pos: [0, 0.02, 0.0], rx: 0.27, rz: 0.25, frontScale: 1.08 },
       { pos: [0, 0.18, -0.02], rx: 0.22, rz: 0.20 },
       { pos: [0, 0.30, -0.03], rx: 0.16, rz: 0.15 },
-    ], 28, true);
-    mat = heroMat(h.skin, { roughness: 0.44 });
+    ], 28, false);
+    mat = heroMat(h.skin, { roughness: 0.6, bumpMap: getFurBumpTex(), bumpScale: 0.006 });
     pos = [0, 0.24, -0.04];
     rotX = -0.20;
   } else if (id === 'snowwhite' || id === 'elsa') {
     // 迪士尼公主修身束腰礼服上身（自然胸廓 + 纤细束腰 + 优雅肩线）
-    geo = createLoftedSpine([
+    geo = torsoSurface([
       { pos: [0, -0.22, 0], rx: 0.18, rz: 0.15 },
       { pos: [0, -0.06, -0.01], rx: 0.135, rz: 0.115 },
       { pos: [0, 0.11, -0.02], rx: 0.185, rz: 0.155, frontScale: 1.18 },
@@ -676,27 +726,27 @@ export function buildHeroTorso(riderCfg) {
     rotX = -0.14;
   } else if (id === 'spiderman' || id === 'ultraman') {
     // 超级英雄健美倒三角胸肩（雕塑胸肌、收腰、宽阔三角肌肩线）
-    geo = createLoftedSpine([
+    geo = torsoSurface([
       { pos: [0, -0.24, 0.01], rx: 0.175, rz: 0.145 },
       { pos: [0, -0.08, 0.0], rx: 0.162, rz: 0.135 },
       { pos: [0, 0.10, -0.02], rx: 0.228, rz: 0.175, frontScale: 1.22 },
       { pos: [0, 0.24, -0.02], rx: 0.265, rz: 0.168, frontScale: 1.12 },
       { pos: [0, 0.33, -0.02], rx: 0.135, rz: 0.115 },
-    ], 30, true);
+    ], 30, id === 'spiderman');
     mat = id === 'spiderman'
       ? heroMat(0xffffff, {
-        map: getSpiderSuitTex(), bumpMap: getSpiderSuitTex(), bumpScale: 0.008,
+        map: getSpiderSuitTex(), bumpMap: getWeaveBumpTex(), bumpScale: 0.005,
         roughness: 0.36, metalness: 0.08,
       })
       : heroMat(0xe4ebf5, {
         map: getUltramanSuitTex(), bumpMap: getUltramanSuitTex(), bumpScale: 0.006,
-        roughness: 0.24, metalness: 0.55, envMapIntensity: 1.25,
+        roughness: 0.39, roughnessMap: getBrushedMetalTex(), metalness: 0.58, envMapIntensity: 1.12,
       });
     pos = [0, 0.29, -0.04];
     rotX = -0.20;
   } else if (id === 'nick') {
     // 修长干练狐狸警官合身衬衫身形
-    geo = createLoftedSpine([
+    geo = torsoSurface([
       { pos: [0, -0.23, 0], rx: 0.185, rz: 0.155 },
       { pos: [0, -0.04, 0], rx: 0.172, rz: 0.145 },
       { pos: [0, 0.15, -0.01], rx: 0.21, rz: 0.165, frontScale: 1.08 },
@@ -711,7 +761,7 @@ export function buildHeroTorso(riderCfg) {
     rotX = -0.18;
   } else {
     // 光头强：羽绒黄马甲饱满廓形
-    geo = createLoftedSpine([
+    geo = torsoSurface([
       { pos: [0, -0.23, 0], rx: 0.195, rz: 0.17 },
       { pos: [0, 0.0, 0], rx: 0.215, rz: 0.185, frontScale: 1.1 },
       { pos: [0, 0.19, -0.01], rx: 0.225, rz: 0.18 },
@@ -723,6 +773,7 @@ export function buildHeroTorso(riderCfg) {
     rotX = -0.18;
   }
 
+  mat.vertexColors = true;
   const mesh = new THREE.Mesh(geo, mat);
   mesh.position.set(pos[0], pos[1], pos[2]);
   mesh.rotation.x = rotX;
@@ -759,7 +810,7 @@ export function getHeroLimbMaterials(riderCfg) {
     };
   }
   if (id === 'ultraman') {
-    const uSilver = heroMat(0xdfe8f4, { roughness: 0.22, metalness: 0.62, envMapIntensity: 1.3 });
+    const uSilver = heroMat(0xdfe8f4, { roughness: 0.37, roughnessMap: getBrushedMetalTex(), metalness: 0.64, envMapIntensity: 1.12 });
     return {
       armMat: uSilver,
       legMat: uSilver,
@@ -770,7 +821,7 @@ export function getHeroLimbMaterials(riderCfg) {
   }
   if (id === 'spiderman') {
     return {
-      armMat: heroMat(0xffffff, { map: getSpiderHeadTex(), bumpMap: getSpiderHeadTex(), bumpScale: 0.012, roughness: 0.36, metalness: 0.08 }),
+      armMat: heroMat(0xffffff, { map: getSpiderHeadTex(), bumpMap: getWeaveBumpTex(), bumpScale: 0.0045, roughness: 0.36, metalness: 0.08 }),
       legMat: heroMat(h.blue, { roughness: 0.42, metalness: 0.08 }),
       shoeMat: heroMat(h.shoes, { roughness: 0.34, metalness: 0.12 }),
       soleMat: heroMat(0x161822, { roughness: 0.65 }),
@@ -848,7 +899,7 @@ function buildPikachu(head, h, ears) {
   [-1, 1].forEach((side) => {
     addCinemaEye(head, {
       x: side * 0.118, y: 0.048, z: -0.248, r: 0.058,
-      scale: [0.96, 1.06, 0.52], rotY: -side * 0.22, pureDark: true,
+      scale: [0.96, 1.06, 0.52], rotY: -side * 0.22, pureDark: true, eyelidColor: h.skin,
     });
   });
 
@@ -1026,9 +1077,11 @@ function buildMinion(head, h) {
   dome.castShadow = true;
   head.add(dome);
 
-  // 拉丝镜面镀铬护目镜（配合 RoomEnvironment IBL 真实金属反光！）
-  const chromeMat = heroMat(0xe8eef6, { roughness: 0.12, metalness: 0.92 });
-  const strapMat = heroMat(0x181a24, { roughness: 0.46 });
+  // 拉丝金属边缘接收环境反射，橡胶带保留柔和的哑光。
+  const chromeMat = heroMat(0xe8eef6, {
+    roughness: 0.31, roughnessMap: getBrushedMetalTex(), metalness: 0.81, envMapIntensity: 1.12,
+  });
+  const strapMat = heroMat(0x181a24, { roughness: 0.69, bumpMap: getWeaveBumpTex(), bumpScale: 0.004 });
   const strap = new THREE.Mesh(new THREE.CylinderGeometry(0.294, 0.294, 0.072, 32, 1, true), strapMat);
   strap.position.set(0, 0.032, 0);
   head.add(strap);
@@ -1051,17 +1104,17 @@ function buildMinion(head, h) {
   innerRim.position.z = -0.036;
   // 镀膜玻璃镜片：极低粗糙度 + 透明，让眼球看起来「隔着一层玻璃」而不是裸露的贴图
   const lens = new THREE.Mesh(
-    new THREE.CircleGeometry(0.127, 36),
+    new THREE.SphereGeometry(0.127, 36, 12, 0, Math.PI * 2, 0, Math.PI / 2),
     new THREE.MeshPhysicalMaterial({
       color: 0xdff2ff, roughness: 0.04, metalness: 0.0,
       clearcoat: 1, clearcoatRoughness: 0.02,
       envMap: getStudioEnvMap(), envMapIntensity: 1.4,
-      transparent: true, opacity: 0.16, depthWrite: false,
-      side: THREE.DoubleSide,
+      transparent: true, opacity: 0.14, depthWrite: false,
     }),
   );
-  lens.rotation.y = Math.PI;
-  lens.position.z = -0.068;
+  lens.rotation.x = -Math.PI / 2;
+  lens.scale.y = 0.15;
+  lens.position.z = -0.055;
   goggle.add(barrel, frontRing, innerRim, lens);
   head.add(goggle);
 
@@ -1123,6 +1176,7 @@ function buildQiqiang(head, h) {
       const eyeL = gauss(p.nx, -0.35, 0.18) * gauss(p.ny, 0.14, 0.16) * front;
       const eyeR = gauss(p.nx, 0.35, 0.18) * gauss(p.ny, 0.14, 0.16) * front;
       p.z += (eyeL + eyeR) * 0.022;
+      shapeFace(p);
     },
   });
   const skull = new THREE.Mesh(skullGeo, skinMat);
@@ -1212,6 +1266,15 @@ function buildQiqiang(head, h) {
   });
 }
 
+// GLB 不可用时，内置脸型也保留圆润下颌。只在唇线以下抬升下巴，侧面略向前托。
+function roundJaw(p, taper, lift) {
+  const drop = -p.ny;
+  p.x *= 1 - taper * THREE.MathUtils.smoothstep(drop, 0.16, 0.86);
+  const t = Math.max(0, (drop - 0.44) / 0.56);
+  p.y += lift * t * t * (1.7 - 0.7 * t);
+  p.z -= 0.046 * t * t;
+}
+
 // ── 5. 白雪公主（Snow White · 迪士尼 3D 电影质感）──────────────
 function buildSnowWhite(head, h) {
   const faceTex = getPrincessFaceTex('snowwhite_v3', {
@@ -1222,21 +1285,16 @@ function buildSnowWhite(head, h) {
     lipHex: '#e01b3d',
   });
   const skinMat = heroMat(0xffffff, {
-    map: faceTex, roughness: 0.42, envMapIntensity: 0.18,
+    map: faceTex, roughness: 0.56, metalness: 0, envMapIntensity: 0.3,
     emissive: 0x3a2016, emissiveIntensity: 0.10,
   });
 
-  // 3D 迪士尼公主演化鹅蛋心形脸：眼窝微凹、鼻梁秀气、下巴柔美收尖、苹果肌饱满
+  // 白雪公主：饱满的脸颊过渡到短圆下巴。
   const skullGeo = createSculptedHead({
-    rx: 0.245, ry: 0.270, rz: 0.240,
+    rx: 0.245, ry: 0.270, rz: 0.240, segU: 80, segV: 60,
     deform(p) {
       const front = Math.max(0, -p.nz);
-      // 柔和心形下颌收尖
-      if (p.ny < -0.15) {
-        const t = (-p.ny - 0.15) / 0.85;
-        p.x *= 1 - t * 0.36;
-        p.z *= 1 - t * 0.10;
-      }
+      roundJaw(p, 0.064, 0.048);
       // 饱满苹果肌
       const cheek = gauss(Math.abs(p.nx), 0.48, 0.22) * gauss(p.ny, -0.16, 0.18) * front;
       p.z -= cheek * 0.018;
@@ -1247,6 +1305,7 @@ function buildSnowWhite(head, h) {
       const eyeL = gauss(p.nx, -0.34, 0.16) * gauss(p.ny, 0.08, 0.15) * front;
       const eyeR = gauss(p.nx, 0.34, 0.16) * gauss(p.ny, 0.08, 0.15) * front;
       p.z += (eyeL + eyeR) * 0.022;
+      shapeFace(p);
     },
   });
   const skull = new THREE.Mesh(skullGeo, skinMat);
@@ -1258,12 +1317,12 @@ function buildSnowWhite(head, h) {
     addCinemaEye(head, {
       x: side * 0.086, y: 0.022, z: -0.214, r: 0.058,
       irisHex: '#6a432b', rimHex: '#28170d',
-      scale: [1.0, 1.08, 0.50], rotY: -side * 0.18, lashes: true,
+      scale: [1.0, 1.08, 0.50], rotY: -side * 0.18, lashes: true, eyelidColor: h.skin,
     });
   });
 
   // 乌黑丝滑波波卷发（全部严格分布在头顶/两侧/脑后 +Z，绝不穿脸！）
-  const hairMat = heroMat(0x1a1724, { roughness: 0.32, metalness: 0.05, envMapIntensity: 0.7 });
+  const hairMat = heroMat(0x1a1724, { roughness: 0.38, bumpMap: getStrandBumpTex(), bumpScale: 0.003 });
   // 头顶与脑后饱满发壳（半球仅包住脑后 +Z）
   const backHair = new THREE.Mesh(
     new THREE.SphereGeometry(0.275, 28, 22, -Math.PI * 0.12, Math.PI * 1.24, 0, Math.PI * 0.88),
@@ -1353,9 +1412,41 @@ function buildSnowWhite(head, h) {
 }
 
 // ── 6. 蜘蛛侠（Spider-Man · 漫威 CG 战衣质感）──────────────────
+function faceProjector(skull) {
+  const ray = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, 0, 1));
+  const step = 0.016;
+  const grid = Array.from({ length: 13 }, (_, j) => Array.from({ length: 13 }, (_, i) => {
+    ray.ray.origin.set(i * step, j * step - 0.048, -1);
+    return ray.intersectObject(skull, false)[0]?.point.z ?? -0.15;
+  }));
+  const depth = (x, y) => {
+    const u = THREE.MathUtils.clamp(x / step, 0, 11.999);
+    const v = THREE.MathUtils.clamp((y + 0.048) / step, 0, 11.999);
+    const i = Math.floor(u), j = Math.floor(v);
+    const row = (r) => THREE.MathUtils.lerp(grid[r][i], grid[r][i + 1], u - i);
+    return THREE.MathUtils.lerp(row(j), row(j + 1), v - j);
+  };
+  return (flat) => {
+    const curved = new TessellateModifier(0.025, 5).modify(flat);
+    const { position, normal } = curved.attributes;
+    const n = new THREE.Vector3();
+    for (let i = 0; i < position.count; i++) {
+      const x = position.getX(i), y = position.getY(i);
+      position.setZ(i, position.getZ(i) + depth(x, y));
+      // 雅可比逆转置：保留原来的倒角法线，在镜面上平滑过渡。
+      n.fromBufferAttribute(normal, i);
+      n.x -= n.z * (depth(x + step, y) - depth(x - step, y)) / (2 * step);
+      n.y -= n.z * (depth(x, y + step) - depth(x, y - step)) / (2 * step);
+      n.normalize();
+      normal.setXYZ(i, n.x, n.y, n.z);
+    }
+    return curved;
+  };
+}
+
 function buildSpiderMan(head, h) {
   const webMat = heroMat(0xffffff, {
-    map: getSpiderHeadTex(), bumpMap: getSpiderHeadTex(), bumpScale: 0.012,
+    map: getSpiderHeadTex(), bumpMap: getWeaveBumpTex(), bumpScale: 0.0045,
     roughness: 0.34, metalness: 0.08,
   });
 
@@ -1396,28 +1487,27 @@ function buildSpiderMan(head, h) {
     depth: 0.014, bevelEnabled: true, bevelThickness: 0.005, bevelSize: 0.005, bevelSegments: 2,
   });
   const frameMat = heroMat(0x11121a, { roughness: 0.22, metalness: 0.42 });
-  const lensMat = heroMat(0xffffff, {
-    roughness: 0.08, metalness: 0.12, emissive: 0xdceeff, emissiveIntensity: 0.34,
+  const lensMat = new THREE.MeshPhysicalMaterial({
+    color: 0xeaf4ff, roughness: 0.26, metalness: 0.12, emissive: 0xdceeff, emissiveIntensity: 0.21,
+    clearcoat: 0.68, clearcoatRoughness: 0.13, envMap: getStudioEnvMap(), envMapIntensity: 0.77,
   });
 
-  [-1, 1].forEach((side) => {
-    const wrap = new THREE.Group();
-    wrap.position.set(side * 0.022, 0.018, -0.252);
-    wrap.rotation.y = -side * 0.32;
-    const frame = new THREE.Mesh(frameGeo, frameMat);
-    const lens = new THREE.Mesh(lensGeo, lensMat);
-    lens.scale.set(0.78, 0.76, 1.0);
-    lens.position.set(0.013, 0.007, -0.006);
-    if (side === -1) wrap.scale.x = -1;
-    wrap.add(frame, lens);
-    head.add(wrap);
-  });
+  // 先将外框和镜片投影到同一张面部深度网格，再镜像另一侧。
+  // 直接旋转平面会在眼角留下空隙，鼻梁处又会陷入面罩。
+  const wrap = new THREE.Group();
+  const conform = faceProjector(skull);
+  const frame = new THREE.Mesh(conform(frameGeo.translate(0.022, 0.018, -0.002)), frameMat);
+  const lens = new THREE.Mesh(conform(lensGeo.scale(0.78, 0.76, 1).translate(0.035, 0.025, -0.012)), lensMat);
+  wrap.add(frame, lens);
+  const mirror = wrap.clone();
+  mirror.scale.x = -1;
+  head.add(wrap, mirror);
 }
 
 // ── 7. 奥特曼（Ultraman · 拉丝钛银光之巨人质感）────────────────
 function buildUltraman(head, h) {
   // 配合程序化摄影棚 IBL，中高金属度呈现真正的拉丝钛银光泽（不再是死灰）
-  const silverMat = heroMat(0xdfe8f4, { roughness: 0.22, metalness: 0.62, envMapIntensity: 1.3 });
+  const silverMat = heroMat(0xdfe8f4, { roughness: 0.37, roughnessMap: getBrushedMetalTex(), metalness: 0.64, envMapIntensity: 1.12 });
   const darkSilverMat = heroMat(0x9fadc2, { roughness: 0.28, metalness: 0.5, envMapIntensity: 1.1 });
 
   // 3D 光之巨人雕塑头盔：高颧骨、锋利下颌线、后掠流线颅骨
@@ -1468,12 +1558,10 @@ function buildUltraman(head, h) {
 
   // 标志性多面菱形格栅发光金黄「咸蛋大眼」
   const eyeTex = getUltramanEyeTex();
-  const eyeMat = new THREE.MeshStandardMaterial({
-    map: eyeTex,
-    roughness: 0.12,
-    metalness: 0.16,
-    emissive: new THREE.Color(h.eye),
-    emissiveIntensity: 0.62,
+  const eyeMat = new THREE.MeshPhysicalMaterial({
+    map: eyeTex, emissiveMap: eyeTex, emissive: new THREE.Color(h.eye), emissiveIntensity: 0.49,
+    envMap: getStudioEnvMap(), envMapIntensity: 0.68,
+    roughness: 0.26, clearcoat: 0.8, clearcoatRoughness: 0.14,
   });
   [-1, 1].forEach((side) => {
     const eyeWrap = new THREE.Group();
@@ -1523,24 +1611,22 @@ function buildElsa(head, h) {
     lipHex: '#dd4a78',
   });
   const skinMat = heroMat(0xffffff, {
-    map: faceTex, roughness: 0.42, envMapIntensity: 0.18,
+    map: faceTex, roughness: 0.56, metalness: 0, envMapIntensity: 0.3,
     emissive: 0x3a221a, emissiveIntensity: 0.10,
   });
 
-  // 3D 冰雪女王迪士尼精致瓜子脸：高挑眉弓、精致颧骨、纤细下巴
+  // 艾莎：下颌保留少许收束，形成柔和的椭圆轮廓。
   const skullGeo = createSculptedHead({
-    rx: 0.240, ry: 0.272, rz: 0.238,
+    rx: 0.240, ry: 0.272, rz: 0.238, segU: 80, segV: 60,
     deform(p) {
       const front = Math.max(0, -p.nz);
-      if (p.ny < -0.14) {
-        const t = (-p.ny - 0.14) / 0.86;
-        p.x *= 1 - t * 0.38;
-      }
+      roundJaw(p, 0.135, 0.038);
       const nose = gauss(p.nx, 0, 0.085) * gauss(p.ny, -0.05, 0.11) * Math.pow(front, 2.2);
       p.z -= nose * 0.034;
       const eyeL = gauss(p.nx, -0.34, 0.16) * gauss(p.ny, 0.09, 0.15) * front;
       const eyeR = gauss(p.nx, 0.34, 0.16) * gauss(p.ny, 0.09, 0.15) * front;
       p.z += (eyeL + eyeR) * 0.022;
+      shapeFace(p);
     },
   });
   const skull = new THREE.Mesh(skullGeo, skinMat);
@@ -1552,14 +1638,15 @@ function buildElsa(head, h) {
     addCinemaEye(head, {
       x: side * 0.086, y: 0.024, z: -0.212, r: 0.058,
       irisHex: '#3ec7f5', rimHex: '#155685',
-      scale: [1.0, 1.08, 0.50], rotY: -side * 0.18, lashes: true,
+      scale: [1.0, 1.08, 0.50], rotY: -side * 0.18, lashes: true, eyelidColor: h.skin,
     });
   });
 
   // 铂金白金丝滑蓬松大背头 + 标志性搭在左肩的丰盈鱼骨麻花辫
   const hairMat = heroMat(h.hair, {
-    roughness: 0.30, metalness: 0.04, envMapIntensity: 0.32,
-    emissive: h.hair, emissiveIntensity: 0.20,
+    roughness: 0.41, metalness: 0, envMapIntensity: 0.28,
+    bumpMap: getStrandBumpTex(), bumpScale: 0.003,
+    emissive: h.hair, emissiveIntensity: 0.055,
   });
   const backCap = new THREE.Mesh(
     new THREE.SphereGeometry(0.268, 28, 22, -Math.PI * 0.10, Math.PI * 1.20, 0, Math.PI * 0.78),

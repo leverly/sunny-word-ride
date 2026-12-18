@@ -50,6 +50,35 @@ export function getFurBumpTex() {
   }, 3);
 }
 
+// 发束沿放样网格的 V 轴生长。细丝首尾同相，弯曲处没有横向接缝。
+export function getStrandBumpTex() {
+  return cachedBump('strand', 128, (ctx, w, h) => {
+    ctx.fillStyle = '#808080';
+    ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 84; i++) {
+      ctx.strokeStyle = i % 3 ? '#ffffff44' : '#10060066';
+      ctx.lineWidth = 0.7 + 0.5 * Math.cos(i * 2.4);
+      ctx.beginPath();
+      for (let y = 0; y <= h; y += 4) {
+        const x = (i + 0.5) * w / 84 + 1.8 * Math.sin(y / h * Math.PI * 2 + i * 0.15);
+        ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+  }, 1);
+}
+
+// 拉丝方向绕头盔横向延伸，灰度用于粗糙度，不改变金属底色。
+export function getBrushedMetalTex() {
+  return cachedBump('brushed', 256, (ctx, w, h) => {
+    for (let y = 0; y < h; y++) {
+      const level = Math.round(195 + 34 * Math.sin(y * 63.87) + 20 * Math.cos(y * 37.2));
+      ctx.fillStyle = `rgb(${level},${level},${level})`;
+      ctx.fillRect(0, y, w, 1);
+    }
+  }, 1);
+}
+
 // ── 程序化摄影棚环境反射贴图（IBL）─────────────────────────────
 //
 // 高金属度材质（奥特曼银甲、镀铬护目镜、眼眸、宝石）没有环境反射时会因为

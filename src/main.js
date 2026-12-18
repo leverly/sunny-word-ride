@@ -49,13 +49,13 @@ async function main() {
 
   const canvas = document.getElementById('game-canvas');
   const store = new GameStore();
-  // 只加载首屏实际使用的奇旅骑手。试骑与失败兜底均只覆盖本次会话，
-  // 商店重试成功后也要等玩家点「换上」，避免首页和分屏出现不同骑手。
-  const trial = getRiderCfg(new URLSearchParams(location.search).get('rider'));
-  const rider = trial.model ? trial : getRiderCfg(store.equipped.rider);
+  // 未传试骑参数时尊重存档。明星模型离线时保留同角色的内置造型。
+  const requestedId = new URLSearchParams(location.search).get('rider');
+  const trial = getRiderCfg(requestedId);
+  const rider = trial.id === requestedId && trial.model ? trial : getRiderCfg(store.equipped.rider);
   if (rider.model) {
-    const ready = await preloadRider(rider.id).catch(() => false);
-    const activeId = ready ? rider.id : getRiderCfg(null).id;
+    const ready = await preloadRider(rider.id);
+    const activeId = ready || rider.model === 'star' ? rider.id : getRiderCfg(null).id;
     if (activeId !== store.equipped.rider) store.previewRider = activeId;
   }
   const sound = new SoundManager(store.soundOn, store.volumes);

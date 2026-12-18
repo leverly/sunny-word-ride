@@ -105,7 +105,7 @@ export function gauss(val, center, sigma) {
  * rings: [{ pos: [x,y,z], rx, rz, shiftZ?, frontScale?, backScale?, tiltX? }]
  * 自动沿环序生成无缝流线型网格，并可封闭首尾。
  */
-export function createLoftedSpine(rings, segR = 24, closedEnds = true) {
+export function createLoftedSpine(rings, segR = 24, closedEnds = true, radiusScale = null) {
   const nRings = rings.length;
   // 统一由下往上缝合，包括从鞋口到鞋底定义的截面。
   if (nRings > 1 && rings[0].pos[1] > rings[nRings - 1].pos[1]) rings = rings.slice().reverse();
@@ -128,8 +128,9 @@ export function createLoftedSpine(rings, segR = 24, closedEnds = true) {
     for (let ia = 0; ia <= segR; ia++) {
       const u = ia / segR;
       const ang = (u - 0.5) * Math.PI * 2; // u=0.5 -> -Z 正面
-      const lx = Math.sin(ang) * rx;
-      let lz = -Math.cos(ang) * rz;
+      const scale = radiusScale ? radiusScale(ang, vCoord) : 1;
+      const lx = Math.sin(ang) * rx * scale;
+      let lz = -Math.cos(ang) * rz * scale;
       if (lz < 0) lz *= frontS;
       else lz *= backS;
 

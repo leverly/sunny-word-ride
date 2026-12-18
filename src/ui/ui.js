@@ -8,8 +8,8 @@ import { PetThumbRenderer, petFallbackSVG } from './petThumbs.js';
 import { isRiderReady, preloadRider } from '../world/ember.js';
 
 const SHOP_TABS = [
-  { id: 'journey', label: '奇旅骑手', icon: 'ic-paw', list: RIDERS.filter((r) => r.model), category: 'riders', slot: 'rider' },
-  { id: 'hero', label: '明星骑手', icon: 'ic-star', list: RIDERS.filter((r) => !r.model), category: 'riders', slot: 'rider' },
+  { id: 'journey', label: '奇旅骑手', icon: 'ic-paw', list: RIDERS.filter((r) => r.model === 'journey'), category: 'riders', slot: 'rider' },
+  { id: 'hero', label: '明星骑手', icon: 'ic-star', list: RIDERS.filter((r) => r.model !== 'journey'), category: 'riders', slot: 'rider' },
   { id: 'bike', label: '酷炫单车', icon: 'ic-flag', list: BIKES, category: 'bikes', slot: 'bike' },
   { id: 'pal', label: '飞行伙伴', icon: 'ic-sparkle', list: PETS, category: 'pets', slot: 'pet' },
 ];
@@ -583,14 +583,16 @@ export class UIController {
   async _pickShopItem(item, section, card) {
     // 只下载点中的模型。加载期间切换骑手、换页或关店，旧请求不能覆盖新选择。
     this._riderRequest = null;
-    if (item.model && !isRiderReady(item.id)) {
+    const affordable = this.store.isUnlocked(section.category, item.id) || this.store.stars >= item.cost;
+    if (item.model && affordable && !isRiderReady(item.id)) {
       this._riderRequest = card;
       card.disabled = true;
-      const text = card.querySelector('.shop-owned-text');
+      const text = card.querySelector('.shop-owned-text, .shop-cost b');
+      const previous = text.textContent;
       text.textContent = '加载中';
       const ready = await preloadRider(item.id);
       card.disabled = false;
-      text.textContent = ready ? '点我换上' : '点击重试';
+      text.textContent = ready || !text.classList.contains('shop-owned-text') ? previous : '点击重试';
       if (this._riderRequest !== card || !card.isConnected) return;
       this._riderRequest = null;
       if (!ready) {

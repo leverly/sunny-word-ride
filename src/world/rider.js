@@ -6,7 +6,7 @@ import {
   buildHeroTorso, getHeroLimbMaterials, getElsaCapeMaterial,
 } from './heroes.js';
 import {
-  createTaperedTube, createSculptedHand, createSculptedShoe,
+  createTaperedTube, createSculptedHand, createSculptedShoe, gauss,
 } from './sculpt.js';
 import { buildPet as buildPalPet } from './pets.js';
 import { buildVehicle } from './vehicles.js';
@@ -865,7 +865,7 @@ export class RiderRig {
 
     const requested = getRiderCfg(equipped.rider);
     const model = requested.model && isRiderReady(requested.id) ? createRiderModel(requested.id) : null;
-    const riderCfg = requested.model && !model ? getRiderCfg(null) : requested;
+    const riderCfg = requested.model === 'journey' && !model ? getRiderCfg(null) : requested;
     const bikeCfg = getBikeCfg(equipped.bike);
     const petCfg = getPetCfg(equipped.pet);
     this.bikeCfg = bikeCfg;
@@ -917,7 +917,8 @@ export class RiderRig {
     // Torso (customized per star hero silhouette with high-fidelity sculpted LatheGeometry + PBR textures!)
     this.modelTail = model?.tail || null;
     if (model) {
-      this.riderGroup.add(model.body, model.tail);
+      this.riderGroup.add(model.body);
+      if (model.tail) this.riderGroup.add(model.tail);
     } else if (isHero) {
       const torso = buildHeroTorso(riderCfg);
       this.riderGroup.add(torso);
@@ -1142,10 +1143,17 @@ export class RiderRig {
           : shortArm
             ? [[0, 0, 0], [side * 0.05, -0.06, -0.14], [side * 0.02, -0.12, -0.30]]
             : [[0, 0, 0], [side * 0.065, -0.10, -0.18], [side * 0.035, -0.16, -0.36], [side * 0.015, -0.19, -0.49]];
-        const radFn = shortArm
-          ? (t) => 0.068 * (1 - 0.22 * t)
-          : (t) => 0.068 * (1 - 0.30 * t) + 0.008 * Math.sin(t * Math.PI);
-        const armMesh = new THREE.Mesh(createTaperedTube(pts, radFn, 16, 12, true), armMat);
+        // 肩头从躯干内侧长出，不再露出平切的管口。保持末端点，握把仍与手掌对齐。
+        if (!model) pts.unshift([-side * 0.078, 0.012, 0.036]);
+        const radFn = (t) => {
+          const radius = shortArm ? 0.068 * (1 - 0.22 * t)
+            : 0.068 * (1 - 0.30 * t) + 0.008 * Math.sin(t * Math.PI);
+          if (model) return radius;
+          const shoulder = 0.017 * gauss(t, 0.15, 0.085);
+          const cuff = armMat.bumpMap && !shortArm ? 0.006 * gauss(t, 0.94, 0.024) : 0;
+          return (radius + shoulder + cuff) * (0.35 + 0.65 * THREE.MathUtils.smoothstep(t, 0, 0.13));
+        };
+        const armMesh = new THREE.Mesh(createTaperedTube(pts, radFn, model ? 16 : 24, 12, true), armMat);
         armMesh.castShadow = true;
         g.add(armMesh);
 
@@ -1608,12 +1616,15 @@ export class RiderRig {
       this.headGroup.rotation.z = damp(this.headGroup.rotation.z, 0, 8, dt);
     }
 
-    // 明星角色自然眨眼：约每 4 秒眨一次，每次 0.13 秒（沿 Y 轴压扁眼睛组）。
+    // 快合慢开；有独立眼睑的骑手不再缩放眼球。GLB 保持原来的眨眼接口。
     if (this.eyes.length) {
       const blinkT = (time + 0.9) % 4.2;
-      const close = blinkT < 0.13 ? Math.sin((blinkT / 0.13) * Math.PI) : 0;
-      const eyeScaleY = 1 - close * 0.92;
-      for (const eye of this.eyes) eye.scale.y = eyeScaleY;
+      const close = reduced ? 0 : THREE.MathUtils.smoothstep(blinkT, 0, 0.065)
+        - THREE.MathUtils.smoothstep(blinkT, 0.083, 0.21);
+      for (const eye of this.eyes) {
+        if (eye.userData.blink) eye.userData.blink(close);
+        else eye.scale.y = 1 - close * 0.92;
+      }
     }
 
     // Subtle rider breathing & ear bounce

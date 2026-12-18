@@ -17,6 +17,7 @@ export const RIDERS = [
   {
     id: 'pikachu',
     kind: 'hero',
+    model: 'star',
     bg: 0xfff6cf,
     name: '皮卡丘',
     breed: '电系伙伴',
@@ -54,6 +55,7 @@ export const RIDERS = [
   {
     id: 'nick',
     kind: 'hero',
+    model: 'star',
     bg: 0xffeedd,
     name: '尼克',
     breed: '狐狸警官',
@@ -124,6 +126,7 @@ export const RIDERS = [
   {
     id: 'qiqiang',
     kind: 'hero',
+    model: 'star',
     bg: 0xfff0d2,
     name: '光头强',
     breed: '森林导游',
@@ -161,6 +164,7 @@ export const RIDERS = [
   {
     id: 'snowwhite',
     kind: 'hero',
+    model: 'star',
     bg: 0xffe9ef,
     name: '白雪公主',
     breed: '童话公主',
@@ -195,6 +199,7 @@ export const RIDERS = [
   {
     id: 'spiderman',
     kind: 'hero',
+    model: 'star',
     bg: 0xffe0e0,
     name: '蜘蛛侠',
     breed: '超级英雄',
@@ -228,6 +233,7 @@ export const RIDERS = [
   {
     id: 'ultraman',
     kind: 'hero',
+    model: 'star',
     bg: 0xe3f4ff,
     name: '奥特曼',
     breed: '光之巨人',
@@ -262,6 +268,7 @@ export const RIDERS = [
   {
     id: 'elsa',
     kind: 'hero',
+    model: 'star',
     bg: 0xdff4ff,
     name: '艾莎',
     breed: '冰雪女王',
@@ -298,7 +305,7 @@ export const RIDERS = [
   {
     id: 'ember',
     kind: 'hero',
-    model: true,
+    model: 'journey',
     bg: 0xcfefff,
     name: '赤尾飞行员',
     breed: '小狐狸',
@@ -321,7 +328,7 @@ export const RIDERS = [
   {
     id: 'fawn',
     kind: 'hero',
-    model: true,
+    model: 'journey',
     earSwing: 0.085,
     bg: 0xdaf6cf,
     name: '苔铃花鹿',
@@ -345,7 +352,7 @@ export const RIDERS = [
   {
     id: 'lumi',
     kind: 'hero',
-    model: true,
+    model: 'journey',
     earSwing: 0.11,
     bg: 0xffd9d3,
     name: '云邮雪兔',
@@ -369,7 +376,7 @@ export const RIDERS = [
   {
     id: 'orion',
     kind: 'hero',
-    model: true,
+    model: 'journey',
     earSwing: 0.025,
     bg: 0xe4dfff,
     name: '星图夜枭',
@@ -393,7 +400,7 @@ export const RIDERS = [
   {
     id: 'jade',
     kind: 'hero',
-    model: true,
+    model: 'journey',
     earSwing: 0.035,
     bg: 0xd2f6ec,
     name: '潮汐青龙',
@@ -417,7 +424,7 @@ export const RIDERS = [
   {
     id: 'bao',
     kind: 'hero',
-    model: true,
+    model: 'journey',
     earSwing: 0.045,
     bg: 0xcdebd2,
     name: '竹林团团',
@@ -441,7 +448,7 @@ export const RIDERS = [
   {
     id: 'taro',
     kind: 'hero',
-    model: true,
+    model: 'journey',
     earSwing: 0.08,
     bg: 0xffe7c2,
     name: '雷鼓虎',
@@ -465,7 +472,7 @@ export const RIDERS = [
   {
     id: 'brine',
     kind: 'hero',
-    model: true,
+    model: 'journey',
     earSwing: 0.055,
     bg: 0xd5edff,
     name: '浪花水獭',
