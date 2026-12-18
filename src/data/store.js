@@ -13,6 +13,9 @@ import {
   getExamIdOfBank,
 } from './wordbanks.js';
 import { DEFAULT_SPEED_ID, SPEED_KEYS } from './speeds.js';
+import { RIDERS } from './customization.js';
+
+const VALID_HERO_IDS = new Set(RIDERS.map((r) => r.id));
 
 const STORAGE_KEY = 'sunny-word-ride:v1';
 
@@ -52,7 +55,7 @@ function defaultState() {
       pet: 'star',
     },
     unlocked: {
-      riders: ['pikachu'],
+      riders: RIDERS.filter((r) => r.cost === 0).map((r) => r.id),
       bikes: ['sunny'],
       pets: ['star'],
     },
@@ -160,11 +163,7 @@ function migrateCatSlots(parsed) {
     equipped.pet = 'star';
   }
 
-  const VALID_HERO_IDS = new Set([
-    'pikachu', 'nick', 'minion', 'qiqiang',
-    'snowwhite', 'spiderman', 'ultraman', 'elsa',
-  ]);
-  const uniqueRiders = [...new Set(newRiders)];
+  const uniqueRiders = [...new Set([...base.unlocked.riders, ...newRiders])];
   let refundStars = 0;
   const filteredRiders = [];
   for (const id of uniqueRiders) {
@@ -174,8 +173,7 @@ function migrateCatSlots(parsed) {
       refundStars += RETIRED_RIDER_COSTS[id];
     }
   }
-  if (!filteredRiders.includes('pikachu')) filteredRiders.unshift('pikachu');
-  if (!VALID_HERO_IDS.has(equipped.rider)) equipped.rider = 'pikachu';
+  if (!VALID_HERO_IDS.has(equipped.rider)) equipped.rider = base.equipped.rider;
 
   return {
     unlocked: {
@@ -373,7 +371,10 @@ export class GameStore {
   get volumes() { return this.data.volumes; }
   get reducedMotion() { return Boolean(this.data.reducedMotion); }
   get speed() { return this.data.speed; }
-  get equipped() { return this.data.equipped; }
+  get equipped() {
+    // 链接试骑只覆盖本次会话的显示，切车、换伙伴或结算时仍保存原骑手。
+    return this.previewRider ? { ...this.data.equipped, rider: this.previewRider } : this.data.equipped;
+  }
   get worldId() { return this.data.worldId; }
 
   // ── 词库：考试（KET / PET） ─────────────────────────────────
@@ -841,18 +842,15 @@ export class GameStore {
   }
 
   unlockAndEquip(category, equipKey, id, cost) {
-    if (this.isUnlocked(category, id)) {
-      this.data.equipped[equipKey] = id;
-      this.save();
-      return { ok: true, newlyUnlocked: false };
+    const newlyUnlocked = !this.isUnlocked(category, id);
+    if (newlyUnlocked) {
+      if (this.data.stars < cost) return { ok: false, reason: 'not_enough_stars' };
+      this.data.stars -= cost;
+      this.data.unlocked[category].push(id);
     }
-    if (this.data.stars < cost) {
-      return { ok: false, reason: 'not_enough_stars' };
-    }
-    this.data.stars -= cost;
-    this.data.unlocked[category].push(id);
+    if (equipKey === 'rider') this.previewRider = null;
     this.data.equipped[equipKey] = id;
     this.save();
-    return { ok: true, newlyUnlocked: true };
+    return { ok: true, newlyUnlocked };
   }
 }

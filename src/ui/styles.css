@@ -2572,8 +2572,10 @@ html, body {
 .shop-tab {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 7px 15px;
+  justify-content: center;
+  white-space: nowrap;
+  gap: 4px;
+  padding: 7px 8px;
   border-radius: 999px;
   border: 3px solid rgba(255, 255, 255, 0.9);
   background: rgba(255, 255, 255, 0.72);
@@ -2621,7 +2623,7 @@ html, body {
      3 只动物 → 2 列，6 只猫 → 3 列，8 位明星 → 4 列。
      写死 3 列时，八位明星会排成 3+3+2，第三排正好落在滚动区外 ——
      看起来就像商店只卖六位，最贵的两位（奥特曼、艾莎）永远看不到。 */
-  grid-template-columns: repeat(var(--shop-cols, 3), minmax(0, var(--shop-card-w, 184px)));
+  grid-template-columns: repeat(var(--shop-cols, 3), minmax(0, 184px));
   justify-content: center;
   /* 行高按内容走，绝不让网格把行撑开：
      在可滚动的 flex 子元素里，auto 行会被拉长到超过容器（实测行高 255px
@@ -2890,11 +2892,7 @@ html, body {
 
 .shop-toast.win { border-color: #2ec46a; box-shadow: 0 6px 16px rgba(46, 196, 106, 0.28); }
 
-/* 矮横屏：尽量一排放下全部。
-   四列会折成两排，第二排正好落到 Done 按钮后面 —— 看起来像商店只卖四只。
-   列数仍由 JS 写进 --shop-cols（见 ui.js）：矮屏下它会算成「一行排满」，
-   这里只负责把卡片压扁、留白收窄。
-   千万不能再写死 6 列 —— 八位明星骑手会被排成 6+2，第二排同样被裁掉。 */
+/* 矮横屏：列数跟随当前分栏商品数，骑手两栏各一排八张。 */
 .compact-ui .shop-card {
   width: min(720px, calc(var(--vp-w, 844px) * 0.96));
   padding: 14px 14px 10px;
@@ -2903,9 +2901,13 @@ html, body {
 .compact-ui .shop-head .pause-title { font-size: 19px; }
 .compact-ui .shop-tabs { margin: 7px 0 7px; gap: 6px; }
 .compact-ui .shop-grid {
-  grid-template-columns: repeat(var(--shop-cols, 6), minmax(0, 1fr));
+  grid-template-columns: repeat(var(--shop-compact-cols, 8), minmax(0, 1fr));
   gap: 7px;
 }
+/* 窄卡允许名字换行，优先保留换装按钮。 */
+.shop-grid.is-riders .shop-thumb { flex-shrink: 1; min-height: 0; }
+.compact-ui .shop-grid.is-riders { gap: 4px; }
+.compact-ui .shop-grid.is-riders .shop-card-item { min-width: 0; padding-inline: 2px; }
 .compact-ui .shop-card-item { height: 132px; padding: 6px 5px 6px; border-radius: 15px; border-width: 2px; }
 .compact-ui .shop-thumb { height: 66px; border-radius: 11px; }
 .compact-ui .shop-name { font-size: 12.5px; margin-top: 4px; }
@@ -2916,6 +2918,23 @@ html, body {
 .compact-ui .shop-lock { width: 19px; height: 19px; top: 4px; right: 4px; }
 .compact-ui .shop-hint { display: none; }
 .compact-ui .shop-card > .pause-btn { min-width: 130px; padding: 7px 20px; font-size: 13.5px; margin-top: 2px; }
+
+/* 旋转后的逻辑高度可能只有 320px：提示占位固定，换装时不挤掉卡片。 */
+.tiny-ui .shop-card { padding: 7px 8px 9px; }
+.tiny-ui .shop-wallet { font-size: 14px; padding-block: 2px; }
+.tiny-ui .shop-tabs { margin: 4px 0; }
+.tiny-ui .shop-tab { padding-block: 5px; }
+.tiny-ui .shop-card-item { height: clamp(106px, calc(var(--vp-h) * 0.94 - 165px), 132px); }
+.tiny-ui .shop-thumb { flex-shrink: 1; min-height: 0; }
+.tiny-ui .shop-foot { min-height: 26px; margin: 0; }
+.tiny-ui .shop-toast { padding: 1px 10px; border-width: 2px; font-size: 12px; }
+.tiny-ui .shop-toast img { width: 20px; height: 20px; }
+.narrow-ui .shop-tabs { gap: 4px; }
+.narrow-ui .shop-tab { padding-inline: 4px; font-size: 12px; }
+.narrow-ui .shop-tab .ic, .xnarrow-ui .shop-tab small { display: none; }
+.narrow-ui .shop-name { font-size: 11px; }
+.xnarrow-ui .shop-grid.is-riders { gap: 2px; }
+.xnarrow-ui .shop-flag { left: 0; padding-inline: 1px; letter-spacing: 0; }
 
 /* 窄屏：入口只留图标，避免顶栏放不下 */
 .narrow-ui .shop-entry { padding: 5px 10px; }

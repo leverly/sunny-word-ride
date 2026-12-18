@@ -10,6 +10,7 @@ import {
 } from './sculpt.js';
 import { buildPet as buildPalPet } from './pets.js';
 import { buildVehicle } from './vehicles.js';
+import { createRiderModel, isRiderReady } from './ember.js';
 import { getWeaveBumpTex, studioMat } from './surfaces.js';
 import { bindGrip, buildCape, buildCyclingLeg } from './rideFit.js';
 import { buildHeroFlair, updateHeroFlair, getUltPose, getGlowTexture } from './heroFx.js';
@@ -759,6 +760,21 @@ export function buildPet(petCfg) {
   return buildPalPet(petCfg);
 }
 
+// 商店、车库与分屏共用的模型资源不能随单个装配一起释放。
+export function disposeRigResources(...groups) {
+  const owned = new Set();
+  for (const group of groups) {
+    group.traverse((obj) => {
+      if (obj.isMesh) owned.add(obj.geometry);
+      if (Array.isArray(obj.material)) obj.material.forEach((mat) => owned.add(mat));
+      else if (obj.material) owned.add(obj.material);
+    });
+  }
+  for (const resource of owned) {
+    if (!resource.userData.sharedFx && !resource.userData.sharedEmber) resource.dispose();
+  }
+}
+
 export class RiderRig {
   constructor(equipped) {
     this.group = new THREE.Group();
@@ -843,19 +859,13 @@ export class RiderRig {
   }
 
   rebuild(equipped) {
-    // 只释放这一套装配的 GPU 资源。皮肤贴图及气场几何还会被商店和另一位玩家复用。
-    const owned = new Set();
-    for (const group of [this.bikeBody, this.petAnchor, this.groundFx]) {
-      group.traverse((obj) => {
-        if (obj.isMesh && !obj.geometry.userData.sharedFx) owned.add(obj.geometry);
-        if (Array.isArray(obj.material)) obj.material.forEach((mat) => owned.add(mat));
-        else if (obj.material) owned.add(obj.material);
-      });
-      group.clear();
-    }
-    for (const resource of owned) resource.dispose();
+    const groups = [this.bikeBody, this.petAnchor, this.groundFx];
+    disposeRigResources(...groups);
+    for (const group of groups) group.clear();
 
-    const riderCfg = getRiderCfg(equipped.rider);
+    const requested = getRiderCfg(equipped.rider);
+    const model = requested.model && isRiderReady(requested.id) ? createRiderModel(requested.id) : null;
+    const riderCfg = requested.model && !model ? getRiderCfg(null) : requested;
     const bikeCfg = getBikeCfg(equipped.bike);
     const petCfg = getPetCfg(equipped.pet);
     this.bikeCfg = bikeCfg;
@@ -905,7 +915,10 @@ export class RiderRig {
     this.bikeBody.add(this.riderGroup);
 
     // Torso (customized per star hero silhouette with high-fidelity sculpted LatheGeometry + PBR textures!)
-    if (isHero) {
+    this.modelTail = model?.tail || null;
+    if (model) {
+      this.riderGroup.add(model.body, model.tail);
+    } else if (isHero) {
       const torso = buildHeroTorso(riderCfg);
       this.riderGroup.add(torso);
       // 人形/兽人英雄加雕塑颈部，避免头部悬空显低幼
@@ -1035,7 +1048,7 @@ export class RiderRig {
     }
 
     // Head
-    const { head, ears, eyes } = buildAnimalHead(riderCfg);
+    const { head, ears, eyes } = model || buildAnimalHead(riderCfg);
     this.eyes = eyes || [];
     this.headBaseY = riderCfg.id === 'pikachu' ? 0.66 : riderCfg.id === 'minion' ? 0.65 : 0.78;
     const headZ = riderCfg.id === 'pikachu' ? -0.14 : riderCfg.id === 'minion' ? -0.15 : -0.16;
@@ -1049,8 +1062,9 @@ export class RiderRig {
     // 与车把，距离衰减压到 2.4 不污染路面。
     this.heroFill = null;
     if (isHero) {
-      const fill = new THREE.PointLight(0xfff4e6, 0.16, 2.4, 2);
-      fill.position.set(0.04, 0.66, -0.52);
+      const fill = new THREE.PointLight(0xfff4e6, model ? 0.56 : 0.16, 2.4, 2);
+      if (model) fill.position.set(-0.28, 1.11, -1.06);
+      else fill.position.set(0.04, 0.66, -0.52);
       this.riderGroup.add(fill);
       this.heroFill = fill;
     }
@@ -1111,7 +1125,7 @@ export class RiderRig {
 
     // 自行车按把套位置握持；站姿和驾驶舱保留各自的手臂比例。
     this.gripPoses = [];
-    const heroLimbs = isHero ? getHeroLimbMaterials(riderCfg) : null;
+    const heroLimbs = model?.limbs || (isHero ? getHeroLimbMaterials(riderCfg) : null);
     const armMat = heroLimbs ? heroLimbs.armMat : toonMat(armColor);
     const armTilt = Math.PI * 0.42;
 
@@ -1274,7 +1288,7 @@ export class RiderRig {
     // 明星角色专属配件：裙摆、警徽、背带、闪电尾巴……
     // 放在四肢之后、影盘之前 —— 它们要覆盖在躯干上，但仍在 riderGroup 里，
     // 所以倾身、跳跃、挥舞手臂时都跟着动。
-    if (isHero) {
+    if (isHero && !model) {
       buildHeroGear(riderCfg, this.riderGroup);
       // 价格档的做工细节：3★ 起金属扣 / 4★ 肩线 / 5★ 悬浮宝石
       // 注意签名是 ({ head, riderGroup, root })：只传 riderGroup 会让 2★ 以上
@@ -1609,7 +1623,8 @@ export class RiderRig {
       if (ud.heroEar) {
         // 明星角色的耳朵（狐狸、皮卡丘）是硬的、不能前后翻：
         // 动物耳那套 0.24 的前倾角会把皮卡丘的长耳甩成两根天线。
-        ear.rotation.x = ud.baseX + Math.sin(time * (fever ? 15 : 9) + idx) * 0.07;
+        const swing = reduced && this.riderCfg.model ? 0 : (this.riderCfg.earSwing ?? 0.07);
+        ear.rotation.x = ud.baseX + Math.sin(time * (fever ? 15 : 9) + idx) * swing;
       } else if (ud.droop) {
         // 垂耳兔：耳朵挂在盔沿两边，只能轻轻晃 —— 用动物耳那套 0.24
         // 前倾会把它们翻到脸前去。绕 z 也跟着呼吸摆一点。
@@ -1657,6 +1672,12 @@ export class RiderRig {
       const wag = fever ? 0.42 : 0.22;
       this.catTail.rotation.y = Math.sin(time * (fever ? 7.5 : 3.4)) * wag;
       this.catTail.rotation.x = -0.28 - Math.min(0.35, speed * 0.012) + Math.cos(time * 2.6) * 0.07;
+    }
+
+    if (this.modelTail) {
+      const wag = fever || this.ultTimer > 0 ? 0.24 : 0.14;
+      this.modelTail.rotation.y = reduced ? 0 : Math.sin(time * 3.6) * wag;
+      this.modelTail.rotation.x = reduced ? 0 : Math.cos(time * 2.8) * 0.05;
     }
 
     // Companion pet lively flight AI & emotional reactions!

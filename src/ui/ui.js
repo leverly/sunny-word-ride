@@ -5,6 +5,14 @@ import { SPEED_TIERS, getSpeedTier } from '../data/speeds.js';
 import { ENDLESS_QUESTIONS } from '../game/engine.js';
 import { FireworksShow } from './fireworks.js';
 import { PetThumbRenderer, petFallbackSVG } from './petThumbs.js';
+import { isRiderReady, preloadRider } from '../world/ember.js';
+
+const SHOP_TABS = [
+  { id: 'journey', label: '奇旅骑手', icon: 'ic-paw', list: RIDERS.filter((r) => r.model), category: 'riders', slot: 'rider' },
+  { id: 'hero', label: '明星骑手', icon: 'ic-star', list: RIDERS.filter((r) => !r.model), category: 'riders', slot: 'rider' },
+  { id: 'bike', label: '酷炫单车', icon: 'ic-flag', list: BIKES, category: 'bikes', slot: 'bike' },
+  { id: 'pal', label: '飞行伙伴', icon: 'ic-sparkle', list: PETS, category: 'pets', slot: 'pet' },
+];
 
 // 车道形状语言（色觉障碍友好：不能只靠颜色区分）
 // 圆 = 友善，三角 = 方向，方 = 稳固，星 = 奖励
@@ -88,7 +96,8 @@ export class UIController {
 
     // 商店缩略图渲染器：懒初始化（打开商店才建 WebGL 上下文）
     this.thumbs = new PetThumbRenderer();
-    this.shopTab = 'hero';
+    this.shopTab = 'journey';
+    this._riderRequest = null;
     // 刚买/刚换的骑手：关店后要放一次绝招（见 closeShop）
     this._pendingUltId = null;
 
@@ -396,6 +405,7 @@ export class UIController {
   }
 
   closeShop() {
+    this._riderRequest = null;
     document.getElementById('shop-overlay').classList.add('hidden');
 
     // 刚买/刚换的骑手：关店后回到首页，让它在 3D 里放一次完整绝招。
@@ -435,18 +445,10 @@ export class UIController {
   renderShopTabs() {
     const wrap = document.getElementById('shop-tabs');
     if (!wrap) return;
-    // 三栏：明星骑手 / 酷炫单车 / 飞行伙伴。
-    //
-    // 三栏都是永久装扮，标签上的「已解锁 / 总数」告诉孩子还差多少可收集。
-    const tabs = [
-      { id: 'hero', label: '明星骑手', icon: 'ic-star', list: RIDERS, cat: 'riders' },
-      { id: 'bike', label: '酷炫单车', icon: 'ic-flag', list: BIKES, cat: 'bikes' },
-      { id: 'pal', label: '飞行伙伴', icon: 'ic-sparkle', list: PETS, cat: 'pets' },
-    ];
     wrap.innerHTML = '';
-    tabs.forEach((t) => {
+    SHOP_TABS.forEach((t) => {
       // 已解锁数 / 总数：让孩子知道这一栏还剩多少可收集
-      const owned = t.list.filter((p) => this.store.isUnlocked(t.cat, p.id)).length;
+      const owned = t.list.filter((p) => this.store.isUnlocked(t.category, p.id)).length;
       const countText = `${owned}/${t.list.length}`;
       const btn = document.createElement('button');
       btn.className = `shop-tab${this.shopTab === t.id ? ' active' : ''}`;
@@ -460,6 +462,7 @@ export class UIController {
       btn.addEventListener('click', () => {
         if (this.shopTab === t.id) return;
         this.sound.playClick();
+        this._riderRequest = null;
         this.shopTab = t.id;
         this.renderShopTabs();
         this.renderShopGrid();
@@ -468,15 +471,8 @@ export class UIController {
     });
   }
 
-  /** 当前分栏对应的：物品列表 / 存档分类 / 装备槽 / 缩略图类型 */
   _shopSection() {
-    if (this.shopTab === 'pal') {
-      return { list: PETS, category: 'pets', slot: 'pet', thumbKind: 'pet' };
-    }
-    if (this.shopTab === 'bike') {
-      return { list: BIKES, category: 'bikes', slot: 'bike', thumbKind: 'bike' };
-    }
-    return { list: RIDERS, category: 'riders', slot: 'rider', thumbKind: 'rider' };
+    return SHOP_TABS.find((tab) => tab.id === this.shopTab);
   }
 
   renderShopGrid() {
@@ -488,97 +484,79 @@ export class UIController {
     grid.classList.toggle('no-anim', !this._shopFresh);
 
     const section = this._shopSection();
+    grid.classList.toggle('is-riders', section.slot === 'rider');
     const list = section.list;
 
-    // 列数按数量算，目标是「最多两排」：
-    //   3 只 → 2 列   4 只 → 2 列   6 只 → 3 列
-    //   8 位 → 4 列   9 只 → 5 列
-    // 商店主体是滚动区，第三排一定落在裁切线外 —— 孩子会以为「就这么点东西」，
-    // 最贵的那几位（奥特曼、艾莎）永远卖不出去。
-    //
-    // 卡片宽度不再写死 184：列数一多，184 会把网格撑出卡片外框。
-    // 这里按「卡片可用宽度」反算，并夹住上下限 —— 太宽卡片之间会空得像
-    // 两张海报，太窄名字会换行。
-    // 列数按数量算，目标是「最多两排」：
-    //   3 只 → 2 列   4 只 → 2 列   6 只 → 3 列
-    //   8 位 → 4 列   9 只 → 5 列
-    // 商店主体是滚动区，第三排一定落在裁切线外 —— 孩子会以为「就这么点东西」，
-    // 最贵的那几位（奥特曼、艾莎）永远卖不出去。
-    //
-    // 矮屏（compact-ui，横放手机）反过来：必须一排排满，因为卡片更扁、
-    // 两排就顶到 Done 按钮。那里直接取「商品数」当列数。
+    // 常规屏最多两排，手机一排排满。交给 CSS 在旋转或缩放时切换。
     const n = list.length;
-    const compact = document.documentElement.classList.contains('compact-ui');
-    const cols = compact ? n : (n <= 3 ? Math.max(1, n) : n <= 10 ? Math.ceil(n / 2) : 6);
-    const GAP = 11;
-    const avail = Math.min(760 * 0.94, window.innerWidth * 0.94) - 44 - 8; // 卡片内边距 + 网格内边距
-    const cardW = Math.max(96, Math.min(184, Math.floor((avail - (cols - 1) * GAP) / cols)));
+    const cols = n <= 3 ? Math.max(1, n) : n <= 10 ? Math.ceil(n / 2) : 6;
+    grid.style.setProperty('--shop-compact-cols', String(n));
     grid.style.setProperty('--shop-cols', String(cols));
-    grid.style.setProperty('--shop-card-w', `${cardW}px`);
-
-    const equippedId = this.store.equipped[section.slot];
-    const stars = this.store.stars;
 
     list.forEach((item, i) => {
-      const owned = this.store.isUnlocked(section.category, item.id);
-      const equipped = owned && item.id === equippedId;
-      const affordable = owned || stars >= item.cost;
-      // 骑手专属：绝招星级决定卡片左下角的「排面徽章」，价格越高星越多
-      const ult = section.thumbKind === 'rider' ? item.fx : null;
-
-      const card = document.createElement('button');
-      card.className = [
-        'shop-card-item',
-        owned ? 'is-owned' : 'is-locked',
-        equipped ? 'is-equipped' : '',
-        affordable ? '' : 'is-poor',
-      ].filter(Boolean).join(' ');
-      card.style.setProperty('--i', String(i));
-      if (ult) card.dataset.ult = String(ult.tier);
-      // 每件商品自带一块底色：白猫（雪球、花花）落在浅色卡面上会整个糊掉，
-      // 底色要按毛色挑，而不是所有卡共用一块白。
-      if (item.bg != null) card.style.setProperty('--pet-bg', `#${item.bg.toString(16).padStart(6, '0')}`);
-      card.dataset.item = item.id;
-      card.disabled = equipped;
-      card.setAttribute('aria-label', this._shopAriaLabel(item, owned, equipped, affordable));
-      card.title = ult
-        ? `${item.desc || item.name} — 绝招：${ult.name}（${ult.tier} 星）`
-        : (item.desc || item.name);
-
-      // 缩略图：优先用真 3D 渲染（见 petThumbs.js），拿不到 WebGL 就退剪影。
-      // 骑手渲染整辆车 + 骑手，宠物渲染本体 —— 卡片上必须是游戏里会看到的东西。
-      const thumb = this.thumbs.render(item, section.thumbKind, this.store.equipped) || null;
-      const ultStars = ult
-        ? Array.from({ length: ult.tier }, () => '<svg class="ic"><use href="#ic-star"/></svg>').join('')
-        : '';
-
-      card.innerHTML = `
-        <span class="shop-thumb ${section.thumbKind === 'rider' ? 'is-rider' : section.thumbKind === 'bike' ? 'is-bike' : ''}">
-          ${thumb
-            ? `<img class="shop-thumb-img" src="${thumb}" alt="" draggable="false" />`
-            : petFallbackSVG(item)}
-          ${equipped ? `<span class="shop-flag">${section.slot === 'rider' ? '骑手中' : section.slot === 'bike' ? '骑乘中' : '同行中'}</span>` : ''}
-          ${!owned ? '<span class="shop-lock"><svg class="ic"><use href="#ic-lock"/></svg></span>' : ''}
-          ${ult ? `<span class="shop-ult tier-${ult.tier}" title="绝招：${ult.name}">
-            <svg class="ic shop-ult-bolt"><use href="#ic-bolt"/></svg>
-            <span class="shop-ult-stars">${ultStars}</span>
-          </span>` : ''}
-        </span>
-        <span class="shop-name">${item.name}</span>
-        <span class="shop-breed">${item.breed || ''}${ult ? ` · ${ult.name}` : ''}</span>
-        <span class="shop-cost ${owned ? 'is-owned' : ''}">
-          ${owned
-            ? `<span class="shop-owned-text">${equipped ? '已换上' : '点我换上'}</span>`
-            : `<svg class="ic"><use href="#ic-star"/></svg><b>${item.cost}</b>`}
-        </span>
-      `;
-
-      card.addEventListener('click', () => this._pickShopItem(item, section));
-      grid.appendChild(card);
+      grid.appendChild(this._shopCard(item, i, section));
     });
-
-    // 这一轮画完就算「不再新鲜」，后续重画不再播入场
     this._shopFresh = false;
+  }
+
+  _shopCard(item, i, section) {
+    const owned = this.store.isUnlocked(section.category, item.id);
+    const preview = section.slot === 'rider' && this.store.previewRider === item.id;
+    const equipped = owned && item.id === this.store.equipped[section.slot] && !preview;
+    const affordable = owned || this.store.stars >= item.cost;
+    // 骑手专属：绝招星级决定卡片左下角的「排面徽章」，价格越高星越多
+    const ult = section.slot === 'rider' ? item.fx : null;
+
+    const card = document.createElement('button');
+    card.className = [
+      'shop-card-item',
+      owned ? 'is-owned' : 'is-locked',
+      equipped ? 'is-equipped' : '',
+      affordable ? '' : 'is-poor',
+    ].filter(Boolean).join(' ');
+    card.style.setProperty('--i', String(i));
+    if (ult) card.dataset.ult = String(ult.tier);
+    // 每件商品自带一块底色：白猫（雪球、花花）落在浅色卡面上会整个糊掉，
+    // 底色要按毛色挑，而不是所有卡共用一块白。
+    if (item.bg != null) card.style.setProperty('--pet-bg', `#${item.bg.toString(16).padStart(6, '0')}`);
+    card.dataset.item = item.id;
+    card.disabled = equipped;
+    card.setAttribute('aria-label', this._shopAriaLabel(item, owned, equipped, affordable));
+    card.title = ult
+      ? `${item.desc || item.name} — 绝招：${ult.name}（${ult.tier} 星）`
+      : (item.desc || item.name);
+
+    // 缩略图：优先用真 3D 渲染（见 petThumbs.js），拿不到 WebGL 就退剪影。
+    // 骑手渲染整辆车 + 骑手，宠物渲染本体 —— 卡片上必须是游戏里会看到的东西。
+    const thumb = this.thumbs.render(item, section.slot, this.store.equipped);
+    const ultStars = ult
+      ? Array.from({ length: ult.tier }, () => '<svg class="ic"><use href="#ic-star"/></svg>').join('')
+      : '';
+
+    card.innerHTML = `
+      <span class="shop-thumb ${section.slot === 'rider' ? 'is-rider' : section.slot === 'bike' ? 'is-bike' : ''}">
+        ${thumb
+          ? `<img class="shop-thumb-img" src="${thumb}" alt="" draggable="false" />`
+          : petFallbackSVG(item)}
+        ${preview && item.model ? '<span class="shop-flag">试骑中</span>' : ''}
+        ${equipped ? `<span class="shop-flag">${section.slot === 'rider' ? '骑手中' : section.slot === 'bike' ? '骑乘中' : '同行中'}</span>` : ''}
+        ${!owned ? '<span class="shop-lock"><svg class="ic"><use href="#ic-lock"/></svg></span>' : ''}
+        ${ult ? `<span class="shop-ult tier-${ult.tier}" title="绝招：${ult.name}">
+          <svg class="ic shop-ult-bolt"><use href="#ic-bolt"/></svg>
+          <span class="shop-ult-stars">${ultStars}</span>
+        </span>` : ''}
+      </span>
+      <span class="shop-name">${item.name}</span>
+      <span class="shop-breed">${item.breed || ''}${ult ? ` · ${ult.name}` : ''}</span>
+      <span class="shop-cost ${owned ? 'is-owned' : ''}">
+        ${owned
+          ? `<span class="shop-owned-text">${equipped ? '已换上' : '点我换上'}</span>`
+          : `<svg class="ic"><use href="#ic-star"/></svg><b>${item.cost}</b>`}
+      </span>
+    `;
+
+    card.addEventListener('click', () => this._pickShopItem(item, section, card));
+    return card;
   }
 
   _shopAriaLabel(item, owned, equipped, affordable) {
@@ -602,13 +580,30 @@ export class UIController {
    * 换猫当骑手不会把跟飞的小蜜蜂换掉。
    * 星星不够时给一次明确的拒绝 —— 不静默失败，孩子要知道「还差几颗」。
    */
-  _pickShopItem(item, section) {
+  async _pickShopItem(item, section, card) {
+    // 只下载点中的模型。加载期间切换骑手、换页或关店，旧请求不能覆盖新选择。
+    this._riderRequest = null;
+    if (item.model && !isRiderReady(item.id)) {
+      this._riderRequest = card;
+      card.disabled = true;
+      const text = card.querySelector('.shop-owned-text');
+      text.textContent = '加载中';
+      const ready = await preloadRider(item.id);
+      card.disabled = false;
+      text.textContent = ready ? '点我换上' : '点击重试';
+      if (this._riderRequest !== card || !card.isConnected) return;
+      this._riderRequest = null;
+      if (!ready) {
+        this._shopToast(`${item.name} 加载失败，请重试`, item, section.slot);
+        return;
+      }
+    }
     const before = { stars: this.store.stars };
     const res = this.store.unlockAndEquip(section.category, section.slot, item.id, item.cost);
     if (!res.ok) {
       this.sound.playWrong();
       const short = Math.max(0, item.cost - before.stars);
-      this._shopToast(`还差 ${short} 颗星星`, item, section.thumbKind);
+      this._shopToast(`还差 ${short} 颗星星`, item, section.slot);
       // 余额不足的卡片抖一下，指明是这一张过不去
       const card = document.querySelector(`.shop-card-item[data-item="${item.id}"]`);
       card?.classList.remove('nope');
@@ -621,9 +616,9 @@ export class UIController {
     if (res.newlyUnlocked) {
       // 买到新伙伴：复用赛道上的正确音效 + 卡片弹一下，比单纯换图更有分量
       this.sound.playCorrect(3);
-      this._shopToast(`${item.name} 加入啦！`, item, section.thumbKind, 'win');
+      this._shopToast(`${item.name} 加入啦！`, item, section.slot, 'win');
     } else {
-      this._shopToast(`换上 ${item.name}`, item, section.thumbKind);
+      this._shopToast(`换上 ${item.name}`, item, section.slot);
     }
 
     // 立即生效：3D 骑手旁的伴飞模型同步换掉，首页就是活预览

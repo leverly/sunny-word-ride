@@ -33,12 +33,10 @@ export class World3D {
     this.camera = new THREE.PerspectiveCamera(54, vp0.w / vp0.h, 0.15, 520);
 
     // Lighting
-    const { hemiSky, hemiGround, sunColor } = WORLDS[0].theme;
-    this.hemiLight = new THREE.HemisphereLight(hemiSky, hemiGround, 0.95);
+    this.hemiLight = new THREE.HemisphereLight();
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(sunColor, 1.45);
-    this.sunLight.position.set(-14, 24, 14);
+    this.sunLight = new THREE.DirectionalLight();
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(1024, 1024);
     // 细小倒角与坡面也接收阴影，偏移小于一个阴影纹素，避免自遮挡条纹。
@@ -54,7 +52,8 @@ export class World3D {
 
     // World components
     this.currentWorld = WORLDS[0];
-    this.scene.fog = new THREE.Fog(this.currentWorld.theme.fogColor, 65, 225);
+    this.scene.fog = new THREE.Fog(this.currentWorld.theme.fogColor);
+    this._applyLighting(this.currentWorld.theme);
 
     this.scenery = new SceneryManager(this.scene, this.currentWorld.theme);
     this.rider = new RiderRig(equipped);
@@ -147,15 +146,22 @@ export class World3D {
     this.renderer.setSize(w, h);
   }
 
+  _applyLighting(theme) {
+    const { fog } = this.scene;
+    fog.color.setHex(theme.fogColor);
+    [fog.near, fog.far] = theme.fogRange;
+    this.hemiLight.color.setHex(theme.hemiSky);
+    this.hemiLight.groundColor.setHex(theme.hemiGround);
+    this.sunLight.color.setHex(theme.sunColor);
+    this.sunLight.position.set(...theme.lightPosition);
+    [this.sunLight.intensity, this.hemiLight.intensity] = theme.lightPower;
+  }
+
   setWorldTheme(worldCfg) {
     if (this.currentWorld?.id === worldCfg.id) return;
     this.currentWorld = worldCfg;
-    const t = worldCfg.theme;
-    this.scene.fog.color.setHex(t.fogColor);
-    this.hemiLight.color.setHex(t.hemiSky);
-    this.hemiLight.groundColor.setHex(t.hemiGround);
-    this.sunLight.color.setHex(t.sunColor);
-    this.scenery.buildTheme(t);
+    this._applyLighting(worldCfg.theme);
+    this.scenery.buildTheme(worldCfg.theme);
   }
 
   setEquipped(equipped) {
@@ -340,7 +346,7 @@ export class World3D {
       reduced: motionReduced,
     });
 
-    this.scenery.update(dt, time, visualSpeed, this.curveTravel, this.scrollDist);
+    this.scenery.update(dt, time, visualSpeed, this.curveTravel, this.scrollDist, motionReduced);
 
     // Update glowing lane guide beam on road
     if (isRide) {

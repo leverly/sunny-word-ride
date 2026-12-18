@@ -1,6 +1,8 @@
 import { GameStore } from './data/store.js';
 import { SoundManager } from './audio/sound.js';
 import { World3D } from './world/world.js';
+import { getRiderCfg } from './data/customization.js';
+import { preloadRider } from './world/ember.js';
 import { RideEngine } from './game/engine.js';
 import { DuelMatch } from './game/duel.js';
 import { DuelUI } from './ui/duelUi.js';
@@ -39,7 +41,7 @@ function showBootFailure(err) {
   }
 }
 
-function main() {
+async function main() {
   // 逻辑视口标记（紧凑布局 / 旋转适配都依赖它）
   syncLayoutFlags();
   window.addEventListener('resize', syncLayoutFlags);
@@ -47,6 +49,15 @@ function main() {
 
   const canvas = document.getElementById('game-canvas');
   const store = new GameStore();
+  // 只加载首屏实际使用的奇旅骑手。试骑与失败兜底均只覆盖本次会话，
+  // 商店重试成功后也要等玩家点「换上」，避免首页和分屏出现不同骑手。
+  const trial = getRiderCfg(new URLSearchParams(location.search).get('rider'));
+  const rider = trial.model ? trial : getRiderCfg(store.equipped.rider);
+  if (rider.model) {
+    const ready = await preloadRider(rider.id).catch(() => false);
+    const activeId = ready ? rider.id : getRiderCfg(null).id;
+    if (activeId !== store.equipped.rider) store.previewRider = activeId;
+  }
   const sound = new SoundManager(store.soundOn, store.volumes);
   let world3d;
   try {
@@ -436,9 +447,4 @@ function main() {
   document.getElementById('boot-status')?.remove();
 }
 
-try {
-  main();
-} catch (err) {
-  // 晚一点才炸的启动错误（比如 UI 构建阶段）也要能看见，而不是空白页
-  showBootFailure(err);
-}
+main().catch(showBootFailure);

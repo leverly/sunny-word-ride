@@ -28,7 +28,7 @@ const _geos = new Map();
 
 /** 材质缓存：颜色 + 发光 + 光泽一起做键，全场景同规格的材质只建一次。 */
 function M(color, o = {}) {
-  const key = `m|${color}|${o.emissive ?? 0}|${o.ei ?? 0}|${o.gloss ? 1 : 0}|${o.rough ?? ''}|${o.metal ?? ''}|${o.transparent ? 1 : 0}|${o.opacity ?? 1}|${o.side ?? ''}`;
+  const key = `m|${color}|${o.emissive ?? 0}|${o.ei ?? 0}|${o.gloss ? 1 : 0}|${o.rough ?? ''}|${o.metal ?? ''}|${o.transparent ? 1 : 0}|${o.opacity ?? 1}|${o.side ?? ''}|${!!o.vertexColors}`;
   let m = _mats.get(key);
   if (!m) {
     m = o.gloss
@@ -41,6 +41,8 @@ function M(color, o = {}) {
         emissive: o.emissive, emissiveIntensity: o.ei,
         transparent: o.transparent, opacity: o.opacity, side: o.side,
       });
+    m.vertexColors = !!o.vertexColors;
+    m.userData.shared = true;
     _mats.set(key, m);
   }
   return m;
@@ -56,6 +58,7 @@ function halo(color) {
       side: THREE.BackSide, depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
+    m.userData.shared = true;
     _mats.set(key, m);
   }
   return m;
@@ -67,15 +70,52 @@ const cone = (r, h, seg = 9) => keyed(`c:${key3(r, h, seg)}`, () => new THREE.Co
 const cyl = (rt, rb, h, seg = 8) => keyed(`y:${rt}:${rb}:${h}:${seg}`, () => new THREE.CylinderGeometry(rt, rb, h, seg));
 const box = (w, h, d) => keyed(`b:${key3(w, h, d)}`, () => new THREE.BoxGeometry(w, h, d));
 const sph = (r, ws = 10, hs = 8) => keyed(`s:${key3(r, ws, hs)}`, () => new THREE.SphereGeometry(r, ws, hs));
-const sphHalf = (r, ws = 14, hs = 10) => keyed(`h:${key3(r, ws, hs)}`, () => new THREE.SphereGeometry(r, ws, hs, 0, Math.PI * 2, 0, Math.PI * 0.56));
 const torus = (r, tube, seg, arc) => keyed(`t:${r}:${tube}:${seg}:${arc}`, () => new THREE.TorusGeometry(r, tube, 8, seg, arc));
-const octa = (r) => keyed(`o:${r}`, () => new THREE.OctahedronGeometry(r, 0));
 
 function keyed(key, make) {
   let g = _geos.get(key);
   if (!g) { g = make(); _geos.set(key, g); }
   return g;
 }
+
+// 自下而上的截面：[半径, 高度, 颜色, 扭角]，也可按方位返回不同截面。
+// 共用环上顶点以平滑法线；首尾零半径只生成一个极点，避免退化三角形。
+function profile(segments, rings) {
+  const xyz = [], colors = [], uv = [], indices = [];
+  const color = new THREE.Color();
+  let prev;
+  rings.forEach((ring, row) => {
+    const curr = [];
+    const pole = Array.isArray(ring) && ring[0] === 0;
+    for (let i = 0; i < (pole ? 1 : segments); i++) {
+      const a = i * Math.PI * 2 / segments;
+      const [r, y, tint, twist = 0] = typeof ring === 'function' ? ring(a, i) : ring;
+      curr.push(xyz.length / 3);
+      xyz.push(Math.sin(a + twist) * r, y, Math.cos(a + twist) * r);
+      color.setHex(tint);
+      colors.push(color.r, color.g, color.b);
+      uv.push(i / segments, row / (rings.length - 1));
+    }
+    if (prev) {
+      for (let i = 0; i < segments; i++) {
+        const j = (i + 1) % segments;
+        if (prev.length > 1) indices.push(prev[i], prev[j], curr[i] ?? curr[0]);
+        if (curr.length > 1) indices.push(prev[j] ?? prev[0], curr[j], curr[i]);
+      }
+    }
+    prev = curr;
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+const painted = () => M(0xffffff, { vertexColors: true });
+const sugar = () => M(0xffffff, { vertexColors: true, gloss: true, rough: 0.23, metal: 0.04 });
 
 /** 往 group 里塞一个网格。pos / rot 是三元数组，scale 可以是数字或三元数组。 */
 function add(g, geometry, material, pos = [0, 0, 0], rot = [0, 0, 0], scale = null, shadow = true) {
@@ -149,7 +189,8 @@ function bakeStatic(group) {
     gg = gg.index ? gg.toNonIndexed() : gg.clone();
     gg.applyMatrix4(rel.copy(inv).multiply(o.matrixWorld));
 
-    if (isToon) {
+    // profile 已经在白色材质上画好渐变，保留其线性顶点色。
+    if (isToon && !gg.hasAttribute('color')) {
       // 颜色 × 顶点色 = 最终颜色；材质本体设为白色，各种颜色全走顶点属性。
       //
       // Color.r/g/b 已经是线性工作空间的值（setHex 内部做过 sRGB→linear），
@@ -202,6 +243,32 @@ function mergedToonMat(emissive = 0x000000, ei = 0) {
 // 松树（森林 / 星空雪松）
 // 变体：纤细 slim、标准 full、矮胖 stout
 // ────────────────────────────────────────────────────────────────
+function pineTier(snowy, col) {
+  return keyed(`pine:${snowy}:${col}`, () => {
+    // 每两个顶点是一枝：枝尖向下，枝谷向上收进树心。逐层旋转让枝隙错开。
+    const bough = (radius, y, depth, drop, tint) => (a, i) => {
+      const tip = i % 2 === 0;
+      const wave = Math.sin(3 * a + 0.5);
+      return [radius * (1 + wave * 0.05) - (tip ? 0 : depth),
+        y + 0.03 * wave - (tip ? drop : 0), tip ? tint : darken(tint, 0.8)];
+    };
+    const rings = [
+      [0, -0.04, darken(col, 0.38)],
+      bough(1, 0.1, 0.31, 0.19, darken(col, 0.75)),
+    ];
+    if (snowy) {
+      // 连成一片的雪檐翻卷包住枝头，下面留一条可辨认的深色针叶带。
+      rings.push(bough(0.85, 0.2, 0.22, 0.14, col),
+        bough(0.93, 0.21, 0.24, 0.14, 0xa4d9ed),
+        bough(0.88, 0.3, 0.22, 0.14, 0xf5fcff),
+        bough(0.54, 0.48, 0.09, 0.04, 0xffffff), [0, 1, 0xd9ecff]);
+    } else {
+      rings.push(bough(0.60, 0.36, 0.14, 0.08, col), [0, 1, darken(col, 0.62)]);
+    }
+    return profile(16, rings);
+  });
+}
+
 function makePine(snowy) {
   const variant = pick(snowy ? ['slim', 'full', 'full'] : ['slim', 'full', 'full', 'stout']);
   const slim = variant === 'slim';
@@ -225,34 +292,17 @@ function makePine(snowy) {
   const baseR = slim ? 1.45 : stout ? 2.2 : 1.85;
   const tierH = slim ? 1.5 : stout ? 1.35 : 1.45;
   const y0 = trunkH * 0.72;
-  const cols = snowy ? [0x6fd0d8, 0xa9ecf6, 0xdff7ff] : [0x1f9e50, 0x2ec96b, 0x4be07e];
+  const cols = snowy ? [0x277790, 0x3898ad, 0x57b9c3] : [0x16825c, 0x22ac67, 0x58cf72];
 
   let apex = 0;
   for (let i = 0; i < tiers; i++) {
     const t = i / Math.max(1, tiers - 1);
     const r = baseR * (1 - t * 0.52);
     const h = tierH * (1 - t * 0.14);
-    const y = y0 + i * tierH * 0.8 + h / 2;
+    const y = y0 + i * tierH * 0.8;
     const col = cols[Math.min(i, cols.length - 1)];
-    add(g, cone(r, h, 9), M(col), [0, y, 0], [0, i % 2 ? 0.24 : -0.12, 0]);
-    apex = y + h / 2;
-
-    // 裙边：锥底一圈小锥，破掉「三个正圆锥叠罗汉」的死板
-    const skirts = slim ? 3 : 4;
-    for (let k = 0; k < skirts; k++) {
-      const a = (k / skirts) * Math.PI * 2 + i * 1.3;
-      add(g, cone(r * 0.3, h * 0.34, 6), M(col),
-        [Math.cos(a) * r * 0.74, y - h * 0.38, Math.sin(a) * r * 0.74]);
-    }
-
-    if (snowy) {
-      // 雪滴：每层垂下两三颗雪球，冬天才不像「蓝色的普通松树」
-      for (let k = 0; k < 3; k++) {
-        const a = (k / 3) * Math.PI * 2 + i * 0.8;
-        add(g, sph(0.15 - i * 0.02, 8, 6), M(0xffffff),
-          [Math.cos(a) * r * 0.8, y - h * 0.4, Math.sin(a) * r * 0.8]);
-      }
-    }
+    add(g, pineTier(snowy, col), painted(), [0, y, 0], [0, i * 1.17, 0], [r, h, r]);
+    apex = y + h;
   }
 
   if (snowy) {
@@ -275,22 +325,34 @@ function makePine(snowy) {
 function makeMushroom() {
   const g = new THREE.Group();
   const capCol = pick([0xff4d6d, 0xff8a3d, 0xf4468f, 0x7c5cff]);
-  const capMat = M(capCol);
-  const gillMat = M(0xe8cdb4);
-  const stemMat = M(0xfff4e0);
-  const dotMat = M(0xffffff);
-
+  const cap = keyed(`cap:${capCol}`, () => {
+    const rim = (r, y, tint) => (a) => [r + 0.015 * Math.sin(3 * a), y + 0.03 * Math.cos(4 * a), tint];
+    return profile(20, [
+      [0, -0.12, 0xa66444],
+      (a, i) => [0.4, i % 2 ? -0.1 : -0.07, i % 2 ? 0xe0a979 : 0xffe4b7],
+      rim(0.525, -0.055, 0xffebce), rim(0.56, -0.018, darken(capCol, 0.64)),
+      ...[1.35, 1.1, 0.85, 0.6, 0.3].map(t => [0.56 * Math.sin(t), 0.42 * Math.cos(t), capCol]),
+      [0, 0.42, darken(capCol, 1.2)],
+    ]);
+  });
+  const stem = keyed('stem', () => profile(10, [
+    [0, 0, 0xd39565], [0.2, 0, 0xe6b284], [0.25, 0.18, 0xffebca],
+    [0.19, 0.45, 0xfff4df], [0.14, 0.74, 0xffe6c0], [0.2, 0.91, 0xc5885e],
+  ]));
   const one = (x, z, s, dots) => {
-    const capY = 0.95 * s;
-    const cap = add(g, sphHalf(0.54, 14, 10), capMat, [x, capY, z], [0, 0, 0], [s, s * 0.82, s]);
-    cap.castShadow = true;
-    add(g, cyl(0.5 * s, 0.5 * s, 0.05 * s, 14), gillMat, [x, capY - 0.02 * s, z]);
-    add(g, cyl(0.17 * s, 0.23 * s, 0.92 * s, 10), stemMat, [x, 0.46 * s, z]);
+    const hat = add(g, cap, painted(), [x, 0.9 * s, z], [0, 0, -0.22 * x - 0.05], s);
+    add(g, stem, painted(), [x, 0, z], [0, 0, 0], s);
+    // 斑点贴着菌盖的椭球切面，不在空中排一圈白球。
     for (let i = 0; i < dots; i++) {
-      const a = (i / dots) * Math.PI * 2 + 0.4;
-      const rr = 0.55 * s * (0.4 + Math.random() * 0.5);
-      add(g, sph(0.11 * s, 8, 6), dotMat,
-        [x + Math.cos(a) * rr, capY + 0.3 * s, z + Math.sin(a) * rr]);
+      const a = i * 2.4 + x;
+      const t = i === 0 ? 0.27 : 0.75 + (i % 2) * 0.32;
+      const dir = new THREE.Vector3(Math.sin(a) * Math.sin(t), Math.cos(t), Math.cos(a) * Math.sin(t));
+      const p = dir.clone().multiply(new THREE.Vector3(0.56, 0.42, 0.56));
+      p.applyQuaternion(hat.quaternion).multiplyScalar(s).add(hat.position);
+      dir.y *= 0.56 / 0.42;
+      const r = (i % 2 ? 0.071 : 0.103) * s;
+      const dot = add(g, sph(1, 7, 4), M(0xfff6da), p.toArray(), [0, 0, 0], [r, 0.032 * s, r]);
+      dot.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize().applyQuaternion(hat.quaternion));
     }
   };
 
@@ -310,121 +372,101 @@ function makeLollipop() {
   const g = new THREE.Group();
   const col = pick([0xff5d8f, 0xffbe0b, 0x38b6ff, 0x9b5de5, 0x00f5d4]);
   const stickMat = M(0xfffaf0);
-  const candyMat = M(col, { gloss: true, rough: 0.22, metal: 0.1 });
-
   add(g, cyl(0.11, 0.11, 3.5, 8), stickMat, [0, 1.75, 0]);
 
-  // 盘面：主体 + 三圈错位的白色螺旋（不用贴图，纯几何，近看也是立体的）
-  add(g, cyl(1.22, 1.22, 0.4, 20), candyMat, [0, 3.75, 0], [Math.PI / 2, 0, 0]);
-  const spiralMat = M(0xfffdf5);
-  for (let i = 0; i < 3; i++) {
-    add(g, torus(0.3 + i * 0.3, 0.075, 16, Math.PI * 1.55), spiralMat,
-      [0, 3.75, 0.21], [0, 0, i * 2.1]);
-    add(g, torus(0.3 + i * 0.3, 0.075, 16, Math.PI * 1.55), spiralMat,
-      [0, 3.75, -0.21], [0, 0, i * 2.1 + 1.2]);
-  }
-  add(g, sph(0.14, 8, 6), spiralMat, [0, 3.75, 0.22]);
-
-  // 糖纸蝴蝶结：棍子顶端两片拧起来的糖纸，一眼看出是「糖果」不是「路牌」
-  [-1, 1].forEach((s) => {
-    add(g, sph(0.2, 8, 6), M(0xfff0f5), [s * 0.26, 2.92, 0], [0, 0, s * 0.5], [1.25, 0.85, 0.8]);
+  // 两面沿半径连续扭转，三股糖带在圆润的外沿汇合。浅浮雕让高光沿糖带走。
+  const swirl = keyed(`swirl:${col}`, () => {
+    const cream = 0xfff6e4;
+    const face = (side) => Array.from({ length: 9 }, (_, k) => {
+      const r = (k + 1) * 0.12;
+      return (a, i) => [r, side * (0.31 - 0.093 * r * r + 0.016 * r * Math.cos(6 * a)),
+        (i + 3) % 12 < 5 ? cream : col, 2.45 * r];
+    });
+    const rim = (y) => (a, i) => [y ? 1.185 : 1.22, y, (i + 3) % 12 < 5 ? cream : col, 2.72];
+    return profile(36, [[0, -0.31, cream], ...face(-1), rim(-0.135), rim(0), rim(0.135),
+      ...face(1).reverse(), [0, 0.31, cream]]);
   });
-  add(g, cyl(0.07, 0.07, 0.3, 6), M(0xffd166), [0, 2.9, 0]);
+  add(g, swirl, sugar(), [0, 3.75, 0], [Math.PI / 2, 0, 0]);
+
+  // 结扎在糖盘下方，而非藏在盘内。
+  [-1, 1].forEach((s) => {
+    add(g, sph(0.2, 8, 5), M(col), [s * 0.26, 2.39, 0], [0, 0, s * 0.46], [1.45, 0.85, 0.68]);
+  });
+  add(g, sph(0.16, 8, 5), M(0xffd166), [0, 2.34, 0]);
 
   g.userData.height = 4.32;
   return g;
 }
 
 // ────────────────────────────────────────────────────────────────
-// 糖果树：拐杖糖条纹树干 + 三团树冠 + 挂着的糖粒
+// 糖果树：拐杖糖树干 + 三团覆有流动糖霜的树冠
 // ────────────────────────────────────────────────────────────────
 function makeCandyTree() {
   const g = new THREE.Group();
-  const trunkMat = M(0xfffaf0);
-  const stripeMat = M(0xe0413f);
-  const cols = [0xff85a1, 0xffd166, 0x72efdd, 0xc77dff];
+  const cane = keyed('cane', () => profile(16, Array.from({ length: 13 }, (_, k) =>
+    (a, i) => [0.34 - k * 0.006, k * 0.18, i % 8 < 3 ? 0xe53357 : 0xfff9e9, k * 0.61])));
+  add(g, cane, sugar());
 
-  const trunkH = 2.2;
-  add(g, cyl(0.26, 0.34, trunkH, 10), trunkMat, [0, trunkH / 2, 0]);
-  // 拐杖糖条纹：四道略大半径的短环，比贴图便宜也比贴图清楚
-  for (let i = 0; i < 4; i++) {
-    add(g, cyl(0.3 - i * 0.014, 0.31 - i * 0.014, 0.16, 10), stripeMat,
-      [0, 0.35 + i * 0.5, 0], [0, 0, 0.34]);
-  }
-
-  // 树冠：三团大小不一的球，主色 + 两团同色系，避免「一个圆球插在棍上」
-  const mainCol = pick(cols);
+  const [main, accent] = pick([[0xf65e94, 0xffb94c], [0xffac3f, 0xef6680],
+    [0x42d5bc, 0xff859e], [0xa875ed, 0x54d8ce]]);
   const blobs = [
-    [0, 3.35, 0, 1.5],
-    [-0.85, 2.85, 0.35, 0.92],
-    [0.82, 2.95, -0.3, 0.8],
+    [0, 3.35, 0, 1.5, main],
+    [-0.93, 2.85, 0.36, 0.92, accent],
+    [0.89, 2.95, -0.36, 0.85, accent],
   ];
-  blobs.forEach(([x, y, z, r], i) => {
-    add(g, sph(r, 14, 12), M(i === 0 ? mainCol : darken(mainCol, 1.08)),
-      [x, y, z], [0, 0, 0], [1, 0.94, 1]);
+  blobs.forEach(([x, y, z, r, col], i) => {
+    const scoop = keyed(`scoop:${col}`, () => {
+      const icing = (radius, h, tint) => (a) => [radius, h + 0.16 * Math.sin(5 * a) + 0.06 * Math.cos(3 * a), tint];
+      return profile(20, [
+        [0, -1, darken(col, 0.5)], [0.55, -0.84, darken(col, 0.75)], [0.88, -0.48, col],
+        icing(0.98, 0.02, col), icing(1.02, 0.05, 0xffdfd3), icing(1.03, 0.14, 0xfffaf0),
+        [0.87, 0.53, 0xfff5e6], [0.56, 0.83, 0xfffcf0], [0.3, 0.96, 0xfffcf0], [0, 1, 0xffffff],
+      ]);
+    });
+    add(g, scoop, sugar(), [x, y, z], [0, i * 1.7, 0], [r, r * 0.94, r]);
   });
-
-  // 挂在树冠上的糖粒
-  const candyMat = M(pick(cols));
-  for (let i = 0; i < 5; i++) {
-    const a = (i / 5) * Math.PI * 2 + 0.6;
-    const rr = 1.35;
-    const y = 2.4 + (i % 3) * 0.35;
-    add(g, cyl(0.02, 0.02, 0.42, 4), M(0xffffff), [Math.cos(a) * rr, y + 0.2, Math.sin(a) * rr], [0, 0, 0], null, false);
-    add(g, sph(0.17, 8, 6), candyMat, [Math.cos(a) * rr, y, Math.sin(a) * rr]);
-  }
-
-  // 树下两颗掉落的糖
-  add(g, sph(0.17, 8, 6), candyMat, [0.55, 0.17, 0.5]);
-  add(g, sph(0.13, 8, 6), M(cols[1]), [-0.5, 0.13, 0.42]);
 
   g.userData.height = 4.9;
   return g;
 }
 
 // ────────────────────────────────────────────────────────────────
-// 包装糖果：两头收口的糖纸 + 中间缠绳
+// 包装糖果：圆鼓鼓的糖芯 + 拧紧后展开的褶纸
 // ────────────────────────────────────────────────────────────────
 function makeWrappedCandy() {
   const g = new THREE.Group();
   const col = pick([0xff5d8f, 0x38b6ff, 0xffbe0b, 0x9b5de5, 0x2ec46a]);
-  const bodyMat = M(col, { gloss: true, rough: 0.3, metal: 0.12 });
-  const wrapMat = M(0xfff3f8);
-
-  const body = add(g, sph(0.5, 14, 12), bodyMat, [0, 0.58, 0], [0, 0, Math.PI / 2], [1.45, 1, 1]);
-  body.castShadow = true;
-
-  // 两端糖纸：圆锥向外拧出去
-  [-1, 1].forEach((s) => {
-    add(g, cone(0.34, 0.62, 10), wrapMat, [s * 0.88, 0.58, 0], [0, 0, s * Math.PI / 2]);
-    add(g, sph(0.1, 8, 6), M(0xffd166), [s * 1.16, 0.58, 0]);
+  const body = keyed(`bonbon:${col}`, () => {
+    const rings = [[0.16, -0.67], [0.35, -0.57], [0.49, -0.42], [0.56, -0.22],
+      [0.58, 0], [0.56, 0.22], [0.49, 0.42], [0.35, 0.57], [0.16, 0.67]];
+    return profile(24, rings.map(([r, y]) => (a, i) => [r, y, i % 8 < 2 ? 0xfff6e3 : col, y * 1.25]));
   });
-
-  // 中段缠绳 + 两道压痕
-  add(g, cyl(0.52, 0.52, 0.1, 14), wrapMat, [0, 0.58, 0], [0, 0, Math.PI / 2]);
-  [-0.3, 0.3].forEach((x) => {
-    add(g, cyl(0.5, 0.5, 0.04, 14), M(0xffffff), [x, 0.58, 0], [0, 0, Math.PI / 2]);
-  });
+  add(g, body, sugar(), [0, 0.58, 0], [0, 0, Math.PI / 2]);
+  const paper = keyed('wrapper', () => profile(14, [
+    [0.2, 0.62, 0xffdfb1], [0.135, 0.7, 0xf1a036], [0.15, 0.77, 0xffdc6e],
+    (a, i) => [i % 2 ? 0.22 : 0.36, i % 2 ? 1.13 : 1.21, i % 2 ? 0xffc6d5 : 0xfffaf3, 0.52],
+    [0, 0.99, 0xf397b7],
+  ]));
+  [-1, 1].forEach(s => add(g, paper, sugar(), [0, 0.58, 0], [0, 0, s * Math.PI / 2]));
 
   g.userData.height = 1.18;
   return g;
 }
 
 // ────────────────────────────────────────────────────────────────
-// 小屋：出檐坡屋顶 + 烟囱炊烟 + 门窗花箱 + 门口篱笆
+// 小屋：叠瓦坡屋顶 + 烟囱炊烟 + 门廊花箱 + 四面暖窗
 // 变体：平房 flat / 带阁楼 attic
 // ────────────────────────────────────────────────────────────────
 function makeCottage() {
   const g = new THREE.Group();
   const attic = Math.random() < 0.45;
 
-  const wallCol = pick([0xfff3b0, 0xffcad4, 0xbde0fe, 0xcaffbf]);
-  const roofCol = pick([0xff595e, 0x3a86ff, 0xff9f1c, 0x8338ec]);
+  const [wallCol, roofCol] = pick([[0xffdfac, 0xd35542], [0xffc6ac, 0x457c8b],
+    [0xffedc5, 0xc86739], [0xffdaaf, 0x985274]]);
   const wallMat = M(wallCol);
-  const roofMat = M(roofCol);
-  const trimMat = M(0xfffaf0);
-  const woodMat = M(0x9c6644);
-  const litMat = M(0xffe66d, { emissive: 0xffc300, ei: 0.42 });
+  const trimMat = M(0xfff5dc);
+  const woodMat = M(0x874635);
+  const litMat = M(0xffd678, { emissive: 0xff9b31, ei: 0.48 });
 
   const wallH = attic ? 3.1 : 2.3;
   const wallW = 3.0;
@@ -438,69 +480,85 @@ function makeCottage() {
   // 勒脚：墙根一圈深色，压住「悬空的盒子」感
   add(g, box(wallW + 0.08, 0.28, wallD + 0.08), M(darken(wallCol, 0.72)), [0, 0.14, 0]);
 
-  // 坡屋顶：三棱柱（用 Shape 挤出），脊上再压一根脊梁
-  const shape = new THREE.Shape();
-  shape.moveTo(-roofW / 2, 0);
-  shape.lineTo(roofW / 2, 0);
-  shape.lineTo(0, roofH);
-  shape.closePath();
-  const roofGeo = keyed(`roof:${roofW}:${roofD}:${roofH}`, () => {
-    const eg = new THREE.ExtrudeGeometry(shape, { depth: roofD, bevelEnabled: false });
-    eg.translate(0, 0, -roofD / 2);
-    return eg;
+  // 山墙与墙身齐平，只有瓦面挑出屋檐。每排瓦共用一块深色厚底，瓦片只需顶面。
+  const gable = keyed(`gable:${wallH}`, () => {
+    const shape = new THREE.Shape();
+    shape.moveTo(-wallW / 2, 0);
+    shape.lineTo(wallW / 2, 0);
+    shape.lineTo(0, roofH);
+    return new THREE.ExtrudeGeometry(shape, { depth: wallD, bevelEnabled: false }).translate(0, 0, -wallD / 2);
   });
-  add(g, roofGeo, roofMat, [0, wallH, 0]);
-  add(g, box(0.24, 0.16, roofD + 0.1), M(darken(roofCol, 0.8)), [0, wallH + roofH - 0.04, 0]);
-
-  // 瓦条：两面各两道顺坡的窄条，屋顶不再是一块纯色斜面。
-  // 必须沿坡面法线抬起来 —— 只加 +y 偏移的话，窄条的一半会戳出屋面，
-  // 在屋脊附近看起来像一排台阶。
-  const slope = Math.atan2(roofH, roofW / 2);
-  const nx = Math.sin(slope) * 0.035;
-  const ny = Math.cos(slope) * 0.035;
-  [1, -1].forEach((side) => {
-    [0.34, 0.68].forEach((t) => {
-      add(g, box(0.1, 0.04, roofD - 0.06), M(darken(roofCol, 0.86)),
-        [side * (roofW / 2) * (1 - t) + side * nx, wallH + roofH * t + ny, 0],
-        [0, 0, -side * slope], null, false);
-    });
-  });
-
-  // ── 正立面：门 + 门把手 + 两扇格子窗 + 窗台花箱 ──
-  const fz = wallD / 2;
-  add(g, box(0.66, 1.2, 0.1), woodMat, [0, 0.6, fz + 0.02]);
-  add(g, sph(0.05, 8, 6), M(0xffd166, { emissive: 0xffaa00, ei: 0.5 }), [0.22, 0.68, fz + 0.09], [0, 0, 0], null, false);
-  add(g, box(0.86, 0.1, 0.24), M(0xded2c4), [0, 0.05, fz + 0.14]);
-
-  [-1.02, 1.02].forEach((x) => {
-    add(g, box(0.62, 0.62, 0.08), trimMat, [x, 1.5, fz + 0.01]);
-    add(g, box(0.46, 0.46, 0.1), litMat, [x, 1.5, fz + 0.04], [0, 0, 0], null, false);
-    add(g, box(0.05, 0.46, 0.12), trimMat, [x, 1.5, fz + 0.05], [0, 0, 0], null, false);
-    add(g, box(0.46, 0.05, 0.12), trimMat, [x, 1.5, fz + 0.05], [0, 0, 0], null, false);
-    // 窗台花箱
-    add(g, box(0.56, 0.14, 0.2), woodMat, [x, 1.16, fz + 0.1]);
-    for (let i = 0; i < 3; i++) {
-      add(g, sph(0.07, 6, 5), M([0xff7aa2, 0xffd166, 0xffffff][i]), [x - 0.17 + i * 0.17, 1.26, fz + 0.1], [0, 0, 0], null, false);
+  add(g, gable, wallMat, [0, wallH, 0]);
+  const slope = Math.atan2(roofH, wallW / 2);
+  const course = roofW / (8 * Math.cos(slope));
+  const tile = keyed('tile', () => new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2));
+  const ridge = wallH + roofH;
+  const edge = M(darken(roofCol, 0.54));
+  for (const side of [-1, 1]) {
+    for (let row = 0; row < 4; row++) {
+      const d = (row + 0.5) * course;
+      const x = side * d * Math.cos(slope);
+      const y = ridge - d * Math.sin(slope);
+      const rot = [0, 0, -side * (slope - 0.075)];
+      add(g, box(course + 0.025, 0.12, roofD), edge, [x, y, 0], rot);
+      const count = row % 2 ? 5 : 4;
+      const w = roofD / count;
+      for (let j = 0; j < count; j++) {
+        const tint = darken(roofCol, [0.87, 1, 1.12][(row + j) % 3]);
+        add(g, tile, M(tint), [x - 0.066 * Math.sin(rot[2]), y + 0.066 * Math.cos(rot[2]),
+          (j + 0.5) * w - roofD / 2], rot, [course - 0.016, 1, w - 0.022], false);
+      }
     }
-  });
+  }
+  add(g, box(0.26, 0.19, roofD + 0.1), M(roofCol), [0, ridge, 0]);
 
-  // 侧面小圆窗
-  add(g, cyl(0.2, 0.2, 0.1, 12), litMat, [wallW / 2 + 0.02, 1.7, 0.2], [0, 0, Math.PI / 2], null, false);
-  add(g, torus(0.2, 0.045, 12, Math.PI * 2), trimMat, [wallW / 2 + 0.06, 1.7, 0.2], [0, Math.PI / 2, 0], null, false);
+  const fz = wallD / 2;
+  for (const side of [-1, 1]) {
+    for (const z of [-fz, fz]) {
+      add(g, box(0.13, wallH, 0.13), woodMat, [side * 1.46, wallH / 2, z]);
+    }
+  }
+  add(g, box(0.91, 1.66, 0.16), trimMat, [0, 0.83, fz]);
+  add(g, box(0.74, 1.55, 0.12), woodMat, [0, 0.775, fz + 0.06]);
+  add(g, box(0.46, 0.34, 0.06), litMat, [0, 1.2, fz + 0.11]);
+  add(g, sph(0.062, 6, 4), M(0xffc159), [0.22, 0.72, fz + 0.13]);
+  add(g, box(1.08, 0.14, 0.46), M(0xd4af92), [0, 0.07, fz + 0.21]);
 
-  // 门口篱笆：两根桩 + 一道横杆
-  [-0.95, 0.95].forEach((x) => {
-    add(g, cyl(0.06, 0.07, 0.62, 6), trimMat, [x, 0.31, fz + 0.62]);
-  });
-  add(g, box(1.9, 0.07, 0.07), trimMat, [0, 0.44, fz + 0.62]);
+  // 道具会随机转向，侧墙和后墙也要有完整的窗框与挑出的窗台。
+  function windowAt(x, z, yaw, front) {
+    const y = attic ? 1.58 : 1.28;
+    const panel = (w, h, d, dy, out, mat) => add(g, box(w, h, d), mat,
+      [x + Math.sin(yaw) * out, y + dy, z + Math.cos(yaw) * out], [0, yaw, 0]);
+    panel(0.78, 0.94, 0.1, 0, 0.01, woodMat);
+    panel(0.62, 0.76, 0.08, 0, 0.055, litMat);
+    panel(0.06, 0.78, 0.04, 0, 0.1, trimMat);
+    panel(0.62, 0.06, 0.05, 0.06, 0.1, trimMat);
+    panel(0.9, 0.12, 0.28, -0.49, 0.09, trimMat);
+    if (front) {
+      panel(0.73, 0.16, 0.2, -0.37, 0.2, M(0xb45c39));
+      for (let i = -1; i <= 1; i++) {
+        add(g, sph(0.105, 5, 3), M(i ? 0x58a04d : 0xed4354), [x + i * 0.21, y - 0.25, z + 0.21]);
+      }
+    } else {
+      panel(1.22, 0.82, 0.05, 0, 0.026, M(0x4a8879));
+    }
+  }
+  for (const side of [-1, 1]) {
+    windowAt(side * 0.98, fz, 0, true);
+    windowAt(side * wallW / 2, 0, side * Math.PI / 2, false);
+  }
+  windowAt(0, -fz, Math.PI, false);
+  // 前后山墙共用贯通的圆窗。
+  add(g, cyl(0.32, 0.32, wallD + 0.12, 12), woodMat, [0, wallH + 0.38, 0], [Math.PI / 2, 0, 0]);
+  add(g, cyl(0.235, 0.235, wallD + 0.16, 12), litMat, [0, wallH + 0.38, 0], [Math.PI / 2, 0, 0]);
 
   // ── 烟囱 + 炊烟（炊烟是动态子树，合批时跳过）──
   //
   // 烟囱从坡面里长出来，所以底端要算在坡面上：横坐标 chimX 处的屋面高度
-  // 是 wallH + roofH * (1 - |x| / (roofW/2))，忽略这一项烟囱就悬在半空里。
+  // 是 wallH + roofH * (1 - |x| / (wallW/2))，忽略这一项烟囱就悬在半空里。
   const chimX = attic ? -0.9 : -0.86;
   const chimZ = -0.55;
-  const slopeY = wallH + roofH * (1 - Math.abs(chimX) / (roofW / 2));
+  const slopeY = ridge - Math.abs(chimX) * Math.tan(slope);
   const chimH = 1.15;
   const chimMid = slopeY - 0.18 + chimH / 2;
   const chimTop = slopeY - 0.18 + chimH;
@@ -582,7 +640,26 @@ function makeWindmill() {
 function makeCrystal() {
   const g = new THREE.Group();
   const col = pick([0x5ef2ff, 0xc084fc, 0xff6bcb, 0x60a5fa]);
-  const mat = M(col, { gloss: true, emissive: col, ei: 0.45, rough: 0.16, metal: 0.2 });
+  const mat = M(0xffffff, { vertexColors: true, gloss: true, emissive: col, ei: 0.16, rough: 0.15, metal: 0.12 });
+
+  // 斜切肩面、暗色晶根和交替的高亮折面模拟内反射，不启用透射渲染或透明排序。
+  function prism(sides) {
+    return keyed(`prism:${col}:${sides}`, () => {
+      const glint = new THREE.Color(col).lerp(new THREE.Color(0xeaffff), 0.68).getHex();
+      const geo = profile(sides, [
+        [0.74, -0.58, darken(col, 0.21)],
+        (a, i) => [0.92, 0.22 + 0.075 * Math.sin(a), i % 2 ? glint : col],
+        [0, 0.5, 0xf7ffff],
+      ]).toNonIndexed();
+      geo.computeVertexNormals();
+      const colors = geo.attributes.color;
+      for (let i = 0; i < colors.count; i++) {
+        const k = [1, 0.58, 0.84, 1.12][Math.floor(i / 3) % 4];
+        colors.setXYZ(i, colors.getX(i) * k, colors.getY(i) * k, colors.getZ(i) * k);
+      }
+      return geo;
+    });
+  }
 
   const shards = [
     [0, 1.55, 0, 0.62, 3.1, 0],
@@ -592,16 +669,10 @@ function makeCrystal() {
     [0.28, 0.5, 0.52, 0.22, 0.95, -0.3],
   ];
   shards.forEach(([x, y, z, r, h, tilt], i) => {
-    add(g, octa(r), mat, [x, y, z], [tilt, i * 0.7, tilt * 0.6], [1, h / (r * 2), 1]);
+    add(g, prism(i < 3 ? 6 : 5), mat, [x, y, z], [tilt, i * 0.7, tilt * 0.6], [r, h, r]);
   });
-
-  // 脚边碎晶：把「一簇晶体」的地面收口
-  const chipMat = M(darken(col, 0.8), { gloss: true, emissive: col, ei: 0.3, rough: 0.25 });
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2 + 0.3;
-    const rr = 0.85 + Math.random() * 0.35;
-    add(g, octa(0.13 + Math.random() * 0.08), chipMat,
-      [Math.cos(a) * rr, 0.14, Math.sin(a) * rr], [0, a, 0.3]);
+  for (const side of [-1, 1]) {
+    add(g, prism(4), mat, [side * 0.78, 0.17, side * 0.46], [0, 0.35, -side * 0.26], [0.2, 0.43, 0.2]);
   }
 
   g.userData.height = 3.1;
@@ -630,10 +701,12 @@ function makePlanet() {
   for (let i = 0; i < 6; i++) {
     const a = Math.random() * Math.PI * 2;
     const b = 0.3 + Math.random() * 1.1;
-    const cr = new THREE.Mesh(sph(0.14 + Math.random() * 0.1, 8, 6), craterMat);
+    // 随机半径留在变换里，避免每次切场景都给几何缓存新增六个永久键。
+    const radius = 0.14 + Math.random() * 0.1;
+    const cr = new THREE.Mesh(sph(1, 8, 6), craterMat);
     cr.position.set(Math.sin(b) * Math.cos(a), Math.cos(b), Math.sin(b) * Math.sin(a)).multiplyScalar(R * 0.95);
     cr.lookAt(0, 0, 0);
-    cr.scale.set(1, 1, 0.34);
+    cr.scale.set(radius, radius, radius * 0.34);
     spin.add(cr);
   }
   g.add(spin);

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { buildPet, RiderRig } from '../world/rider.js';
+import { buildPet, disposeRigResources, RiderRig } from '../world/rider.js';
+import { isRiderReady } from '../world/ember.js';
 
 /**
  * 商店缩略图：把真正的 3D 模型离屏渲染成图片。
@@ -55,6 +56,11 @@ export class PetThumbRenderer {
    * @param {boolean} [force] 忽略缓存重拍
    */
   render(item, kind = 'pet', equipped = null, force = false) {
+    // 先显示从同一模型预渲染的透明照。强制重拍才走 WebGL，避免开店就下载整队模型。
+    if (kind === 'rider' && item.model && !force) {
+      return new URL(`../assets/portraits/${item.id}.webp`, import.meta.url).href;
+    }
+    if (kind === 'rider' && item.model && !isRiderReady(item.id)) return null;
     const key = `${kind}:${item.id}`;
     if (!force && this.cache.has(key)) return this.cache.get(key);
 
@@ -201,7 +207,7 @@ export class PetThumbRenderer {
       // 会在显存里堆下好几份没人引用的模型。
       if (model) {
         scene.remove(model);
-        disposeTree(model);
+        disposeRigResources(model);
       }
       // 影子贴图是全局缓存的，只释放这次用的平面几何和材质实例
       scene.traverse((o) => {
@@ -232,16 +238,6 @@ function softShadowTexture() {
   ctx.fillRect(0, 0, S, S);
   _shadowTex = new THREE.CanvasTexture(canvas);
   return _shadowTex;
-}
-
-function disposeTree(root) {
-  root.traverse((o) => {
-    if (o.isMesh && !o.geometry.userData.sharedFx) o.geometry.dispose();
-    const m = o.material;
-    if (!m) return;
-    if (Array.isArray(m)) m.forEach((mm) => mm.dispose());
-    else m.dispose();
-  });
 }
 
 /**
@@ -286,7 +282,68 @@ export function petFallbackSVG(petCfg) {
       <circle cx="59" cy="55" r="4.6" fill="${eye}"/>
       <circle cx="42.4" cy="55" r="1.8" fill="#ffffff"/>
       <circle cx="60.4" cy="55" r="1.8" fill="#ffffff"/>`;
+    const muzzle = `
+      <ellipse cx="50" cy="69" rx="16" ry="11" fill="#fff2d9"/>
+      <path d="M44 64h12q-1 8-6 8t-6-8" fill="${eye}"/>`;
     const extras = {
+      ember: `
+        <path d="M20 47 17 9 43 26h14L83 9l-3 38 8 18-38 24-38-24Z" fill="${face}"/>
+        <path d="M15 62q20 0 35 10 15-10 35-10L50 89Z" fill="#fff2da"/>
+        <path d="M45 69h10l-5 6Z" fill="${eye}"/>
+        <path d="M21 37Q50 2 79 37" stroke="#704332" stroke-width="12" fill="none"/>
+        <g fill="#9ee9ff" stroke="#41322a" stroke-width="4">
+          <rect x="24" y="26" width="24" height="16" rx="7"/>
+          <rect x="52" y="26" width="24" height="16" rx="7"/>
+        </g>
+        ${roundEyes}`,
+      fawn: `
+        <path d="M39 35 32 12m4 13L23 18m37 16 7-22m-4 13 13-7" stroke="#83593a" stroke-width="6" stroke-linecap="round"/>
+        <path d="M36 48Q14 54 9 27q23 0 27 21m28 0Q86 54 91 27q-23 0-27 21" fill="${face}"/>
+        <ellipse cx="50" cy="56" rx="27" ry="30" fill="${face}"/>
+        <path d="M36 34Q40 18 55 22 50 34 36 34" fill="#449461"/>
+        <path d="M61 25c-9-11-18 2-10 7-3 12 11 13 12 5 13 1 12-16-2-12" fill="#ff8db0"/>
+        <circle cx="60" cy="31" r="4" fill="#ffed94"/>${roundEyes}${muzzle}`,
+      lumi: `
+        <g fill="#ffb7ae" stroke="${face}" stroke-width="7">
+          <ellipse cx="34" cy="28" rx="8" ry="21" transform="rotate(-14 34 28)"/>
+          <ellipse cx="66" cy="28" rx="8" ry="21" transform="rotate(14 66 28)"/>
+        </g>
+        <ellipse cx="50" cy="59" rx="32" ry="27" fill="${face}"/>
+        <path d="M22 40Q18 18 50 23 83 20 78 40Z" fill="#f25c50"/>
+        <path d="M22 39h56Q67 51 22 43Z" fill="#b9363a"/>
+        <path d="M43 28h14v9H43Z" fill="#fff2ce"/><path d="m43 28 7 5 7-5" fill="none" stroke="#de6550"/>
+        ${roundEyes}<path d="M46 65h8l-4 5Z" fill="#ee898a"/>`,
+      orion: `
+        <path d="M17 53 11 15 39 28h22l28-13-6 38a33 33 0 1 1-66 0" fill="${face}"/>
+        <g fill="#fff0bb" stroke="#ecb957" stroke-width="4">
+          <circle cx="35" cy="55" r="15"/><circle cx="65" cy="55" r="15"/>
+        </g>
+        <path d="m50 65 6 4-6 8-6-8Z M50 15l3 8 8 3-8 3-3 8-3-8-8-3 8-3Z" fill="#ffc44a"/>${roundEyes}`,
+      jade: `
+        <path d="M37 39 21 10l5 29m37 0 16-29-5 29" fill="#da974e"/>
+        <path d="M31 32 8 24l9 23-10 3 16 15h54l16-15-10-3 9-23-23 8Z" fill="#246f76"/>
+        <ellipse cx="50" cy="54" rx="29" ry="31" fill="${face}"/>
+        <path d="M50 21 61 34 50 46 39 34Z" fill="#f6c268"/>${roundEyes}
+        <ellipse cx="50" cy="71" rx="19" ry="12" fill="#c1f2d7"/>
+        <circle cx="42" cy="69" r="2.5" fill="${eye}"/><circle cx="58" cy="69" r="2.5" fill="${eye}"/>`,
+      bao: `
+        <circle cx="25" cy="31" r="14" fill="${dark}"/><circle cx="75" cy="31" r="14" fill="${dark}"/>
+        <path d="M27 69h46v16l-23 8-23-8Z" fill="#378266"/>
+        <ellipse cx="50" cy="54" rx="34" ry="28" fill="${face}"/>
+        <g fill="#423c46"><ellipse cx="36" cy="55" rx="11" ry="13"/><ellipse cx="64" cy="55" rx="11" ry="13"/></g>
+        <path d="M45 31Q46 11 67 8 61 27 45 31Z" fill="#65aa60"/>${roundEyes}${muzzle}`,
+      taro: `
+        <g fill="${face}" stroke="${eye}" stroke-width="5"><circle cx="25" cy="30" r="12"/><circle cx="75" cy="30" r="12"/></g>
+        <ellipse cx="50" cy="55" rx="35" ry="30" fill="${face}"/>
+        <path d="M15 49 31 54 16 60l15 4-11 6m65-21-16 5 15 6-15 4 11 6M43 36h14l-7 12Z" fill="${eye}"/>
+        <path d="M20 36Q50 23 80 36" fill="none" stroke="#ca3329" stroke-width="9"/>
+        <circle cx="50" cy="29" r="6" fill="#ffdc70"/>${roundEyes}${muzzle}`,
+      brine: `
+        <g fill="${face}"><circle cx="19" cy="46" r="10"/><circle cx="81" cy="46" r="10"/><ellipse cx="50" cy="56" rx="33" ry="27"/></g>
+        <path d="M23 38Q4 16 50 14 96 16 77 38Z" fill="#fdf6e4"/>
+        <path d="M21 33h58v7Q50 50 21 40Z" fill="#214b79"/>
+        <circle cx="50" cy="30" r="6" fill="#ebba5b"/>${roundEyes}${muzzle}
+        <path d="M37 68 15 63m22 9-19 4m45-8 22-5m-22 9 19 4" stroke="#fff3dd" stroke-width="2"/>`,
       nick: `
         <path d="M28 34 34 10l18 14 12-8 10 20" fill="${face}"/>
         <path d="M28 34 34 10l10 7-4 17Z" fill="${dark}"/>
