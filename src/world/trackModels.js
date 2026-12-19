@@ -170,7 +170,40 @@ function deck(ramp) {
   return group;
 }
 
+function bomb() {
+  const group = new THREE.Group();
+  const body = new THREE.Mesh(
+    new THREE.SphereGeometry(0.52, 16, 12),
+    studioMat(0x252535, { roughness: 0.56, metalness: 0.18 }),
+  );
+  body.scale.set(1, 0.82, 1);
+  body.position.y = 0.62;
+  body.castShadow = true;
+  group.add(body);
+  const fuse = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.06, 0.075, 0.36, 8),
+    studioMat(0x8a5a2b, { roughness: 0.8 }),
+  );
+  fuse.position.set(0.18, 1.08, 0);
+  fuse.rotation.z = -0.45;
+  group.add(fuse);
+  const spark = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.12, 0),
+    new THREE.MeshBasicMaterial({ color: 0xffc02a }),
+  );
+  spark.position.set(0.26, 1.28, 0);
+  group.add(spark);
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(0.68, 0.035, 8, 24),
+    new THREE.MeshBasicMaterial({ color: 0xff595e, transparent: true, opacity: 0.72, depthWrite: false }),
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.04;
+  group.add(ring);
+  return group;
+}
+
 const builders = {
-  star: () => token(false), heart: () => token(true), cone, barrier,
+  star: () => token(false), heart: () => token(true), cone, barrier, bomb,
   ramp: () => deck(true), boost: () => deck(false),
 };

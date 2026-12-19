@@ -72,6 +72,15 @@
         <path d="M12 6.6 9.6 4.2M12 6.6l2.4-2.4M12 17.4l-2.4 2.4M12 17.4l2.4 2.4"/>
       </g>
     </symbol>
+    <symbol id="ic-roadblock" viewBox="0 0 24 24">
+      <path d="M3 7.2h18v3H3zM4.3 10.2l1.2 9h2.4l1.2-9zM15 10.2l1.2 9h2.4l1.2-9z" fill="currentColor"/>
+      <path d="m5.2 8.7 2.2-1.5 2.2 1.5 2.2-1.5L14 8.7l2.2-1.5 2.2 1.5" fill="none" stroke="#fff" stroke-width="1.4"/>
+    </symbol>
+    <symbol id="ic-bomb" viewBox="0 0 24 24">
+      <circle cx="10.2" cy="13.3" r="6.4" fill="currentColor"/>
+      <path d="M14.8 7.6 17 5.4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+      <path d="M17.2 4.4c1.4.2 2.2.9 2.5 2.2" fill="none" stroke="#ffcf33" stroke-width="2" stroke-linecap="round"/>
+    </symbol>
     <symbol id="ic-rainbow" viewBox="0 0 24 24">
       <g fill="none" stroke-width="2.1" stroke-linecap="round">
         <path d="M3.2 19.4a8.8 8.8 0 0 1 17.6 0" stroke="#ff595e"/>
@@ -307,7 +316,7 @@
               <small id="endless-best">100 题 · 3 条命 · 路上捡生命</small>
             </span>
           </button>
-          <button id="btn-duel" class="btn-duel" aria-label="双人对战：15 题，左右分屏，先完成者胜">
+          <button id="btn-duel" class="btn-duel" aria-label="双人对战：30 题，左右分屏，先完成者胜">
             <span class="btn-duel-ic"><svg class="ic"><use href="#ic-rocket"/></svg></span>
             <span class="btn-duel-text">
               <b>双人对战</b>
@@ -404,7 +413,7 @@
           <div class="duel-hud">
             <div class="duel-top">
               <span class="duel-name">玩家 1</span>
-              <span class="duel-prog">1 / 15</span>
+              <span class="duel-prog">1 / 30</span>
               <span class="duel-clock">0:00.0</span>
             </div>
             <div class="duel-card">
@@ -415,10 +424,15 @@
                 <span class="duel-timer-text">--</span>
               </div>
               <!-- 宠物冰冻光圈：答对蓄能，蓄满自动打向对面 -->
-              <div class="duel-freeze" title="答对 4 次蓄满，宠物会自动朝对面发射冰冻光圈">
+              <div class="duel-freeze" title="答对 4 次获得冰冻道具">
                 <svg class="ic duel-freeze-ic"><use href="#ic-snow"/></svg>
                 <span class="duel-freeze-pips" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
               </div>
+              <button class="duel-item hidden" type="button" aria-label="使用道具">
+                <svg class="ic"><use href="#ic-snow"/></svg>
+                <span class="duel-item-name">道具</span>
+                <kbd class="duel-item-key">S</kbd>
+              </button>
             </div>
           </div>
           <!-- 飘字层挂在半屏上而不是 HUD 里：HUD 现在有 position/z-index，
@@ -443,7 +457,7 @@
           <div class="duel-hud">
             <div class="duel-top">
               <span class="duel-name">玩家 2</span>
-              <span class="duel-prog">1 / 15</span>
+              <span class="duel-prog">1 / 30</span>
               <span class="duel-clock">0:00.0</span>
             </div>
             <div class="duel-card">
@@ -454,10 +468,15 @@
                 <span class="duel-timer-text">--</span>
               </div>
               <!-- 宠物冰冻光圈：答对蓄能，蓄满自动打向对面 -->
-              <div class="duel-freeze" title="答对 4 次蓄满，宠物会自动朝对面发射冰冻光圈">
+              <div class="duel-freeze" title="答对 4 次获得冰冻道具">
                 <svg class="ic duel-freeze-ic"><use href="#ic-snow"/></svg>
                 <span class="duel-freeze-pips" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
               </div>
+              <button class="duel-item hidden" type="button" aria-label="使用道具">
+                <svg class="ic"><use href="#ic-snow"/></svg>
+                <span class="duel-item-name">道具</span>
+                <kbd class="duel-item-key">S</kbd>
+              </button>
             </div>
           </div>
           <!-- 同左：飘字层必须挂在半屏上，不能挂进 HUD -->
@@ -482,7 +501,7 @@
           <div class="duel-ready-badge">双人对战</div>
           <div class="duel-ready-card">
             <h2 id="duel-ready-title">一人一半键盘</h2>
-            <p class="duel-ready-sub">同题不同序 · 先答完者胜</p>
+            <p class="duel-ready-sub">30 题 · 同题不同序 · 先答完者胜</p>
 
             <div class="kb-pad" aria-hidden="true">
               <div class="kb-side is-p1">
@@ -491,7 +510,7 @@
                   <div class="kb-row"><kbd class="kb-key is-on">W</kbd></div>
                   <div class="kb-row"><kbd class="kb-key is-on">A</kbd><kbd class="kb-key is-on">D</kbd></div>
                 </div>
-                <div class="kb-legend"><b>A / D</b> 左右换道 · <b>W</b> 跳过</div>
+                <div class="kb-legend"><b>A / D</b> 左右换道 · <b>W</b> 跳过 · <b>S</b> 用道具</div>
               </div>
 
               <div class="kb-seam"></div>
@@ -509,15 +528,15 @@
                   <kbd class="kb-key is-dim">2</kbd>
                   <kbd class="kb-key is-dim">3</kbd>
                 </div>
-                <div class="kb-legend"><b>4 / 6</b> 左右换道 · <b>8</b> 跳过</div>
+                <div class="kb-legend"><b>4 / 6</b> 左右换道 · <b>8</b> 跳过 · <b>5</b> 用道具</div>
               </div>
             </div>
 
             <p class="duel-ready-note">小键盘上的 4 / 6 / 8 就是 ← / → / ↑，NumLock 开关都认；没有小键盘时方向键同样可用。</p>
-            <!-- 冰冻光圈规则：前面讲清楚，比赛中就不必再弹教学 -->
+            <!-- 道具规则：开局讲清楚，比赛中只保留短提示 -->
             <p class="duel-ready-rule">
               <span class="duel-ready-rule-ic"><svg class="ic"><use href="#ic-snow"/></svg></span>
-              每答对 <b>4</b> 题，宠物会自动朝对手发射一枚冰冻光圈，冻住对方 <b>2 秒</b>。
+              每答对 <b>4</b> 题获得冰冻道具；路上还能捡到路障或炸弹，按 S / 5 主动干扰对手。
             </p>
             <button id="btn-duel-start" class="duel-ready-start">开始对决</button>
             <p class="duel-ready-hint">按空格或回车也可以开始</p>

@@ -20,19 +20,17 @@
 import { RideEngine } from './engine.js';
 import { generateRoundQuestions } from '../data/questions.js';
 
-// 一局每人多少题：15 题约 1.5–2 分钟，双人同屏不会等太久。
-export const DUEL_QUESTIONS = 15;
+// 一局每人多少题：30 题让 PK 更像一场完整竞速，仍控制在孩子能坚持的长度内。
+export const DUEL_QUESTIONS = 30;
 
-// ── 宠物冰冻光圈 ──
+// ── PK 道具 ──
 //
-// 答对（首次命中）给宠物蓄一枚冰环，蓄满自动朝对手发射：命中后对手冻结 2 秒。
-// 冻结不是扣分而是「烧时间」—— 这 2 秒里对手的比赛时钟照走、车却停着，
-// 所以它才配得上一次「攻击」。蓄 4 次要 4 次一举答对，一局 15 题最多出手 3 次，
-// 既能翻盘，又不会把比赛变成互相定身。
+// 答对（首次命中）给宠物蓄一枚冰环，蓄满获得一个可主动使用的冰冻道具。
+// 赛道上每隔几题还会出现道具箱，可捡到路障或炸弹。每侧只持有一个道具，
+// 避免操作变成背包管理；道具只干扰对手，不写入单人星星经济。
 export const FREEZE_CHARGE_NEED = 4;
 export const FREEZE_SECONDS = 2;
-// 光圈飞过中线的时间：给对手一个「看见了但已经躲不掉」的反应窗口。
-// 太短像瞬移，太长这 2 秒的惩罚就变成 2.6 秒。
+export const ITEM_TYPES = Object.freeze({ freeze: 'freeze', roadblock: 'roadblock', bomb: 'bomb' });
 const FREEZE_FLIGHT = 0.62;
 
 function shuffle(arr) {
@@ -90,8 +88,10 @@ export class DuelMatch {
     this.results = [null, null];
     this.result = null;
     this.endTimer = 0;
-    // 每人的宠物充能（0..FREEZE_CHARGE_NEED）：满格发一枚冰环
+    // 每人的宠物充能（0..FREEZE_CHARGE_NEED）：满格转成可主动使用的冰冻道具
     this.charge = [0, 0];
+    // 每侧只持有一个道具：freeze / roadblock / bomb
+    this.items = [null, null];
     // 飞行中的冰环：{ from, to, t } —— t 从 0 飞到 1 就命中
     this.projectiles = [];
   }
@@ -143,6 +143,7 @@ export class DuelMatch {
     this.result = null;
     this.endTimer = 0;
     this.charge = [0, 0];
+    this.items = [null, null];
     this.projectiles = [];
     this.countdownTimer = 0;
     this.countdownNum = 0;
@@ -189,46 +190,91 @@ export class DuelMatch {
       onAnswerPhase: (phase) => this.hud.setAnswerPhase(side, phase),
       onFloatingText: (text, color) => this.hud.showFloating(side, text, color),
       onLaneChange: () => {},
-      // 首次答对 = 宠物蓄一枚冰环
+      onItemBox: (lane) => this._pickupItem(side, lane),
+      // 首次答对 = 宠物蓄一枚冰环；蓄满后由玩家主动发射
       onPerfect: () => this._chargeFreeze(side),
       onResult: (res) => this._onEngineResult(side, res),
     };
   }
 
-  /**
-   * 答对蓄能：蓄满就尝试发射。
-   *
-   * 蓄满的那一刻发（而不是「随时可以手动放」）是为了不让两个孩子陷入
-   * 「攒着等关键时刻」的心算 —— 竞技乐趣在答题，不在资源管理。
-   */
+  /** 答对蓄能：蓄满后转成一个可主动使用的冰冻道具。 */
   _chargeFreeze(side) {
     if (this.state !== 'racing') return;
     this.charge[side] = Math.min(FREEZE_CHARGE_NEED, this.charge[side] + 1);
+    this._promoteFreeze(side);
     this.hud.setFreezeCharge?.(side, this.charge[side], FREEZE_CHARGE_NEED);
-    this._tryFire(side);
   }
 
-  /**
-   * 满格就发射。对手正被冻着时先不浪费这一发 —— 等它解冻，
-   * 在 update 里每帧重试（见 _tryFire）。
-   */
-  _tryFire(side) {
-    if (this.state !== 'racing') return;
-    if (this.charge[side] < FREEZE_CHARGE_NEED) return;
-    const target = 1 - side;
-    // 对手已经冲线、或正在冰里：这一发先扣在手上，留到能生效的那一刻
-    if (this.results[target] || this.engines[target]?.isFrozen) return;
-    // 自己已经有一发在飞：不叠发，免得两圈冰环糊在一起看不清
-    if (this.projectiles.some((p) => p.from === side)) return;
-
+  _promoteFreeze(side) {
+    if (this.charge[side] < FREEZE_CHARGE_NEED || this.items[side]) return false;
     this.charge[side] = 0;
-    // 这里**不**立刻把充能格清零：让它保持满格伴飞，孩子能看见
-    // 「这一发是刚攒满的能量打出去的」。冰环落地那一刻才归零（见 _advanceProjectiles）。
-    this.projectiles.push({ from: side, to: target, t: 0 });
-    this.worlds[side]?.playPetCast?.();
-    this.hud.launchFreezeRing?.(side, target);
-    this.sound.playFreezeCast?.();
-    this.hud.showFloating?.(side, '❄ 冰冻光圈！', '#0d7fa3');
+    this.items[side] = ITEM_TYPES.freeze;
+    this.hud.setFreezeCharge?.(side, 0, FREEZE_CHARGE_NEED);
+    this.hud.setItem?.(side, ITEM_TYPES.freeze);
+    this.hud.showFloating?.(side, '获得冰冻道具 · 按键使用', '#0d7fa3');
+    return true;
+  }
+
+  _canAttack(side) {
+    const target = 1 - side;
+    const victim = this.engines[target];
+    if (!victim || this.results[target] || victim.qIndex >= victim.questions.length) return false;
+    return true;
+  }
+
+  _pickupItem(side) {
+    if (this.state !== 'racing') return;
+    if (this.items[side]) {
+      this.hud.showFloating?.(side, '道具槽已满', '#5b6b82');
+      return;
+    }
+    const item = Math.random() < 0.5 ? ITEM_TYPES.roadblock : ITEM_TYPES.bomb;
+    this.items[side] = item;
+    this.sound.playItemPickup?.();
+    this.worlds[side]?.vfx?.burst?.(0, 1.1, -0.4, 18, [0x7b5cff, 0x38b6ff, 0xffffff]);
+    this.hud.setItem?.(side, item);
+      this.hud.showFloating?.(side, item === ITEM_TYPES.roadblock ? '获得路障道具' : '获得炸弹道具', '#7b5cff');
+  }
+
+  /** 由键盘或 HUD 按钮触发；成功使用后才消耗道具。 */
+  useItem(side) {
+    if (this.state !== 'racing' || !this.items[side] || !this._canAttack(side)) return false;
+    const target = 1 - side;
+    const item = this.items[side];
+    const victim = this.engines[target];
+    const lane = victim.lane;
+
+    if (item === ITEM_TYPES.freeze) {
+      if (victim.isFrozen || victim.phase === 'clearing' || this.projectiles.some((p) => p.from === side)) return false;
+      this.items[side] = null;
+      this.hud.clearItem?.(side);
+      this.projectiles.push({ from: side, to: target, t: 0 });
+      this.worlds[side]?.playPetCast?.();
+      this.hud.launchFreezeRing?.(side, target);
+      this.sound.playFreezeCast?.();
+      this.hud.showFloating?.(side, '冰冻光圈已发射', '#0d7fa3');
+    } else if (item === ITEM_TYPES.roadblock) {
+      this.items[side] = null;
+      this.hud.clearItem?.(side);
+      this.worlds[target]?.extras?.spawnBarrier?.(lane, -28);
+      this.sound.playRoadblock?.();
+      this.worlds[side]?.vfx?.burst?.(0, 1.1, -0.4, 16, [0xffc02a, 0x2b2d42]);
+      this.hud.showFloating?.(side, '已给对方放路障', '#ffb703');
+      this.hud.showFloating?.(target, '前方有路障', '#ff7b00');
+    } else if (item === ITEM_TYPES.bomb) {
+      this.items[side] = null;
+      this.hud.clearItem?.(side);
+      this.worlds[target]?.extras?.spawnBomb?.(lane, -26);
+      this.sound.playBombDrop?.();
+      this.worlds[side]?.vfx?.burst?.(0, 1.1, -0.4, 16, [0xff595e, 0xff9f1c, 0x2b2d42]);
+      this.hud.showFloating?.(side, '已扔出炸弹', '#e11d48');
+      this.hud.showFloating?.(target, '前方有炸弹', '#e11d48');
+    } else {
+      return false;
+    }
+
+    this._promoteFreeze(side);
+    return true;
   }
 
   _onEngineResult(side, res) {
@@ -269,9 +315,6 @@ export class DuelMatch {
       }
     } else if (this.state === 'racing') {
       for (const e of this.engines) e.update(dt, time);
-      // 蓄满但当时被「对手正在冻结中」挡下的一发，在这一帧重新尝试
-      this._tryFire(0);
-      this._tryFire(1);
       this._advanceProjectiles(dt);
       this._settle();
     } else if (this.state === 'over') {
@@ -318,7 +361,7 @@ export class DuelMatch {
   }
 
   /**
-   * 冰环飞行：t 走完 1 就命中对手（冻结 FREEZE_SECONDS 秒）。
+   * 冰冻道具的光环飞行：t 走完 1 就命中对手（冻结 FREEZE_SECONDS 秒）。
    *
    * 命中判定放在飞行动画结束，而不是发射即判定 —— 对手看得见那圈冰过来，
    * 就不会觉得「莫名其妙被定住」。反过来，飞行途中对手冲线了，这一发作废。
@@ -431,6 +474,7 @@ export class DuelMatch {
     this.engines = [];
     this.projectiles = [];
     this.charge = [0, 0];
+    this.items = [null, null];
     this.worlds.forEach((w) => w.clearEntities());
     this.state = 'idle';
     this.sound.stopBgm();

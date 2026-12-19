@@ -44,10 +44,14 @@ export class DuelUI {
       pips: [...(root?.querySelectorAll('.duel-freeze-pips i') || [])],
       frost: q('.duel-frost'),
       frostText: q('.duel-frost-text'),
+      item: q('.duel-item'),
+      itemIcon: q('.duel-item .ic use'),
+      itemName: q('.duel-item-name'),
+      itemKey: q('.duel-item-key'),
     };
   }
 
-  reset(count = 15) {
+  reset(count = 30) {
     this.sides.forEach((el, i) => {
       this._last[i] = {};
       if (el.prog) el.prog.textContent = `1 / ${count}`;
@@ -63,6 +67,8 @@ export class DuelUI {
       el.keys?.classList.remove('is-hidden');
       el.frost?.classList.remove('is-on');
       el.freeze?.classList.remove('is-full');
+      el.item?.classList.add('hidden');
+      el.item?.classList.remove('is-freeze', 'is-roadblock', 'is-bomb');
       el.pips?.forEach((p) => p.classList.remove('is-on'));
       el.root?.classList.remove('is-frozen', 'is-incoming');
     });
@@ -234,8 +240,28 @@ export class DuelUI {
       s.frost?.classList.remove('is-on');
       s.root?.classList.remove('is-frozen', 'is-incoming');
       s.freeze?.classList.toggle('is-off', true);
+      s.item?.classList.add('hidden');
     });
     this.ringLayer?.replaceChildren();
+  }
+
+  /** 显示当前可主动使用的 PK 道具。 */
+  setItem(side, type) {
+    const el = this.sides[side];
+    if (!el?.item) return;
+    const labels = { freeze: '冰冻', roadblock: '路障', bomb: '炸弹' };
+    const icons = { freeze: 'ic-snow', roadblock: 'ic-roadblock', bomb: 'ic-bomb' };
+    el.item.classList.remove('hidden', 'is-freeze', 'is-roadblock', 'is-bomb');
+    el.item.classList.add(`is-${type}`);
+    el.itemIcon?.setAttribute('href', `#${icons[type] || 'ic-snow'}`);
+    if (el.itemName) el.itemName.textContent = labels[type] || '道具';
+    if (el.itemKey) el.itemKey.textContent = side === 0 ? 'S' : '5';
+  }
+
+  clearItem(side) {
+    const item = this.sides[side]?.item;
+    item?.classList.add('hidden');
+    item?.classList.remove('is-freeze', 'is-roadblock', 'is-bomb');
   }
 
   // ── 宠物冰冻光圈 ──

@@ -3647,6 +3647,32 @@ body.is-duel #game-canvas { display: none; }
   50% { border-top-color: #7fe3ff; }
 }
 
+/* 主动 PK 道具槽：一侧一个，按钮既可点击也可由键盘触发。 */
+.duel-item.hidden { display: none; }
+.duel-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 5px auto 0;
+  padding: 4px 9px;
+  border: 2px solid currentColor;
+  border-radius: 999px;
+  background: #fff;
+  color: #7c3aed;
+  font-size: 11px;
+  font-weight: 900;
+  cursor: pointer;
+  box-shadow: 0 3px 0 rgba(42, 35, 88, 0.16);
+  transition: transform 0.15s ease, filter 0.15s ease;
+}
+.duel-item:hover { filter: brightness(1.04); transform: translateY(-1px); }
+.duel-item:active { transform: translateY(2px); box-shadow: none; }
+.duel-item .ic { width: 16px; height: 16px; }
+.duel-item.is-freeze { color: #0d7fa3; }
+.duel-item.is-roadblock { color: #b45309; }
+.duel-item.is-bomb { color: #e11d48; }
+.duel-item-key { margin-left: 2px; padding: 1px 4px; border-radius: 4px; background: #eef1f6; color: #5b6b82; font-size: 9px; }
+
 /* ── 冰环弹道 ──
    跨两半屏的一层，pointer-events: none，绝不能挡住赛道触控。 */
 .duel-ring-layer {

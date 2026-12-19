@@ -256,12 +256,13 @@ async function main() {
         return;
       }
 
-      // 玩家 1：A / D 换道，W 或空格跳
+      // 玩家 1：A / D 换道，W 或空格跳，S 使用道具
       const p1 = duelEngine(0);
       const p2 = duelEngine(1);
       if (k === 'a') { p1?.moveLane(-1); e.preventDefault(); return; }
       if (k === 'd') { p1?.moveLane(1); e.preventDefault(); return; }
       if (k === 'w' || k === ' ') { p1?.jump(); e.preventDefault(); return; }
+      if (k === 's' && !e.repeat) { duel.useItem(0); e.preventDefault(); return; }
 
       // 玩家 2：小键盘 4 / 6 换道，8 跳。
       // NumLock 开着时 key 是 "4"/"6"/"8"，关着时是方向键，但 e.code 始终是
@@ -270,10 +271,12 @@ async function main() {
       if (e.code === 'Numpad4') { p2?.moveLane(-1); e.preventDefault(); return; }
       if (e.code === 'Numpad6') { p2?.moveLane(1); e.preventDefault(); return; }
       if (e.code === 'Numpad8') { p2?.jump(); e.preventDefault(); return; }
+      if (e.code === 'Numpad5' && !e.repeat) { duel.useItem(1); e.preventDefault(); return; }
 
       if (k === 'arrowleft') { p2?.moveLane(-1); e.preventDefault(); return; }
       if (k === 'arrowright') { p2?.moveLane(1); e.preventDefault(); return; }
       if (k === 'arrowup' || k === 'enter') { p2?.jump(); e.preventDefault(); return; }
+      if (k === 'arrowdown' && !e.repeat) { duel.useItem(1); e.preventDefault(); return; }
       return;
     }
 
@@ -377,6 +380,12 @@ async function main() {
   bindPointer(canvas);
   bindPointer(duelCanvases[0], 0);
   bindPointer(duelCanvases[1], 1);
+  document.querySelectorAll('.duel-item').forEach((button, side) => {
+    button.addEventListener('click', (event) => {
+      event.preventDefault();
+      duel?.useItem(side);
+    });
+  });
 
   // 对战里的暂停键（中线上的小按钮）
   document.getElementById('btn-duel-pause')?.addEventListener('click', () => {

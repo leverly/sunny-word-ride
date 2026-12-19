@@ -250,6 +250,27 @@ export class SoundManager {
     this._tone(2100, 0.26, 'sine', 0.05, 0.1, 900);
   }
 
+  playItemPickup() {
+    this._tone(660, 0.09, 'triangle', 0.13, 0);
+    this._tone(880, 0.12, 'sine', 0.13, 0.06);
+    this._tone(1174, 0.16, 'sine', 0.1, 0.12);
+  }
+
+  playRoadblock() {
+    this._tone(260, 0.12, 'square', 0.1, 0, 180);
+    this._tone(390, 0.16, 'triangle', 0.1, 0.08, 250);
+  }
+
+  playBombDrop() {
+    this._tone(520, 0.1, 'triangle', 0.11, 0, 280);
+    this._tone(220, 0.18, 'sine', 0.1, 0.06, 130);
+  }
+
+  playBombHit() {
+    this._tone(95, 0.22, 'sawtooth', 0.14, 0, 55);
+    this._tone(180, 0.26, 'square', 0.1, 0.03, 70);
+  }
+
   /** 挑战模式捡到生命：温暖的三连上行，和星星的清脆声区分开 */
   playLife() {
     this._tone(587.33, 0.12, 'triangle', 0.15, 0);

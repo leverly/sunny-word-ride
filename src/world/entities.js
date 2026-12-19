@@ -710,6 +710,8 @@ export class TrackExtras {
     this.cones = [];
     this.barriers = [];
     this.hearts = [];
+    this.itemBoxes = [];
+    this.bombs = [];
   }
 
   _place(obj, x, y, z) {
@@ -725,12 +727,16 @@ export class TrackExtras {
     this.cones.forEach((c) => this.scene.remove(c.mesh));
     this.barriers.forEach((b) => this.scene.remove(b.mesh));
     this.hearts.forEach((h) => this.scene.remove(h.mesh));
+    this.itemBoxes.forEach((i) => this.scene.remove(i.mesh));
+    this.bombs.forEach((b) => this.scene.remove(b.mesh));
     this.stars = [];
     this.ramps = [];
     this.boostPads = [];
     this.cones = [];
     this.barriers = [];
     this.hearts = [];
+    this.itemBoxes = [];
+    this.bombs = [];
   }
 
   spawnStarLine(laneIdx, startZ, count = 4, arcHigh = false) {
@@ -798,6 +804,33 @@ export class TrackExtras {
     this.barriers.push({ mesh: group, laneIdx, baseX: LANE_X[laneIdx], z, resolved: false });
   }
 
+  spawnItemBox(laneIdx, z) {
+    const group = new THREE.Group();
+    const box = new THREE.Mesh(
+      new THREE.BoxGeometry(0.82, 0.82, 0.82),
+      new THREE.MeshBasicMaterial({ color: 0x9b5de5 }),
+    );
+    box.position.y = 1.05;
+    group.add(box);
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.52, 0.72, 20),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.65, side: THREE.DoubleSide, depthWrite: false }),
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.05;
+    group.add(ring);
+    this._place(group, LANE_X[laneIdx], 0, z);
+    this.scene.add(group);
+    this.itemBoxes.push({ mesh: group, box, ring, laneIdx, baseX: LANE_X[laneIdx], z, collected: false });
+  }
+
+  spawnBomb(laneIdx, z) {
+    const group = trackModel('bomb');
+    this._place(group, LANE_X[laneIdx], 0, z);
+    this.scene.add(group);
+    this.bombs.push({ mesh: group, laneIdx, baseX: LANE_X[laneIdx], z, hit: false });
+  }
+
   /**
    * 正前方是否有可跳过的障碍（判定窗口见 engine.jump）。
    *
@@ -826,6 +859,8 @@ export class TrackExtras {
       onConeBump = () => {},
       onBarrierHit = () => {},
       onBarrierJump = () => {},
+      onItemBox = () => {},
+      onBombHit = () => {},
     } = opts;
     const dz = speed * dt;
 
@@ -882,6 +917,50 @@ export class TrackExtras {
       if (h.z > 3.5) {
         this.scene.remove(h.mesh);
         this.hearts.splice(i, 1);
+      }
+    }
+
+    // 1.5 Item boxes: a single-use PK pickup.
+    for (let i = this.itemBoxes.length - 1; i >= 0; i--) {
+      const item = this.itemBoxes[i];
+      item.z += dz;
+      const off = getCurveOffset(item.z, travel);
+      item.mesh.position.set(off.x + item.baseX * off.nx, off.y, item.z + item.baseX * off.nz);
+      item.mesh.rotation.y = off.yaw;
+      item.box.rotation.y = time * 2.4;
+      item.box.position.y = 1.05 + Math.sin(time * 3.4 + item.z * 0.1) * 0.12;
+      item.ring.material.opacity = 0.45 + Math.sin(time * 4) * 0.12;
+      if (!item.collected && Math.abs(item.z) < 1.9 && Math.abs(item.baseX - riderX) < 1.45) {
+        item.collected = true;
+        this.scene.remove(item.mesh);
+        this.itemBoxes.splice(i, 1);
+        onItemBox(item.laneIdx);
+        continue;
+      }
+      if (item.z > 3.5) {
+        this.scene.remove(item.mesh);
+        this.itemBoxes.splice(i, 1);
+      }
+    }
+
+    // 1.6 Bombs: lane-bound, one-shot interference. Jumping or changing lane avoids it.
+    for (let i = this.bombs.length - 1; i >= 0; i--) {
+      const bomb = this.bombs[i];
+      bomb.z += dz;
+      const off = getCurveOffset(bomb.z, travel);
+      bomb.mesh.position.set(off.x + bomb.baseX * off.nx, off.y, bomb.z + bomb.baseX * off.nz);
+      bomb.mesh.rotation.y = off.yaw + time * 1.6;
+      const inContact = !bomb.hit && Math.abs(bomb.z) < 1.5 && Math.abs(bomb.baseX - riderX) < 1.3;
+      if (inContact && riderY < 0.75) {
+        bomb.hit = true;
+        this.scene.remove(bomb.mesh);
+        this.bombs.splice(i, 1);
+        onBombHit(bomb.baseX, bomb.laneIdx);
+        continue;
+      }
+      if (bomb.z > 3.5) {
+        this.scene.remove(bomb.mesh);
+        this.bombs.splice(i, 1);
       }
     }
 

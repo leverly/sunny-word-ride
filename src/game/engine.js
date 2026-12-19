@@ -1094,7 +1094,12 @@ export class RideEngine {
       }
     }
 
-    // 分屏对战不放道具箱与规则播报：两侧各有一套 HUD，画面已经很满。
+    // PK 道具箱：每 3 题出现一次，捡到后按 S / 小键盘 5 使用。
+    // 道具箱与星线/障碍错开，避免同一段路上叠太多视觉焦点。
+    if (this.isDuel && this.qIndex > 0 && this.qIndex % 3 === 0) {
+      this.world3d.extras.spawnItemBox(Math.floor(Math.random() * LANE_COUNT), -40);
+    }
+
     // 新题：从头开始计时，进入「驶来」阶段
     this.phase = 'approach';
     this.qTimer = 0;
@@ -1583,6 +1588,26 @@ export class RideEngine {
             this.world3d.vfx.burst(hx, hy, 0, 16, [0xff5c8a, 0xffd166, 0xffffff]);
             this.cb.onFloatingText('+1 生命', '#ff5c8a');
           }
+        },
+        onItemBox: (lane) => {
+          if (this.isDuel) this.cb.onItemBox?.(lane);
+        },
+        onBombHit: (cx, laneIdx) => {
+          if (!this.isDuel) return;
+          this.obstacleSlow = Math.max(this.obstacleSlow, 1.8);
+          this.impactStop = Math.max(this.impactStop, 0.12);
+          this.world3d.rider.triggerWobble();
+          this._impactShake(0.38, { duration: 0.34, roll: 0.05 });
+          this.sound.playBombHit?.();
+          if (cx != null) {
+            this.world3d.vfx.burst(cx, 1.0, 0, 28, [0xff595e, 0xff9f1c, 0xffd166, 0x2b2d42], {
+              up: 2.8, out: 6.2, size: 1.05, life: 0.72,
+            });
+          }
+          this.cb.onFloatingText('炸弹爆炸！减速 1.8 秒', '#e11d48');
+          this.cb.onFeedback?.({
+            correct: false, tone: 'hit', icon: 'ic-bomb', title: '炸弹爆炸', detail: '减速 1.8 秒',
+          });
         },
         onRamp: () => {
           this.world3d.rider.triggerRampLaunch();
