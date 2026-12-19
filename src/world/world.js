@@ -193,6 +193,21 @@ export class World3D {
       { up: 1.4, upSpread: 2.4, out: 3.4, vz: -3.2, size: 0.55, life: 0.6 });
   }
 
+  /** 路障/炸弹的施法动作：骑手先把道具扔出，目标侧稍后才生成碰撞物。 */
+  playItemCast(type, targetLane = 1) {
+    const rig = this.rider;
+    if (!rig) return;
+    rig.triggerPetCast?.();
+    const budget = this._fxBudget();
+    const fromX = rig.group.position.x + 0.72;
+    const fromY = rig.jumpY + 1.15;
+    const fromZ = rig.group.position.z - 0.65;
+    this.vfx.burst(fromX, fromY, fromZ, Math.round(10 * budget.scale),
+      type === 'bomb' ? [0xff595e, 0xffc02a, 0x2b2d42] : [0xffc02a, 0xffeaa0, 0x2b2d42],
+      { up: 1.3, upSpread: 2.2, out: 2.8, vz: -2.4, size: 0.42, life: 0.45 });
+    this.vfx.itemThrow(type, fromX, fromY, fromZ, LANE_X[targetLane] ?? 0);
+  }
+
   /** 小绝招：每次首次答对，短促一圈，不挡题板 */
   playMini() {
     const rig = this.rider;
@@ -241,6 +256,7 @@ export class World3D {
     this.gates.forEach((g) => g.dispose(this.scene));
     this.gates = [];
     this.extras.clear();
+    this.vfx.clearItemThrows?.();
   }
 
   spawnGate(question, z = -96, isBoss = false) {

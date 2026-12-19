@@ -32,6 +32,7 @@ export const FREEZE_CHARGE_NEED = 4;
 export const FREEZE_SECONDS = 2;
 export const ITEM_TYPES = Object.freeze({ freeze: 'freeze', roadblock: 'roadblock', bomb: 'bomb' });
 const FREEZE_FLIGHT = 0.62;
+const ITEM_THROW_FLIGHT = 0.48;
 
 function shuffle(arr) {
   const copy = [...arr];
@@ -94,6 +95,8 @@ export class DuelMatch {
     this.items = [null, null];
     // 飞行中的冰环：{ from, to, t } —— t 从 0 飞到 1 就命中
     this.projectiles = [];
+    // 路障 / 炸弹先飞出，再在对手世界落地，避免「按键后凭空出现」
+    this.itemThrows = [];
   }
 
   get active() {
@@ -145,6 +148,7 @@ export class DuelMatch {
     this.charge = [0, 0];
     this.items = [null, null];
     this.projectiles = [];
+    this.itemThrows = [];
     this.countdownTimer = 0;
     this.countdownNum = 0;
     this.state = 'ready';
@@ -190,7 +194,7 @@ export class DuelMatch {
       onAnswerPhase: (phase) => this.hud.setAnswerPhase(side, phase),
       onFloatingText: (text, color) => this.hud.showFloating(side, text, color),
       onLaneChange: () => {},
-      onItemBox: (lane) => this._pickupItem(side, lane),
+      onItemBox: (lane, position) => this._pickupItem(side, lane, position),
       // 首次答对 = 宠物蓄一枚冰环；蓄满后由玩家主动发射
       onPerfect: () => this._chargeFreeze(side),
       onResult: (res) => this._onEngineResult(side, res),
@@ -222,18 +226,24 @@ export class DuelMatch {
     return true;
   }
 
-  _pickupItem(side) {
-    if (this.state !== 'racing') return;
+  _pickupItem(side, lane, position) {
+    if (this.state !== 'racing') return false;
     if (this.items[side]) {
       this.hud.showFloating?.(side, '道具槽已满', '#5b6b82');
-      return;
+      return false;
     }
     const item = Math.random() < 0.5 ? ITEM_TYPES.roadblock : ITEM_TYPES.bomb;
     this.items[side] = item;
     this.sound.playItemPickup?.();
-    this.worlds[side]?.vfx?.burst?.(0, 1.1, -0.4, 18, [0x7b5cff, 0x38b6ff, 0xffffff]);
+    const x = position?.x ?? 0;
+    const y = position?.y ?? 1.1;
+    const z = position?.z ?? -0.4;
+    this.worlds[side]?.vfx?.burst?.(x, y, z, 22, [0x7b5cff, 0x38b6ff, 0xffffff], {
+      up: 2.8, upSpread: 3.8, out: 4.6, size: 0.72, life: 0.62,
+    });
     this.hud.setItem?.(side, item);
-      this.hud.showFloating?.(side, item === ITEM_TYPES.roadblock ? '获得路障道具' : '获得炸弹道具', '#7b5cff');
+    this.hud.showFloating?.(side, item === ITEM_TYPES.roadblock ? '获得路障道具' : '获得炸弹道具', '#7b5cff');
+    return true;
   }
 
   /** 由键盘或 HUD 按钮触发；成功使用后才消耗道具。 */
@@ -256,19 +266,19 @@ export class DuelMatch {
     } else if (item === ITEM_TYPES.roadblock) {
       this.items[side] = null;
       this.hud.clearItem?.(side);
-      this.worlds[target]?.extras?.spawnBarrier?.(lane, -28);
+      this.worlds[side]?.playItemCast?.(item, lane);
+      this.itemThrows.push({ from: side, to: target, item, lane, z: -28, t: 0 });
       this.sound.playRoadblock?.();
-      this.worlds[side]?.vfx?.burst?.(0, 1.1, -0.4, 16, [0xffc02a, 0x2b2d42]);
-      this.hud.showFloating?.(side, '已给对方放路障', '#ffb703');
-      this.hud.showFloating?.(target, '前方有路障', '#ff7b00');
+      this.hud.showFloating?.(side, '扔出路障！', '#ffb703');
+      this.hud.showFloating?.(target, '路障飞来！', '#ff7b00');
     } else if (item === ITEM_TYPES.bomb) {
       this.items[side] = null;
       this.hud.clearItem?.(side);
-      this.worlds[target]?.extras?.spawnBomb?.(lane, -26);
+      this.worlds[side]?.playItemCast?.(item, lane);
+      this.itemThrows.push({ from: side, to: target, item, lane, z: -24, t: 0 });
       this.sound.playBombDrop?.();
-      this.worlds[side]?.vfx?.burst?.(0, 1.1, -0.4, 16, [0xff595e, 0xff9f1c, 0x2b2d42]);
-      this.hud.showFloating?.(side, '已扔出炸弹', '#e11d48');
-      this.hud.showFloating?.(target, '前方有炸弹', '#e11d48');
+      this.hud.showFloating?.(side, '扔出炸弹！', '#e11d48');
+      this.hud.showFloating?.(target, '炸弹飞来！', '#e11d48');
     } else {
       return false;
     }
@@ -316,6 +326,7 @@ export class DuelMatch {
     } else if (this.state === 'racing') {
       for (const e of this.engines) e.update(dt, time);
       this._advanceProjectiles(dt);
+      this._advanceItemThrows(dt);
       this._settle();
     } else if (this.state === 'over') {
       // 比赛已分胜负：两侧画面冻结，等「获胜」提示停一会儿再出结算。
@@ -358,6 +369,27 @@ export class DuelMatch {
       });
       this.hud.setSideReady?.(side);
     });
+  }
+
+  _advanceItemThrows(dt) {
+    if (!this.itemThrows.length) return;
+    const keep = [];
+    for (const shot of this.itemThrows) {
+      shot.t += dt / ITEM_THROW_FLIGHT;
+      if (shot.t < 1) {
+        keep.push(shot);
+        continue;
+      }
+      const targetWorld = this.worlds[shot.to];
+      if (shot.item === ITEM_TYPES.roadblock) targetWorld?.extras?.spawnBarrier?.(shot.lane, shot.z);
+      else targetWorld?.extras?.spawnBomb?.(shot.lane, shot.z);
+      targetWorld?.vfx?.burst?.(0, 0.35, shot.z, 12,
+        shot.item === ITEM_TYPES.bomb ? [0xff595e, 0xffc02a, 0x2b2d42] : [0xffc02a, 0xffeaa0, 0x2b2d42],
+        { up: 1.6, upSpread: 2.2, out: 3.5, size: 0.5, life: 0.45 });
+      this.hud.showFloating?.(shot.to, shot.item === ITEM_TYPES.bomb ? '炸弹已落地' : '路障已落地',
+        shot.item === ITEM_TYPES.bomb ? '#e11d48' : '#ff7b00');
+    }
+    this.itemThrows = keep;
   }
 
   /**
@@ -475,6 +507,7 @@ export class DuelMatch {
     this.projectiles = [];
     this.charge = [0, 0];
     this.items = [null, null];
+    this.itemThrows = [];
     this.worlds.forEach((w) => w.clearEntities());
     this.state = 'idle';
     this.sound.stopBgm();

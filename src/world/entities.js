@@ -805,23 +805,14 @@ export class TrackExtras {
   }
 
   spawnItemBox(laneIdx, z) {
-    const group = new THREE.Group();
-    const box = new THREE.Mesh(
-      new THREE.BoxGeometry(0.82, 0.82, 0.82),
-      new THREE.MeshBasicMaterial({ color: 0x9b5de5 }),
-    );
-    box.position.y = 1.05;
-    group.add(box);
-    const ring = new THREE.Mesh(
-      new THREE.RingGeometry(0.52, 0.72, 20),
-      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.65, side: THREE.DoubleSide, depthWrite: false }),
-    );
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 0.05;
-    group.add(ring);
+    const group = trackModel('itemBox');
+    const box = group.getObjectByName('core');
+    const shell = group.getObjectByName('shell');
+    const ring = group.getObjectByName('ring');
+    const glow = group.getObjectByName('glow');
     this._place(group, LANE_X[laneIdx], 0, z);
     this.scene.add(group);
-    this.itemBoxes.push({ mesh: group, box, ring, laneIdx, baseX: LANE_X[laneIdx], z, collected: false });
+    this.itemBoxes.push({ mesh: group, box, shell, ring, glow, laneIdx, baseX: LANE_X[laneIdx], z, collected: false });
   }
 
   spawnBomb(laneIdx, z) {
@@ -927,14 +918,26 @@ export class TrackExtras {
       const off = getCurveOffset(item.z, travel);
       item.mesh.position.set(off.x + item.baseX * off.nx, off.y, item.z + item.baseX * off.nz);
       item.mesh.rotation.y = off.yaw;
+      const bob = Math.sin(time * 3.4 + item.z * 0.1) * 0.12;
       item.box.rotation.y = time * 2.4;
-      item.box.position.y = 1.05 + Math.sin(time * 3.4 + item.z * 0.1) * 0.12;
-      item.ring.material.opacity = 0.45 + Math.sin(time * 4) * 0.12;
-      if (!item.collected && Math.abs(item.z) < 1.9 && Math.abs(item.baseX - riderX) < 1.45) {
+      item.box.rotation.x = Math.sin(time * 1.7) * 0.12;
+      item.box.position.y = 1.12 + bob;
+      item.shell.position.y = 1.12 + bob;
+      item.glow.position.y = 1.12 + bob;
+      item.ring.material.opacity = 0.52 + Math.sin(time * 4) * 0.18;
+      item.ring.scale.setScalar(1 + Math.sin(time * 3.2) * 0.08);
+      item.glow.material.opacity = 0.1 + Math.max(0, Math.sin(time * 4.6)) * 0.16;
+      if (!item.collected && !item.denied && Math.abs(item.z) < 1.9 && Math.abs(item.baseX - riderX) < 1.45) {
+        const worldX = off.x + item.baseX * off.nx;
+        const worldZ = item.z + item.baseX * off.nz;
+        const accepted = onItemBox(item.laneIdx, { x: worldX, y: 1.12 + bob, z: worldZ });
+        if (accepted === false) {
+          item.denied = true;
+          continue;
+        }
         item.collected = true;
         this.scene.remove(item.mesh);
         this.itemBoxes.splice(i, 1);
-        onItemBox(item.laneIdx);
         continue;
       }
       if (item.z > 3.5) {
@@ -950,12 +953,17 @@ export class TrackExtras {
       const off = getCurveOffset(bomb.z, travel);
       bomb.mesh.position.set(off.x + bomb.baseX * off.nx, off.y, bomb.z + bomb.baseX * off.nz);
       bomb.mesh.rotation.y = off.yaw + time * 1.6;
-      const inContact = !bomb.hit && Math.abs(bomb.z) < 1.5 && Math.abs(bomb.baseX - riderX) < 1.3;
-      if (inContact && riderY < 0.75) {
+      // 炸弹的判定比星星略宽：它是对手主动投来的惩罚，不能因为一帧掉帧就
+      // 从骑手脚下穿过去。跳到半空或已经换道仍然可以躲开。
+      const inContact = !bomb.hit && bomb.z >= -1.9 && bomb.z <= 1.05
+        && Math.abs(bomb.baseX - riderX) < 1.5;
+      if (inContact && riderY < 0.9) {
         bomb.hit = true;
+        const hitX = off.x + bomb.baseX * off.nx;
+        const hitZ = bomb.z + bomb.baseX * off.nz;
         this.scene.remove(bomb.mesh);
         this.bombs.splice(i, 1);
-        onBombHit(bomb.baseX, bomb.laneIdx);
+        onBombHit(hitX, bomb.laneIdx, { x: hitX, y: 0.82, z: hitZ });
         continue;
       }
       if (bomb.z > 3.5) {
@@ -1083,6 +1091,7 @@ export class VfxSystem {
     this.pillarGeo.translate(0, 0.5, 0);
 
     this.trailSegs = [];
+    this.itemThrows = [];
     const trailCols = [0xff595e, 0xff9f1c, 0xffd166, 0x2ec46a, 0x38b6ff, 0x9b5de5];
     for (let i = 0; i < 18; i++) {
       const m = new THREE.Mesh(
@@ -1679,7 +1688,46 @@ export class VfxSystem {
     }
   }
 
+  clearItemThrows() {
+    for (const shot of this.itemThrows) this.scene.remove(shot.mesh);
+    this.itemThrows = [];
+  }
+
+  /**
+   * PK 道具施法时的可见投掷轨迹。真正的碰撞物稍后在对手世界落地，
+   * 这里的副本只负责告诉玩家「我已经扔出去了」，不会参与玩法判定。
+   */
+  itemThrow(type, fromX, fromY, fromZ, targetX) {
+    const mesh = trackModel(type === 'roadblock' ? 'barrier' : 'bomb');
+    const scale = type === 'roadblock' ? 0.42 : 0.62;
+    mesh.scale.setScalar(scale);
+    mesh.position.set(fromX, fromY, fromZ);
+    mesh.userData.throwType = type;
+    this.scene.add(mesh);
+    this.itemThrows.push({
+      mesh, type, t: 0, dur: 0.48,
+      fromX, fromY, fromZ, targetX,
+      spin: type === 'bomb' ? 8 : 5,
+    });
+  }
+
   update(dt, speed, riderX, riderY, fever) {
+    for (let i = this.itemThrows.length - 1; i >= 0; i--) {
+      const shot = this.itemThrows[i];
+      shot.t += dt;
+      const k = Math.min(1, shot.t / shot.dur);
+      const ease = 1 - Math.pow(1 - k, 2);
+      shot.mesh.position.x = shot.fromX + (shot.targetX - shot.fromX) * ease;
+      shot.mesh.position.z = shot.fromZ - 7.2 * ease;
+      shot.mesh.position.y = shot.fromY + Math.sin(Math.PI * k) * 1.25 - k * 0.35;
+      shot.mesh.rotation.x += shot.spin * dt;
+      shot.mesh.rotation.y += shot.spin * 0.7 * dt;
+      if (k >= 1) {
+        this.scene.remove(shot.mesh);
+        this.itemThrows.splice(i, 1);
+      }
+    }
+
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.life -= dt;

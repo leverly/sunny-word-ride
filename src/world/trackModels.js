@@ -203,7 +203,55 @@ function bomb() {
   return group;
 }
 
+// PK 道具箱：不是一块无光的立方体，而是倒角外壳、悬浮能量核、底部光环和四角铆钉。
+// 子节点保留名字，TrackExtras 可以只动画动态部分而不复制材质。
+function itemBox() {
+  const group = new THREE.Group();
+  const shell = part(group, new RoundedBoxGeometry(1.02, 1.02, 1.02, 3, 0.12), studioMat(0x6d42c6, {
+    roughness: 0.28, metalness: 0.42,
+    emissive: 0x24105f, emissiveIntensity: 0.42,
+  }));
+  shell.name = 'shell';
+  shell.position.y = 1.12;
+  group.add(shell);
+
+  const core = part(group, new THREE.OctahedronGeometry(0.39, 1), studioMat(0x8ff6ff, {
+    roughness: 0.18, metalness: 0.12,
+    emissive: 0x1ad7ff, emissiveIntensity: 0.92,
+  }));
+  core.name = 'core';
+  core.position.set(0, 1.12, 0.54);
+  group.add(core);
+
+  const glow = part(group, new THREE.SphereGeometry(0.54, 16, 12), new THREE.MeshBasicMaterial({
+    color: 0x8fe8ff, transparent: true, opacity: 0.16,
+    depthWrite: false, blending: THREE.AdditiveBlending,
+  }), false);
+  glow.name = 'glow';
+  glow.position.set(0, 1.12, 0.52);
+  group.add(glow);
+
+  const ring = part(group, new THREE.TorusGeometry(0.72, 0.045, 8, 32), new THREE.MeshBasicMaterial({
+    color: 0xe6fbff, transparent: true, opacity: 0.78,
+    depthWrite: false, blending: THREE.AdditiveBlending,
+  }), false);
+  ring.name = 'ring';
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.08;
+  group.add(ring);
+
+  const rivetMat = studioMat(0xffd166, { roughness: 0.24, metalness: 0.56, emissive: 0xff8c24, emissiveIntensity: 0.28 });
+  for (const x of [-0.42, 0.42]) {
+    for (const z of [-0.42, 0.42]) {
+      const rivet = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 6), rivetMat);
+      rivet.position.set(x, 1.12, z);
+      group.add(rivet);
+    }
+  }
+  return group;
+}
+
 const builders = {
-  star: () => token(false), heart: () => token(true), cone, barrier, bomb,
+  star: () => token(false), heart: () => token(true), cone, barrier, bomb, itemBox,
   ramp: () => deck(true), boost: () => deck(false),
 };

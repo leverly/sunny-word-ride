@@ -1589,10 +1589,11 @@ export class RideEngine {
             this.cb.onFloatingText('+1 生命', '#ff5c8a');
           }
         },
-        onItemBox: (lane) => {
-          if (this.isDuel) this.cb.onItemBox?.(lane);
+        onItemBox: (lane, position) => {
+          if (this.isDuel) return this.cb.onItemBox?.(lane, position) !== false;
+          return true;
         },
-        onBombHit: (cx, laneIdx) => {
+        onBombHit: (cx, laneIdx, position) => {
           if (!this.isDuel) return;
           this.obstacleSlow = Math.max(this.obstacleSlow, 1.8);
           this.impactStop = Math.max(this.impactStop, 0.12);
@@ -1600,9 +1601,13 @@ export class RideEngine {
           this._impactShake(0.38, { duration: 0.34, roll: 0.05 });
           this.sound.playBombHit?.();
           if (cx != null) {
-            this.world3d.vfx.burst(cx, 1.0, 0, 28, [0xff595e, 0xff9f1c, 0xffd166, 0x2b2d42], {
+            const x = position?.x ?? cx;
+            const y = position?.y ?? 1.0;
+            const z = position?.z ?? 0;
+            this.world3d.vfx.burst(x, y, z, 28, [0xff595e, 0xff9f1c, 0xffd166, 0x2b2d42], {
               up: 2.8, out: 6.2, size: 1.05, life: 0.72,
             });
+            this.world3d.vfx._spawnGroundRing?.(x, z, 0xff595e, 0.42, 2.15, 0.5, 0.55);
           }
           this.cb.onFloatingText('炸弹爆炸！减速 1.8 秒', '#e11d48');
           this.cb.onFeedback?.({
