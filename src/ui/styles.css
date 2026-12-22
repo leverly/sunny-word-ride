@@ -120,96 +120,107 @@ html, body {
   100% { opacity: 0; transform: translate(-50%, -10px) scale(1); }
 }
 
-/* ── 启动状态 / 3D 初始化失败 ──
-   页面底色就是天空蓝，WebGL 建不起来时只剩 UI 骨架和 0/0 的空数字，
-   看起来像「游戏坏了」而且没有任何解释。这层在场景建好前显示，
-   main.js 成功后移除；失败时改成原因 + 修复办法 + 重新加载按钮。
-   用 inset:0 居中，不用 vw/vh —— 竖屏时整页会旋转 90°。 */
+/* 默认森林的空赛道，覆盖 WebGL 初始化和首帧绘制，保留上层首页菜单。 */
+#boot-scenery {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: #86cef6;
+  pointer-events: none;
+  transition: opacity .24s ease-out;
+}
+.boot-status.is-ready ~ #boot-scenery { opacity: 0; }
+/* 存档读入前保留布局，避免短暂显示错误的余额和学习进度。 */
+#ui-root[inert] #screen-home :is(.home-stats, .home-wallet) {
+  visibility: hidden;
+}
+#ui-root[inert] #screen-home #ride-toggle > :not(.ride-change, :last-child) { display: none; }
 .boot-status {
   position: fixed;
   inset: 0;
   z-index: 9999;
   display: grid;
-  place-items: center;
-  padding: 24px;
-  overflow: auto;
-  background: radial-gradient(ellipse 90% 38% at 20% 115%, #86d671 99%, transparent),
-    radial-gradient(ellipse 80% 40% at 85% 112%, #b7ec88 99%, transparent),
-    linear-gradient(#51bcff, #d5f7ff 65%, #fff5ca);
+  justify-items: center;
+  align-items: end;
+  padding: 0 16px max(24px, calc(var(--vp-h, 100vh) * .09), env(safe-area-inset-bottom));
+  pointer-events: none;
   transition: opacity .24s ease-out;
 }
 .boot-status.is-ready { opacity: 0; }
 .boot-status-card {
-  width: min(410px, 100%);
-  padding: 36px 28px 22px;
-  border: 4px solid white;
-  border-radius: 32px;
-  background: var(--cream);
-  box-shadow: 0 7px 0 #c4e7ee, var(--shadow-md);
-  color: var(--navy);
+  width: min(340px, 100%);
   text-align: center;
-  position: relative;
+  pointer-events: auto;
 }
-.boot-sun {
-  position: absolute;
-  top: -32px;
-  left: calc(50% - 28px);
-  width: 56px;
-  height: 56px;
-  border: 4px solid white;
-  border-radius: 50%;
-  background: radial-gradient(circle at 34% 43%, #633c25 3px, transparent 4px),
-    radial-gradient(circle at 66% 43%, #633c25 3px, transparent 4px),
-    linear-gradient(#ffe56d, #ffad1f);
-  box-shadow: 0 0 0 8px #ffdf6866;
-  animation: boot-float 1.6s ease-in-out infinite alternate;
+.boot-status:not(.is-error) .boot-status-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
-.boot-sun::after {
-  content: '';
-  position: absolute;
-  inset: 52% 35% 30%;
-  border: 3px solid #633c25;
-  border-top: 0;
-  border-radius: 0 0 15px 15px;
-}
-.boot-status-title { font-size: 23px; font-weight: 900; letter-spacing: .05em; }
+.boot-status:not(.is-error) :is(.boot-status-title, .boot-status-detail),
+.boot-status.is-error :is(.boot-track, #boot-percent) { display: none; }
 .boot-track {
-  margin: 18px 0 10px;
+  flex: 1;
   padding: 3px;
-  background: #dfedf5;
+  background: #112750de;
   border-radius: 20px;
-  box-shadow: inset 0 2px 3px #11457230;
+  box-shadow: inset 0 2px 3px #09153199, 0 2px 6px #0e234f55;
 }
 .boot-fill {
-  height: 16px;
+  position: relative;
+  height: 10px;
   width: var(--progress, 0%);
   border-radius: inherit;
-  background: repeating-linear-gradient(115deg, transparent 0 12px, #ffffff4d 12px 20px),
-    linear-gradient(#ffdc52, #ff9a14);
-  background-size: 44px 100%, 100% 100%;
-  transition: width .18s ease-out;
-  animation: boot-roll .9s linear infinite;
+  background: linear-gradient(105deg, transparent 32%, #fffbd6 50%, transparent 68%) 150% 0 / 250% 100% no-repeat,
+    linear-gradient(90deg, #ff872e, #ffce30 62%, #ffef77);
+  box-shadow: inset 0 2px #fff8, 0 0 8px #ffbf3370;
+  transition: width .2s ease-out;
+  animation: boot-glint 1.35s ease-in-out infinite;
 }
-.boot-caption { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.boot-status-detail { font-size: 14px; line-height: 1.55; color: #49617c; }
-#boot-percent { color: #126caa; font-variant-numeric: tabular-nums; }
-@keyframes boot-roll { to { background-position: 44px 0, 0 0; } }
-@keyframes boot-float { to { transform: translateY(-5px) rotate(6deg); } }
-.boot-status.is-error :is(.boot-track, .boot-sun, #boot-percent) { display: none; }
-.boot-status.is-error .boot-caption { margin-top: 10px; }
-.reduce-motion .boot-status, .reduce-motion .boot-status * { transition: none; animation: none; }
+.boot-fill::after {
+  content: "";
+  position: absolute;
+  right: -2px;
+  top: -2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fffde3 30%, #ffe45a 55%, #ffac1e);
+  box-shadow: 0 0 8px #ffdb49;
+  animation: boot-pulse .8s ease-in-out infinite alternate;
+}
+#boot-percent {
+  min-width: 4ch;
+  font: 800 24px/1.25 var(--font-display);
+  font-variant-numeric: tabular-nums;
+  color: #fff7c7;
+  -webkit-text-stroke: 4px #152956;
+  paint-order: stroke fill;
+  text-shadow: 0 3px 0 #152956;
+}
+@keyframes boot-glint { to { background-position: -50% 0, 0 0; } }
+@keyframes boot-pulse { to { transform: scale(1.22); } }
+.reduce-motion #boot-scenery, .reduce-motion .boot-status, .reduce-motion .boot-status *, .reduce-motion .boot-fill::after { transition: none; animation: none; }
 @media (prefers-reduced-motion: reduce) {
-  .boot-status, .boot-status * { transition: none; animation: none; }
+  #boot-scenery, .boot-status, .boot-status *, .boot-fill::after { transition: none; animation: none; }
 }
+.boot-status:not(.is-error) .boot-retry { margin: 0; padding: 10px; }
+.boot-status-title { font-size: 21px; font-weight: 900; }
+.boot-status-detail { margin-top: 10px; line-height: 1.55; color: #49617c; }
 
-/* 失败时整屏铺底色，把底下的空骨架完全盖住 */
 .boot-status.is-error {
-  background: var(--sky);
+  align-items: safe center;
+  padding: 12px;
+  overflow: auto;
+  pointer-events: auto;
 }
 
 .boot-status.is-error .boot-status-card {
-  max-width: 640px;
+  width: min(640px, 100%);
   padding: 26px 30px;
+  border-radius: 22px;
   background: var(--cream);
   box-shadow: var(--shadow-lg);
 }
@@ -2045,7 +2056,9 @@ html, body {
     overflow: hidden;
   }
 
-  /* 三个全屏层一起转，保持与画面一致 */
+  /* 启动提示与游戏画面同步旋转 */
+  #boot-status,
+  #boot-scenery,
   #game-canvas,
   #ui-root,
   #fx-layer {
@@ -4935,13 +4948,6 @@ button.pill-badge:focus-visible {
 
 
 
-/* 学习目标优先，保留挑战和对战入口。 */
-#btn-play { order: -1; border-color: #fffbe6; }
-@media (min-width: 920px) {
-  #btn-play { padding-inline: 30px; }
-  #btn-play b { font-size: 22px; }
-  #btn-play small { font-size: 13px; }
-}
 #learning-summary {
   margin: 4px auto;
   color: #146653;
@@ -4966,52 +4972,143 @@ button.pill-badge:focus-visible {
 .tiny-ui .result-card:has(.finish-daily) .result-hero-line { margin: 2px 0; }
 .tiny-ui #learning-summary { margin: 2px auto; }
 
-/* 标题、场景和模式共用中轴，下方留出骑行画面。 */
-#screen-home { justify-content: flex-start; }
-#screen-home .home-top-bar { justify-content: center; }
-#screen-home .home-main {
-  width: min(94%, 940px);
+/* 首页：学习进度与商店分居两端，骑行选项按需展开。 */
+#screen-home {
+  --unit: calc(var(--vp-h, 100vmin) * .01);
+  justify-content: flex-start;
   container-type: inline-size;
-  margin: clamp(10px, calc(var(--vp-h) * .25 - 126px), calc(var(--vp-h) * .055)) auto 0;
-  gap: clamp(9px, calc(var(--vp-h) * .06 - 24px), 24px);
 }
-#screen-home .home-section-speed { flex-direction: row; gap: 14px; }
-#screen-home .home-section-title { text-shadow: 0 1px 4px #123353, 0 0 8px #123353; }
-#screen-home .speed-pill:not(.active) { background: #23436199; }
-#screen-home .title-cn { font-size: min(10cqw, calc(var(--vp-h) * .108), 92px); }
-.compact-ui #screen-home .home-main {
-  margin-top: clamp(8px, calc(var(--vp-h) * .03), 16px);
-  gap: clamp(8px, calc(var(--vp-h) * .028), 14px);
+#screen-home .home-top-bar { gap: clamp(6px, 1cqw, 14px); z-index: 2; }
+#screen-home .exam-select-menu { left: 0; right: auto; }
+#screen-home .exam-select-tag { display: none; }
+.home-stats, .home-wallet, #ride-toggle {
+  display: flex;
+  align-items: center;
+  background: #fffffff2;
+  border-radius: 40px;
+  box-shadow: 0 4px 14px #17375b21;
+  padding: 0 4px;
 }
-.compact-ui #screen-home .home-section { margin: 0; }
-@media (min-height: 520px) and (max-height: 610px) and (orientation: landscape),
-       (min-width: 520px) and (max-width: 610px) and (orientation: portrait) {
-  #screen-home .home-section-title { display: none; }
-  #screen-home .world-pill { padding-block: 10px; }
-  #screen-home .home-main { gap: 12px; margin-top: 16px; }
+.home-wallet { margin-left: auto; }
+#screen-home .pill-badge {
+  background: none;
+  border: 0;
+  box-shadow: none;
+  font-size: clamp(13px, 1.55cqw, 16px);
+  padding: 5px clamp(6px, 1cqw, 14px);
+  gap: 4px;
 }
-@media (max-height: 350px) and (orientation: landscape), (max-width: 350px) and (orientation: portrait) {
-  .compact-ui #screen-home .home-main { gap: 6px; margin-top: 4px; }
-  .compact-ui #screen-home .btn-duel-text small { display: none; }
+#screen-home .pill-badge + .pill-badge { border-left: 1px solid #dfe7ed; border-radius: 0; }
+#screen-home .home-main {
+  width: 100%;
+  margin: clamp(10px, calc(var(--unit) * 7 - 22px), 100px) auto 0;
+  gap: clamp(10px, calc(var(--unit) * 2.8), 30px);
 }
-.compact-ui #screen-home .home-section-title { display: none; }
-.compact-ui #screen-home .world-pill { padding-block: 7px; }
-.compact-ui #screen-home .world-pill-emoji { font-size: 22px; }
-#screen-home .world-pills { width: min(98cqw, 940px); gap: clamp(5px, 1.4cqw, 14px); }
-#screen-home .world-pill { justify-content: center; gap: 1cqw; padding-inline: 1cqw; }
-#screen-home .world-pill-name { font-size: clamp(12px, 2.6cqw, 18px); }
-#screen-home .world-pill-emoji { font-size: clamp(17px, 4cqw, 32px); }
-#screen-home .world-pill-check { margin-left: 0; }
-@container (max-width: 720px) {
-  #screen-home .world-pill-check { display: none; }
-  #screen-home .home-cta-row { gap: 1.3cqw; }
-  #screen-home .btn-duel { gap: 1cqw; padding-inline: 2cqw; }
-  #screen-home .btn-duel-text b { font-size: clamp(13px, 3cqw, 18px); }
-  #screen-home .btn-duel-text small { font-size: clamp(9px, 1.8cqw, 11px); }
+#screen-home .title-cn { font-size: min(12cqw, calc(var(--unit) * 12), 96px); }
+#screen-home .home-cta-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: clamp(14px, calc(var(--unit) * 9 - 12px), 86px);
+  width: min(100%, 706px);
+  gap: clamp(7px, 1.6cqw, 18px);
+}
+#screen-home .btn-duel {
+  justify-content: center;
+  min-width: 0;
+  border: 2px solid #ffffff70;
+  gap: 9px;
+  padding: 10px min(1.4cqw, 16px);
+}
+#screen-home .btn-normal {
+  background: linear-gradient(#ffe475, #ffbb25);
+  box-shadow: 0 4px 0 #d98513, 0 6px 14px #57300b30;
+}
+#screen-home #btn-endless {
+  background: linear-gradient(#ed7637, #c34717);
+  box-shadow: 0 4px 0 #903810, 0 6px 14px #56250430;
+}
+#screen-home #btn-duel {
+  background: linear-gradient(#9061ef, #6239bd);
+  box-shadow: 0 4px 0 #482596, 0 6px 14px #30106030;
+}
+#screen-home .btn-duel b { font-size: clamp(16px, 2.4cqw, 20px); }
+#screen-home .btn-duel small { font-size: 12px; margin-top: 4px; opacity: 1; }
+#screen-home .btn-duel .btn-duel-ic { font-size: 22px; }
+.ride-picker { position: relative; z-index: 1; pointer-events: auto; margin-top: 6px; }
+#ride-toggle {
+  background: #163656f5;
+  color: #fff;
+  border: 2px solid #83d9ef;
+  padding: 7px 14px 7px 18px;
+  gap: 10px;
+  font-family: inherit;
+  font-size: 17px;
+  font-weight: 900;
+  cursor: pointer;
+  box-shadow: 0 3px 0 #0e2b44, 0 6px 14px #15345430;
+}
+#ride-toggle:hover, #ride-toggle[aria-expanded=true] { background: #214c70; }
+#ride-toggle .ic:first-child { color: #66f6bc; font-size: 23px; }
+#ride-toggle .ic:last-child { color: #9eeaff; }
+#ride-toggle[aria-expanded=true] .ic:last-child { transform: rotate(180deg); }
+#ride-pace { font-size: .85em; color: #cce5fb; }
+.ride-change {
+  background: #245a80;
+  color: #a9efff;
+  border-radius: 24px;
+  padding: 5px 12px;
+  font-size: .9em;
+}
+#ride-options {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(420px, 96cqw);
+  max-height: calc(var(--unit) * 62 - 32px);
+  overflow: auto;
+  background: #153454f5;
+  padding: 18px;
+  border-radius: 22px;
+  box-shadow: 0 10px 35px #0f203754;
+}
+#ride-options .home-section { margin: 0; gap: 10px; }
+#ride-options .home-section-speed { margin-top: 18px; }
+#ride-options .world-pills { width: 100%; grid-template-columns: 1fr 1fr; gap: 9px; }
+#ride-options .world-pill { padding: 10px; gap: 7px; justify-content: center; }
+#ride-options .world-pill-name { font-size: 15px; }
+#ride-options .world-pill-emoji { font-size: 22px; }
+#ride-options .speed-pill:not(.active) { background: #355374; }
+.compact-ui #screen-home .home-main { gap: 8px; margin-top: 4px; }
+.compact-ui #screen-home .btn-duel { padding: 5px 1cqw; }
+.compact-ui #screen-home .btn-duel small { display: none; }
+.compact-ui #ride-toggle { font-size: 14px; padding: 3px 10px; gap: 7px; }
+.compact-ui .ride-change { padding: 3px 10px; }
+.compact-ui #screen-home .home-cta-row { max-width: 570px; margin-top: calc(var(--unit) * 4); }
+.compact-ui #screen-home .btn-duel .btn-duel-ic { width: 26px; height: 26px; }
+.compact-ui #screen-home .btn-duel b { font-size: 16px; }
+@media (max-height: 610px), (max-width: 610px) {
+  #ride-options {
+    width: min(660px, 96cqw);
+    max-height: calc(var(--unit) * 60 - 26px);
+    padding: 12px;
+  }
+  #ride-options .home-section:first-child .home-section-title { display: none; }
+  #ride-options .home-section-speed { margin-top: 12px; flex-direction: row; justify-content: center; }
+  #ride-options .world-pills { grid-template-columns: repeat(4, 1fr); }
+  #ride-options .world-pill { padding: 7px 3px; gap: 4px; }
+  #ride-options .world-pill-check { display: none; }
+  #ride-options .world-pill-name { font-size: 14px; }
+  #ride-options .world-pill-emoji { font-size: 18px; }
 }
 @container (max-width: 500px) {
   #screen-home .btn-duel-ic { display: none; }
   #screen-home .btn-duel-text small { display: none; }
-  #screen-home .btn-duel { padding-inline: 3cqw; }
-  #screen-home .world-pill-emoji { display: none; }
+  #screen-home .btn-duel-text b { font-size: 15px; }
+  #ride-options .world-pill-emoji { display: none; }
+}
+@container (max-width: 580px) {
+  #screen-home .shop-entry-name, #screen-home .exam-select-ic { display: none; }
+  #screen-home .pill-badge { padding-inline: 4px; gap: 2px; }
+  #screen-home .pill-icon { width: 20px; height: 20px; }
 }

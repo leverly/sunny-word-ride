@@ -1033,7 +1033,7 @@ export class RideEngine {
 
     const roll = Math.random();
     // 每条星线 2 颗（原来 3 颗）：一局 20 题共 40 颗，单颗打底 5 星，
-    // 满额约 200 星；拾取率直接决定收入高低 —— 星星要「抢」到才值钱。
+    // 每对另加 5 星，非狂热满额 300 星；拾取率直接决定收入高低 —— 星星要「抢」到才值钱。
     if (roll < 0.34) {
       this.world3d.extras.spawnRamp(starLane, -22);
       this.world3d.extras.spawnStarLine(starLane, -27, 2, true);
@@ -1567,13 +1567,14 @@ export class RideEngine {
         // clearing 期间同样抬着：这一刻栏正从脚下掠过，镜头落回去
         // 会把「跨过去」这个动作整个挡掉，只剩地面。
         inspect: this.phase === 'await' || this.phase === 'clearing' || this.camHold > 0,
-        onStar: (sx, sy) => {
-          const val = this.isFever ? 10 : 5;
+        onStar: (sx, sy, pair) => {
+          const val = (this.isFever ? 10 : 5) + (pair ? 5 : 0);
+          if (pair) this.world3d.flight.collectPair();
           this.roadStars += val;
           this.roundStars += val;
-          this.sound.playStar();
-          this.world3d.vfx.burst(sx, sy, 0, 8, [0xffd93d, 0xffffff, 0xff9f1c]);
-          this.cb.onFloatingText(`+${val}`, '#ffe66d');
+          this.sound.playStar(pair);
+          this.world3d.vfx.burst(sx, sy, 0, pair ? 16 : 8, [0xffd93d, 0xffffff, pair ? 0x54faff : 0xff9f1c]);
+          this.cb.onFloatingText(pair ? `双星展翼！+${val}` : `+${val}`, '#ffe66d');
         },
         onHeart: (hx, hy) => {
           // 挑战模式的生命道具：捡到 +1 条命（有上限，避免无限续命）

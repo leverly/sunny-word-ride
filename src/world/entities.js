@@ -1,3 +1,4 @@
+import { wings } from './starFlight.js';
 import * as THREE from 'three';
 import { trackModel } from './trackModels.js';
 import {
@@ -740,8 +741,11 @@ export class TrackExtras {
   }
 
   spawnStarLine(laneIdx, startZ, count = 4, arcHigh = false) {
+    const line = { remaining: count };
     for (let i = 0; i < count; i++) {
       const mesh = trackModel('star');
+      const prize = count === 2 && i === 1 ? wings(.52) : null;
+      if (prize) mesh.add(prize);
       const z = startZ - i * 4.2;
       // 坡道上的星按抛物线取点：用 (i+0.5)/count 采样而不是 i/(count-1)，
       // 这样 2 颗星也能落在腾空高度附近 —— 否则首尾都贴地，骑手跳起来反而吃不到。
@@ -750,7 +754,7 @@ export class TrackExtras {
         : 1.05;
       this._place(mesh, LANE_X[laneIdx], y, z);
       this.scene.add(mesh);
-      this.stars.push({ mesh, laneIdx, x: LANE_X[laneIdx], baseX: LANE_X[laneIdx], y, baseY: y, z, collected: false });
+      this.stars.push({ mesh, line, prize, phase: i * .8, laneIdx, x: LANE_X[laneIdx], baseX: LANE_X[laneIdx], y, baseY: y, z, collected: false });
     }
   }
 
@@ -863,17 +867,24 @@ export class TrackExtras {
       const off = getCurveOffset(s.z, travel);
       s.mesh.position.set(
         off.x + s.x * off.nx,
-        s.y + off.y + Math.sin(time * 5 + i) * 0.16,
+        s.y + off.y + (opts.reduced ? 0 : Math.sin(time * 5 + s.phase) * 0.16),
         s.z + s.x * off.nz,
       );
-      s.mesh.rotation.y = time * 3.2 + i * 0.5;
+      // Keep the silhouette readable even at the edge of a bend.
+      s.mesh.rotation.y = off.yaw + (opts.reduced ? 0 : Math.sin(time*4+s.phase)*.66);
+      if (s.prize && !opts.reduced) {
+        const flap = Math.sin(time*10)*.38;
+        s.prize.children[0].rotation.z = -flap;
+        s.prize.children[1].rotation.z = flap;
+      }
 
       const pickupRange = 1.45;
       if (!s.collected && Math.abs(s.z) < 1.8 && Math.abs(s.x - riderX) < pickupRange && Math.abs(s.y - (riderY + 0.9)) < 2.2) {
         s.collected = true;
         this.scene.remove(s.mesh);
         this.stars.splice(i, 1);
-        onStar(s.x, s.y);
+        s.line.remaining--;
+        onStar(s.mesh.position.x, s.mesh.position.y, s.line.remaining === 0 && !!s.prize);
         continue;
       }
 

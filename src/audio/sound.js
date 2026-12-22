@@ -171,10 +171,11 @@ export class SoundManager {
     this._tone(523, 0.20, 'sine', 0.12, 0.08, 1046);
   }
 
-  playStar() {
+  playStar(pair = false) {
     const scale = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
     const f = scale[this.starPitchIdx % scale.length];
     this.starPitchIdx++;
+    if (pair) this._tone(f * 1.5, 0.26, 'sine', 0.11, 0.075);
     this._tone(f, 0.13, 'sine', 0.13);
     this._tone(f * 2, 0.09, 'triangle', 0.05, 0.02);
   }

@@ -1,3 +1,4 @@
+import { StarFlight } from './starFlight.js';
 import * as THREE from 'three';
 import { RiderRig } from './rider.js';
 import { SceneryManager } from './scenery.js';
@@ -59,6 +60,7 @@ export class World3D {
     this.rider = new RiderRig(equipped);
     this.scene.add(this.rider.group);
 
+    this.flight = new StarFlight();
     this.extras = new TrackExtras(this.scene, () => this.curveTravel);
     this.vfx = new VfxSystem(this.scene);
     this.gates = [];
@@ -256,6 +258,7 @@ export class World3D {
     this.gates.forEach((g) => g.dispose(this.scene));
     this.gates = [];
     this.extras.clear();
+    this.flight.reset();
     this.vfx.clearItemThrows?.();
   }
 
@@ -364,6 +367,7 @@ export class World3D {
       reduced: motionReduced,
     });
 
+    this.flight.update(dt, time, this.rider, motionReduced);
     this.scenery.update(dt, time, visualSpeed, this.curveTravel, this.scrollDist, motionReduced);
 
     // Update glowing lane guide beam on road
@@ -395,7 +399,7 @@ export class World3D {
         dt, time, speed, this.curveTravel,
         this.riderX, this.rider.jumpY,
         {
-          targetLane, onStar, onHeart, onRamp, onBoostPad, onConeJump, onConeBump, onBarrierHit, onBarrierJump,
+          reduced: motionReduced, targetLane, onStar, onHeart, onRamp, onBoostPad, onConeJump, onConeBump, onBarrierHit, onBarrierJump,
           onItemBox, onBombHit,
         },
       );

@@ -1544,7 +1544,10 @@ export class RiderRig {
     this.bikeBody.rotation.z = this.lean + wobbleZ;
     const wheeliePitch = dashing && this.jumpY <= 0.05 ? 0.22 : 0;
     const basePitch = this.jumpY > 0.05 ? THREE.MathUtils.clamp(this.jumpVy * 0.032, -0.22, 0.32) : wheeliePitch;
-    this.bikeBody.rotation.x = this.flipAngle > 0 ? -this.flipAngle : damp(this.bikeBody.rotation.x, basePitch, 12, dt);
+    // Interpolate across the 2π seam without unwinding the entire stunt on landing.
+    const pitch = this.bikeBody.rotation.x;
+    const wrapped = Math.atan2(Math.sin(pitch), Math.cos(pitch));
+    this.bikeBody.rotation.x = this.flipAngle > 0 && !reduced ? -this.flipAngle : damp(wrapped, basePitch, 12, dt);
     if (this.frontSteer) {
       this.frontSteer.rotation.y = -this.lean * 0.7;
     }
@@ -1560,8 +1563,10 @@ export class RiderRig {
 
     // Subtle pedaling torso rhythm + aero crouch when dashing
     this.riderGroup.rotation.z = damp(this.riderGroup.rotation.z, Math.sin(pAngle) * (showcase ? 0.02 : 0.05), 10, dt);
+    // Absorb landings at the hips and counterbalance the frame in turns.
+    const tuck = reduced ? 0 : Math.max(0, 1-this.squash)*.95 + Math.min(this.jumpY*.06, .12);
     const crouchTilt = this.riderStance === 'moto' ? -0.18 : 0;
-    this.riderGroup.rotation.x = damp(this.riderGroup.rotation.x, dashing ? -0.14 + crouchTilt : crouchTilt, 10, dt);
+    this.riderGroup.rotation.x = damp(this.riderGroup.rotation.x, crouchTilt - tuck - (dashing ? .14 : 0), 10, dt);
 
     this._poseCyclist();
 
@@ -1613,7 +1618,7 @@ export class RiderRig {
         -this.lean * 0.55 + (reduced ? 0 : Math.sin(time * 1.4) * 0.035),
         8, dt,
       );
-      this.headGroup.rotation.z = damp(this.headGroup.rotation.z, 0, 8, dt);
+      this.headGroup.rotation.z = damp(this.headGroup.rotation.z, reduced ? 0 : -this.lean * .42, 8, dt);
     }
 
     // 快合慢开；有独立眼睑的骑手不再缩放眼球。GLB 保持原来的眨眼接口。
@@ -1628,7 +1633,7 @@ export class RiderRig {
     }
 
     // Subtle rider breathing & ear bounce
-    this.headGroup.position.y = (this.headBaseY ?? 0.78) + Math.sin(time * (fever ? 14 : 8)) * 0.025;
+    this.headGroup.position.y = (this.headBaseY ?? 0.78) - tuck*.38 + Math.sin(time * (fever ? 14 : 8)) * 0.025;
     this.ears.forEach((ear, idx) => {
       const ud = ear.userData || {};
       if (ud.heroEar) {

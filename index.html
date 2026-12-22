@@ -10,21 +10,16 @@
   <link rel="stylesheet" href="./src/ui/styles.css" />
 </head>
 <body>
-  <!-- 启动状态：3D 场景建好之前盖在最上层，建好后由 main.js 撤掉。
-       没有这层的话，WebGL 建不起来时整页只剩蓝色背景 + 0/0 的空数字，
-       用户分不清是「加载慢」还是「坏了」。失败时这里会改写成原因和修复办法。 -->
+  <!-- 首页启动进度，独立于暂时禁用交互的 ui-root。 -->
   <div id="boot-status" class="boot-status" role="status" aria-live="polite">
     <div class="boot-status-card">
-      <div class="boot-sun" aria-hidden="true"></div>
-      <p class="boot-status-title">阳光单词骑行</p>
+      <p class="boot-status-title"></p>
       <div class="boot-track" role="progressbar" aria-label="启动进度" aria-valuenow="0">
         <div class="boot-fill"></div>
       </div>
-      <div class="boot-caption">
-        <p class="boot-status-detail">正在准备骑行…</p>
-        <b id="boot-percent" aria-hidden="true">0%</b>
-      </div>
-      <button id="boot-retry" class="boot-retry" type="button">重新加载</button>
+      <b id="boot-percent" aria-hidden="true">0%</b>
+      <p class="boot-status-detail"></p>
+      <button id="boot-retry" class="boot-retry" type="button" aria-label="重新加载"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 5v6h-6M20 11a8 8 0 1 0-2 7"/></svg></button>
     </div>
   </div>
   <!-- 图标精灵表：统一矢量图标，替代各平台渲染差异很大的 emoji -->
@@ -243,6 +238,7 @@
   </svg>
 
   <canvas id="game-canvas"></canvas>
+  <img id="boot-scenery" src="./src/assets/forest-boot.webp" alt="" fetchpriority="high" />
 
   <!-- 双人对战：两块并排的 3D 画布，左右各一位玩家 -->
   <div id="duel-stage" class="duel-stage hidden" aria-hidden="true">
@@ -262,26 +258,30 @@
     <!-- 1. Home / Title Screen -->
     <section id="screen-home" class="screen active">
       <div class="home-top-bar">
-        <button id="home-mastered-pill" class="pill-badge word-bank is-clickable" type="button"
-                title="已掌握：点开查看单词与下次复习时间" aria-label="查看已掌握的单词">
-          <span class="pill-icon ic-badge mint"><svg class="ic"><use href="#ic-book-open"/></svg></span>
-          <span id="home-mastered">0</span>/<span id="home-total">0</span>
-        </button>
-        <button class="pill-badge mistake-bank is-clickable" id="home-mistake-pill" type="button"
-                title="错题本：点开查看单词与下次复习时间" aria-label="查看错题本">
-          <span class="pill-icon ic-badge coral"><svg class="ic"><use href="#ic-book-mark"/></svg></span>
-          <span id="home-mistakes">0</span>
-        </button>
-        <div class="pill-badge star-bank" title="我的星星余额">
-          <span class="pill-icon ic-badge gold"><svg class="ic"><use href="#ic-star"/></svg></span>
-          <span id="home-stars">0</span>
-        </div>
-        <button id="btn-shop" class="pill-badge shop-entry" title="星星商店：兑换明星骑手、单车与飞行伙伴" aria-label="打开星星商店">
-          <span class="pill-icon ic-badge purple"><svg class="ic"><use href="#ic-shop"/></svg></span>
-          <span class="shop-entry-name">商店</span>
-          <span id="shop-entry-dot" class="shop-entry-dot hidden" aria-hidden="true"></span>
-        </button>
         <div id="home-exam-switch" class="exam-select"></div>
+        <div class="home-stats">
+          <button id="home-mastered-pill" class="pill-badge word-bank is-clickable" type="button"
+                  title="已掌握：点开查看单词与下次复习时间" aria-label="查看已掌握的单词">
+            <span class="pill-icon ic-badge mint"><svg class="ic"><use href="#ic-book-open"/></svg></span>
+            <span id="home-mastered">0</span>/<span id="home-total">0</span>
+          </button>
+          <button class="pill-badge mistake-bank is-clickable" id="home-mistake-pill" type="button"
+                  title="错题本：点开查看单词与下次复习时间" aria-label="查看错题本">
+            <span class="pill-icon ic-badge coral"><svg class="ic"><use href="#ic-book-mark"/></svg></span>
+            <span id="home-mistakes">0</span>
+          </button>
+        </div>
+        <div class="home-wallet">
+          <div class="pill-badge star-bank" title="我的星星余额">
+            <span class="pill-icon ic-badge gold"><svg class="ic"><use href="#ic-star"/></svg></span>
+            <span id="home-stars">0</span>
+          </div>
+          <button id="btn-shop" class="pill-badge shop-entry" title="星星商店：兑换明星骑手、单车与飞行伙伴" aria-label="打开星星商店">
+            <span class="pill-icon ic-badge purple"><svg class="ic"><use href="#ic-shop"/></svg></span>
+            <span class="shop-entry-name">商店</span>
+            <span id="shop-entry-dot" class="shop-entry-dot hidden" aria-hidden="true"></span>
+          </button>
+        </div>
         <button id="btn-settings" class="icon-btn" title="设置" aria-label="设置">
           <svg class="ic"><use href="#ic-sound"/></svg>
         </button>
@@ -294,21 +294,14 @@
           </span>
         </h1>
 
-        <!-- 场景（只换 3D 皮肤，与题目无关）—— 首页只留这一组选择 -->
-        <div class="home-section">
-          <div class="home-section-title"><svg class="ic"><use href="#ic-palette"/></svg>选择骑行场景</div>
-          <div id="home-world-pills" class="world-pills" role="group" aria-label="选择骑行场景"></div>
-        </div>
-
-        <!-- 速度档：单人骑行节奏，默认 1 档慢骑。双人对战固定标准档。 -->
-        <div class="home-section home-section-speed">
-          <div class="home-section-title"><svg class="ic"><use href="#ic-bolt"/></svg>骑行速度 · 单人</div>
-          <div id="home-speed-pills" class="speed-pills" role="group" aria-label="选择单人骑行速度"></div>
-        </div>
-
         <div class="home-cta-row">
-          <!-- 三个模式并列：普通（默认、黄色）→ 挑战 → 双人。
-               普通模式排在最左，它是绝大多数学局的入口。 -->
+          <button id="btn-endless" class="btn-duel btn-endless" aria-label="挑战模式：100 题，初始 3 条命，答错扣命，在生命耗尽前走完全程">
+            <span class="btn-duel-ic"><svg class="ic"><use href="#ic-flame"/></svg></span>
+            <span class="btn-duel-text">
+              <b>挑战模式</b>
+              <small id="endless-best">100 题 · 3 条命</small>
+            </span>
+          </button>
           <button id="btn-play" class="btn-duel btn-normal" aria-label="每日复习，共 20 题">
             <span class="btn-duel-ic"><svg class="ic"><use href="#ic-flag"/></svg></span>
             <span class="btn-duel-text">
@@ -316,20 +309,33 @@
               <small>20 题 · 按记忆曲线出题</small>
             </span>
           </button>
-          <button id="btn-endless" class="btn-duel btn-endless" aria-label="挑战模式：100 题，初始 3 条命，答错扣命，在生命耗尽前走完全程">
-            <span class="btn-duel-ic"><svg class="ic"><use href="#ic-flame"/></svg></span>
-            <span class="btn-duel-text">
-              <b>挑战模式</b>
-              <small id="endless-best">100 题 · 3 条命 · 路上捡生命</small>
-            </span>
-          </button>
           <button id="btn-duel" class="btn-duel" aria-label="双人对战：30 题，左右分屏，先完成者胜">
             <span class="btn-duel-ic"><svg class="ic"><use href="#ic-rocket"/></svg></span>
             <span class="btn-duel-text">
               <b>双人对战</b>
-              <small>同题不同序 · 先完成者胜</small>
+              <small>30 题 · 同屏竞速</small>
             </span>
           </button>
+        </div>
+
+        <div class="ride-picker">
+          <button type="button" id="ride-toggle" aria-expanded="false" aria-controls="ride-options" title="切换场景和速度">
+            <svg class="ic"><use id="ride-icon"/></svg><span id="ride-scene"></span>
+            <span id="ride-pace"></span>
+            <span class="ride-change">场景与速度</span><svg class="ic"><use href="#ic-chevron-down"/></svg>
+          </button>
+          <div id="ride-options" hidden>
+            <div class="home-section">
+              <div class="home-section-title"><svg class="ic"><use href="#ic-palette"/></svg>选择骑行场景</div>
+              <div id="home-world-pills" class="world-pills" role="group" aria-label="选择骑行场景"></div>
+            </div>
+
+            <!-- 速度档：单人骑行节奏，默认 1 档慢骑。双人对战固定标准档。 -->
+            <div class="home-section home-section-speed">
+              <div class="home-section-title"><svg class="ic"><use href="#ic-bolt"/></svg>单人速度</div>
+              <div id="home-speed-pills" class="speed-pills" role="group" aria-label="选择单人骑行速度"></div>
+            </div>
+          </div>
         </div>
       </div>
     </section>

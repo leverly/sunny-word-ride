@@ -208,7 +208,27 @@ export class UIController {
   }
 
   _bindEvents() {
-    // Home: 场景 + 词库都选好后直接开始骑行
+    const picker = document.querySelector('.ride-picker');
+    const toggle = document.getElementById('ride-toggle');
+    const options = document.getElementById('ride-options');
+    const setOpen = open => {
+      options.hidden = !open;
+      toggle.setAttribute('aria-expanded', String(open));
+    };
+    toggle.addEventListener('click', () => setOpen(options.hidden));
+    document.addEventListener('pointerdown', e => {
+      if (!options.hidden && !picker.contains(e.target)) setOpen(false);
+    });
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && !options.hidden) {
+        setOpen(false);
+        toggle.focus();
+      }
+    });
+    picker.addEventListener('focusout', e => {
+      if (e.relatedTarget && !picker.contains(e.relatedTarget)) setOpen(false);
+    });
+
     document.getElementById('btn-play').addEventListener('click', () => {
       this.startSelectedRide();
     });
@@ -730,7 +750,7 @@ export class UIController {
       ? `已通关 · ${ENDLESS_QUESTIONS} 题`
       : best > 0
         ? `最远 ${best} / ${ENDLESS_QUESTIONS} 题`
-        : `${ENDLESS_QUESTIONS} 题 · 3 条命 · 路上捡生命`;
+        : `${ENDLESS_QUESTIONS} 题 · 3 条命`;
   }
 
   /**
@@ -1089,6 +1109,9 @@ export class UIController {
     if (!wrap) return;
     wrap.innerHTML = '';
     const selectedId = this.store.worldId;
+    const scene = WORLDS.find(w => w.id === selectedId) || WORLDS[0];
+    document.getElementById('ride-scene').textContent = scene.name;
+    document.getElementById('ride-icon').setAttribute('href', '#' + scene.icon);
 
     WORLDS.forEach((w) => {
       const selected = w.id === selectedId;
@@ -1111,7 +1134,9 @@ export class UIController {
         this.store.setWorldId(w.id);
         // 首页背景就是这个场景的 3D 预览：点一下立刻换肤，所见即所得
         this.world3d.setWorldTheme(w);
+        const focused = document.activeElement === btn;
         this.renderWorldPills();
+        if (focused) wrap.querySelector('.active')?.focus({ preventScroll: true });
       });
       wrap.appendChild(btn);
     });
@@ -1127,6 +1152,7 @@ export class UIController {
     if (!wrap) return;
     wrap.innerHTML = '';
     const selected = this.store.speed;
+    document.getElementById('ride-pace').textContent = SPEED_TIERS.find(t => t.id === selected)?.label || SPEED_TIERS[0].label;
 
     SPEED_TIERS.forEach((t) => {
       const active = t.id === selected;
@@ -1143,13 +1169,17 @@ export class UIController {
         this.sound.unlock();
         this.sound.playClick();
         this.store.setSpeed(t.id);
+        const focused = document.activeElement === btn;
         this.renderSpeedPills();
+        if (focused) wrap.querySelector('.active')?.focus({ preventScroll: true });
       });
       wrap.appendChild(btn);
     });
   }
 
   startSelectedRide(opts = {}) {
+    document.getElementById('ride-options').hidden = true;
+    document.getElementById('ride-toggle').setAttribute('aria-expanded', 'false');
     const w = WORLDS.find((x) => x.id === this.store.worldId) || WORLDS[0];
     this.sound.unlock();
     this.sound.playClick();
@@ -1294,7 +1324,7 @@ export class UIController {
     const custom = typeof text === 'string' && text.length > 0;
     tip.textContent = custom
       ? text
-      : '← → 换道 · 空格/上滑跳过栏与障碍 · 障碍也能换道绕开 · R 重听';
+      : '← → 换道 · 空格/上滑跳过栏与障碍 · 连吃两星展翼加分 · R 重听';
     tip.classList.remove('hidden');
     clearTimeout(this.rideTipTimer);
     // 挑战模式的提示多一句规则，多留一会儿让人读完

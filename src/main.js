@@ -49,7 +49,7 @@ function progress(value, label) {
   box.style.setProperty('--progress', value + '%');
   box.querySelector('.boot-track').setAttribute('aria-valuenow', value);
   box.querySelector('#boot-percent').textContent = value + '%';
-  box.querySelector('.boot-status-detail').textContent = label;
+  box.querySelector('.boot-track').setAttribute('aria-valuetext', value + '% ' + label);
 }
 
 async function main() {
@@ -64,7 +64,7 @@ async function main() {
   const slow = setTimeout(() => {
     const box = document.getElementById('boot-status');
     if (box && !box.classList.contains('is-error')) {
-      box.querySelector('.boot-status-detail').textContent = '准备时间较长，请稍候…';
+      box.querySelector('.boot-track').setAttribute('aria-valuetext', '准备时间较长，请稍候…');
       const retry = document.getElementById('boot-retry');
       retry.classList.add('is-shown');
       retry.onclick = () => location.reload();
@@ -443,7 +443,10 @@ async function main() {
   const boot = document.getElementById('boot-status');
   boot.classList.add('is-ready');
   document.getElementById('ui-root').inert = false;
-  setTimeout(() => boot.remove(), 260);
+  setTimeout(() => {
+    document.getElementById('boot-scenery').remove();
+    boot.remove();
+  }, 260);
 
   // Main animation loop
   let prev = performance.now();
