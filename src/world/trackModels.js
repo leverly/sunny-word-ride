@@ -126,6 +126,24 @@ function barrier() {
   const { uv, normal } = board.attributes;
   for (let i = 0; i < uv.count; i++) if (Math.abs(normal.getZ(i)) < 0.01) uv.setXY(i, 0.5, normal.getY(i) < 0 ? 0.02 : 0.98);
   part(group, board, studioMat(0xffffff, { map, roughness: 0.39 })).position.y = 1.05;
+  // A raised double chevron reads as "jump" even without the yellow stripes.
+  const ink = studioMat(0x253452, { roughness: .38 });
+  const reflector = studioMat(0xff622e, { emissive: 0xff4112, emissiveIntensity: .52 });
+  part(group, new THREE.CylinderGeometry(.394, .39, .12, 8).rotateX(Math.PI/2), ink).position.set(0, 1.05, .173);
+  part(group, new THREE.CylinderGeometry(.342, .342, .038, 8).rotateX(Math.PI/2), reflector)
+    .position.set(0, 1.05, .241);
+  const marks = [], caps = [], lights = [];
+  for (const side of [-1, 1]) {
+    for (const y of [1.0, 1.158]) {
+      marks.push(new RoundedBoxGeometry(.238, .084, .042, 1, .02)
+        .rotateZ(-side*.59).translate(side*.081, y, .27));
+    }
+    caps.push(new RoundedBoxGeometry(.31,.12,.28,1,.04).translate(.94*side, 1.4, 0));
+    lights.push(new THREE.SphereGeometry(.12,12,8).scale(1,1.32,1).translate(.94*side, 1.465, 0));
+  }
+  part(group, mergeGeometries(caps), ink);
+  part(group, mergeGeometries(lights), reflector);
+  part(group, mergeGeometries(marks), new THREE.MeshBasicMaterial({ color: 0xfffbe5 }), false);
   return group;
 }
 
@@ -167,6 +185,26 @@ function deck(ramp) {
   }), false);
   surface.rotation.x = -Math.PI / 2 + slope;
   surface.position.y = (ramp ? height / 2 : height) + 0.006;
+  // Two rails and a travelling pair of lights follow the deck's actual slope.
+  const rails = new THREE.Group();
+  rails.rotation.x = slope;
+  rails.position.y = surface.position.y;
+  group.add(rails);
+  const channels = [], bulbs = [], glints = [];
+  for (const side of [-1, 1]) {
+    const x = side * (width/2 - .085);
+    channels.push(new RoundedBoxGeometry(.18,.13,run,2,.054).translate(x,.009,0));
+    for (let i = 0; i < 7; i++) {
+      bulbs.push(new RoundedBoxGeometry(.104,.042,run*.102,1,.019)
+        .translate(x,.071,(i-3)*run*.136));
+    }
+    glints.push(new RoundedBoxGeometry(.113,.043,run*.13,2,.021).translate(x,.09,0));
+  }
+  part(rails, mergeGeometries(channels), studioMat(0x223550, { metalness:.34, roughness:.32 }), false);
+  part(rails, mergeGeometries(bulbs), new THREE.MeshBasicMaterial({color:ramp ? 0xffbe2c : 0x3deedd}), false);
+  const runner = part(rails, mergeGeometries(glints), new THREE.MeshBasicMaterial({color:0xfffee2}), false);
+  runner.name = 'runner';
+  runner.userData.travel = run*.82;
   return group;
 }
 

@@ -65,11 +65,11 @@ const THEME_ZONES = {
   forest: [
     {
       name: '松林深处', density: 1.15,
-      pools: { near: [['pine', 1.2], ['mushroom', 1]], mid: [['pine', 4], ['mushroom', 0.3]], far: [['pine', 1]] },
+      pools: { near: [['pine', 1.2], ['mushroom', 1]], mid: [['pine', 4], ['mushroomPost', .85]], far: [['pine', 1]] },
     },
     {
       name: '蘑菇草甸', density: 1.3,
-      pools: { near: [['mushroom', 3.4]], mid: [['mushroom', 1.5], ['pine', 1]], far: [['pine', 0.7]] },
+      pools: { near: [['mushroom', 3.4]], mid: [['mushroom', 1], ['pine', 1], ['mushroomPost', .95]], far: [['pine', 0.7]] },
     },
     {
       name: '小屋村', density: 1.0,
@@ -91,7 +91,7 @@ const THEME_ZONES = {
     },
     {
       name: '姜饼村', density: 0.95,
-      pools: { near: [['wrappedCandy', 1.2], ['mushroom', 1]], mid: [['cottage', 2.6]], far: [['candyTree', 0.8], ['pine', 0.4]] },
+      pools: { near: [['wrappedCandy', 1.2], ['mushroom', .7], ['mushroomPost', .3]], mid: [['cottage', 2.6]], far: [['candyTree', 0.8], ['pine', 0.4]] },
     },
     {
       name: '糖霜草甸', density: 0.85,
@@ -273,6 +273,7 @@ export class SceneryManager {
       return type;
     };
 
+    let lastPost = -Infinity;
     for (const { band, count } of PLAN) {
       const [d0, d1] = PROP_BANDS[band];
       for (let zi = 0; zi < ZONE_COUNT; zi++) {
@@ -280,8 +281,13 @@ export class SceneryManager {
         const n = Math.max(0, Math.round((count * zoneWeights[zi]) / weightSum));
         for (let i = 0; i < n; i++) {
           const u = zi * ZONE_LEN + ((i + Math.random() * 0.9) / Math.max(1, n)) * ZONE_LEN;
-          const type = pickFromPool(zone.pools[band] || zone.pools.near);
-          const prop = makeProp(type);
+          let type = pickFromPool(zone.pools[band] || zone.pools.near);
+          // Leave a stretch of open meadow between two mushroom cottages.
+          if (type === 'mushroomPost') {
+            if (u - lastPost < 28) type = 'mushroom';
+            else lastPost = u;
+          }
+          const prop = makeProp(type, band);
           if (!prop) continue;
           prop.userData.band = band;
 
@@ -417,7 +423,7 @@ export class SceneryManager {
         z + side * off.nz,
       );
       const { type, baseRot } = prop.userData;
-      const facesRoad = type === 'cottage' || type === 'windmill';
+      const facesRoad = type === 'cottage' || type === 'windmill' || type === 'mushroomPost';
       prop.rotation.y = off.yaw + (facesRoad ? -Math.sign(side) * 0.94 + .13 * Math.sin(baseRot) : baseRot);
       if (!lift && z > -100) {
         const h = prop.userData.height * prop.scale.y;

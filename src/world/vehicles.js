@@ -112,6 +112,15 @@ function makeWheel(rimColor, radius = 0.48, halfWidth = 0.095, moto = false) {
       moto ? 0.033 : 0.009, metal, 6,
     ));
   }
+  // Broken rim stripes make the rotation visible without changing tyre radius.
+  const stripe = inner + .023;
+  for (let i = 0; i < 3; i++) {
+    const arc = lathe([[stripe, -.002], [stripe + .021, 0], [stripe, .002]],
+      8, i * Math.PI * 2 / 3, .59).rotateZ(Math.PI / 2);
+    for (const side of [-1, 1]) {
+      wheel.add(new THREE.Mesh(arc.clone().translate(side * w * .65, 0, 0), metal));
+    }
+  }
   return batchParts(wheel);
 }
 
@@ -164,6 +173,87 @@ function makeThrusterCone(outerColor, innerColor, radius, len) {
   const pivot = new THREE.Group();
   pivot.add(flame);
   return pivot;
+}
+
+// Both bags ride above the rear axle, clear of the crank and the pedalling heel.
+// The trim shares a vertex-colour material so the rack and badges batch with the frame.
+function fitTouringKit(root, cfg, trim, chrome) {
+  const berry = cfg.id === 'berry';
+  const fabric = cushion(berry ? 0x943463 : 0x1160a0);
+  const flap = berry ? 0xff80ac : 0x36cbd9;
+  const strap = berry ? 0xffedad : 0xffab42;
+  const seam = berry ? 0x571b53 : 0x193851;
+  const fit = (geometry, color, x, y, z) => {
+    const mesh = new THREE.Mesh(tinted(geometry, color), trim);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = true;
+    root.add(mesh);
+    return mesh;
+  };
+  const badge = new THREE.Shape();
+  if (berry) {
+    badge.moveTo(0, -.068);
+    badge.bezierCurveTo(-.15, .035, -.044, .1, 0, .039);
+    badge.bezierCurveTo(.044, .1, .15, .035, 0, -.068);
+  } else {
+    for (let i = 0; i < 10; i++) {
+      const angle = Math.PI * i / 5, r = i % 2 ? .043 : .082;
+      const x = r * Math.sin(angle), y = r * Math.cos(angle);
+      if (i === 0) badge.moveTo(x, y);
+      else badge.lineTo(x, y);
+    }
+    badge.closePath();
+  }
+  const patch = new THREE.ExtrudeGeometry(badge, {
+    depth: .008, bevelSegments: 2, bevelThickness: .004, bevelSize: .004, curveSegments: 6,
+  });
+  for (const s of [-1, 1]) {
+    const x = s * .245;
+    root.add(bentTube([[s*.13, .48, .72], [s*.154, .86, .64],
+      [s*.145, .885, .93], [s*.12, .69, 1.15]], .017, chrome));
+    const bag = new THREE.Mesh(rounded(.216, .32, .41, .065), fabric);
+    bag.position.set(x, .765, .865);
+    bag.castShadow = true;
+    root.add(bag);
+    fit(rounded(.224, .065, .404, .03), seam, x, .64, .865);
+    fit(rounded(.235, .122, .428, .05), seam, x, .87, .865);
+    fit(rounded(.24, .124, .43, .05), flap, x, .889, .865);
+    for (const offset of [-.12, .12]) {
+      fit(rounded(.25, .183, .042, .018), strap, x, .872, .865+offset);
+      fit(rounded(.024, .052, .059, .01), seam, s*.37, .821, .865+offset);
+    }
+    fit(patch.clone().rotateY(s * Math.PI/2), berry ? 0xffb2c8 : 0xffde56, s*.357, .745, .865);
+    fit(rounded(.154, .105, .03, .015), flap, x, .737, 1.066);
+    fit(rounded(.078, .028, .018, .009), 0xfff4db, x, .752, 1.085);
+    fit(rounded(.072, .068, .027, .012), strap, x, .855, 1.077);
+  }
+  // A recessed tail lamp with a warm core and two wraparound highlights.
+  const lamp = fit(rounded(.204, .132, .094, .042), seam, 0, .764, 1.129);
+  lamp.rotation.x = -.57;
+  const lens = new THREE.Mesh(rounded(.162, .09, .048, .023), studioMat(0xe81944, {
+    emissive: 0xff1232, emissiveIntensity: .68, roughness: .18,
+  }));
+  lens.position.set(0, .79, 1.167);
+  lens.rotation.x = lamp.rotation.x;
+  root.add(lens);
+  fit(rounded(.112, .025, .012, .006), 0xffdec5, 0, .812, 1.184).rotation.x = lamp.rotation.x;
+  for (const s of [-1, 1]) {
+    fit(lathe([[.516, -.012], [.517, .012]], 24, .75, 1.52).rotateZ(Math.PI/2),
+      cfg.frame, s*.03, .48, .72);
+  }
+}
+
+// Paper vanes folded back toward the centre. A curved ridge gives each blade a lit
+// and a shaded face even as the wheel turns edge-on.
+function pinwheelBlade(color) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute([
+    0,0,0, .082,-.045,.026, .129,-.074,.004, .12,.071,-.024,
+    .082,.053,-.022, .033,.032,.012, 0,0,.027,
+  ], 3));
+  g.setIndex([0,1,2, 0,2,3, 0,3,4, 4,3,1, 4,1,5, 5,1,6]);
+  g.computeVertexNormals();
+  return tinted(g, color);
 }
 
 function buildBike(bikeCfg) {
@@ -226,16 +316,14 @@ function buildBike(bikeCfg) {
   frontSteer.add(makeTube([0.19, 0.83, 0.34], [0.24, 0.99, 0.16], 0.012, chromeMat, 6));
   const pinwheel = new THREE.Group();
   pinwheel.position.set(0.24, 0.99, 0.16);
-  const pinCols = [0xff595e, 0xffd166, 0x2ec46a, 0x38b6ff];
+  const pinCols = [0xff4d6d, 0xffd166, 0x2ec485, 0x38b6ff];
+  const paper = studioMat(0xffffff, { vertexColors: true, side: THREE.DoubleSide, roughness: .5 });
   pinCols.forEach((col, i) => {
-    const blade = new THREE.Mesh(tinted(rounded(0.076, 0.136, 0.016, 0.008), col), trimMat);
-    const a = (i * Math.PI) / 2;
-    blade.position.set(Math.cos(a) * 0.065, Math.sin(a) * 0.065, 0);
-    blade.rotation.set(0, 0, a + 0.35);
-    blade.rotateX(0.32);
+    const blade = new THREE.Mesh(pinwheelBlade(col), paper);
+    blade.rotation.z = i * Math.PI / 2;
     pinwheel.add(blade);
   });
-  pinwheel.add(new THREE.Mesh(tinted(new THREE.SphereGeometry(0.028, 8, 6), 0xffffff), trimMat));
+  pinwheel.add(new THREE.Mesh(tinted(new THREE.SphereGeometry(.035, 12, 8), 0xfff8da), trimMat));
   frontSteer.add(batchParts(pinwheel));
 
   const streamers = [];
@@ -260,12 +348,7 @@ function buildBike(bikeCfg) {
   fender.position.set(0, 0.48, 0.72);
   root.add(fender);
 
-  const tailLight = new THREE.Mesh(
-    new THREE.SphereGeometry(0.055, 10, 8),
-    new THREE.MeshBasicMaterial({ color: 0xff4d6d }),
-  );
-  tailLight.position.set(0, 0.78, 1.13);
-  root.add(tailLight);
+  fitTouringKit(root, bikeCfg, trimMat, chromeMat);
 
   root.add(makeTube([0, 0.52, 0.06], [0, 1.00, -0.62], 0.044, frameMat));
   root.add(makeTube([0, 0.96, 0.24], [0, 1.08, -0.62], 0.038, frameMat));

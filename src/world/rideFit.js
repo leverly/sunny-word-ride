@@ -94,3 +94,47 @@ export function buildCape(material, width) {
   update(0, 0.1);
   return { mesh, update };
 }
+
+// The pilot and the courier knot their neckerchief on the left. The seam stays
+// at the collar while flutter travels down the weave, with a free forked tip.
+export function buildNeckerchief(material) {
+  const rows = 18, cols = 4;
+  const geometry = new THREE.PlaneGeometry(1, 1, cols, rows);
+  const pos = geometry.attributes.position;
+  pos.setUsage(THREE.DynamicDrawUsage);
+  const color = new THREE.Color();
+  const colors = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const row = Math.floor(i / (cols + 1));
+    const trim = row === 14 || row === 15 || row === 17;
+    color.setHex(trim ? 0xffedaf : i % (cols+1) === 0 ? 0xd33634 : 0xfa5341);
+    color.toArray(colors, i * 3);
+  }
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(-.25, 0, .3), .66);
+  material.vertexColors = true;
+  material.side = THREE.DoubleSide;
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.position.set(-.13, .49, .065);
+  function update(time, wind, lean) {
+    for (let row = 0; row <= rows; row++) {
+      const t = row / rows;
+      const wave = Math.sin(time * 9 - 6*t) * wind;
+      const lift = Math.cos(time * 6 - t*5) * wind;
+      const twist = .4 + wave * .66 * t;
+      for (let col = 0; col <= cols; col++) {
+        const u = 2 * col / cols - 1;
+        const across = u * (.036 + .04 * t);
+        const tip = row === rows ? .08 * (1 - Math.abs(u)) : 0;
+        pos.setXYZ(row*(cols+1)+col,
+          -t*(.52 + .16*wave + lean*.28) + across * Math.sin(twist),
+          t*(.105*lift - .16*(1-wind) + .072*wind) + across*Math.cos(twist),
+          t*(.44 + wind*.17) + .016*u*u - tip);
+      }
+    }
+    pos.needsUpdate = true;
+    geometry.computeVertexNormals();
+  }
+  update(0, .6, 0);
+  return { mesh, update };
+}

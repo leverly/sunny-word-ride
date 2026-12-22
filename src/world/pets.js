@@ -128,7 +128,16 @@ function star(pet, cfg) {
   const sun = add(pet.root, studioMat(cfg.color, {
     roughness: 0.3, emissive: 0xffa314, emissiveIntensity: 0.25, vertexColors: true,
   }), paint(body, (x, y) => y < -0.08 ? 0xffbd83 : 0xffffff));
-  addFace(pet, sun, 0.071, 0.013, 0.036, 0x9860bc);
+  addFace(pet, sun, .075, .016, .042, 0x9860bc);
+  const depth = faceDepth(sun);
+  pet.smileEyes = add(pet.root, basic(0x432345), ...sides.map(s => {
+    const points = [-1, -.5, 0, .5, 1].map(u => {
+      const x = s*.075 + u*.032, y = .01 + (1-u*u)*.033;
+      return [x, y, depth(x, y)-.005];
+    });
+    return tube(points, .009, 8, 6);
+  }));
+  pet.smileEyes.visible = false;
 
   const crown = pivot(pet.root, 0, 0.27, 0);
   crown.rotation.z = -0.12;
@@ -143,6 +152,11 @@ function star(pet, cfg) {
   band.computeVertexNormals();
   add(crown, studioMat(0xffbc39, { metalness: 0.5, roughness: 0.26 }), band);
   add(crown, studioMat(0xf64173, { roughness: 0.2 }), oval(0.021, 0.026, 0.015, 0, 0.01, -0.077));
+  const gold = studioMat(0xffd054, { roughness: .26, metalness: .3, emissive: 0xffab0d, emissiveIntensity: .18 });
+  add(crown, gold, new THREE.TorusGeometry(.077, .011, 6, 24).rotateX(Math.PI/2).translate(0,-.015,0),
+    ...Array.from({ length: 6 }, (_,i) => oval(.015,.015,.015,
+      Math.sin(i*Math.PI/3)*.087, .094, Math.cos(i*Math.PI/3)*.087, 8)));
+  pet.root.scale.setScalar(1.1);
   const dust = pivot(pet.root, 0, 0, 0);
   [0xfff9de, 0x72efdd, 0xff85b3].forEach((color, i) => {
     const a = tau * i / 3;

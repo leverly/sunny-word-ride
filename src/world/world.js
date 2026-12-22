@@ -1,3 +1,4 @@
+import { RainbowTrail } from './rainbowTrail.js';
 import { StarFlight } from './starFlight.js';
 import * as THREE from 'three';
 import { RiderRig } from './rider.js';
@@ -61,6 +62,7 @@ export class World3D {
     this.scene.add(this.rider.group);
 
     this.flight = new StarFlight();
+    this.trail = new RainbowTrail(this.rider.group);
     this.extras = new TrackExtras(this.scene, () => this.curveTravel);
     this.vfx = new VfxSystem(this.scene);
     this.gates = [];
@@ -259,6 +261,7 @@ export class World3D {
     this.gates = [];
     this.extras.clear();
     this.flight.reset();
+    this.trail.reset();
     this.vfx.clearItemThrows?.();
   }
 
@@ -360,6 +363,9 @@ export class World3D {
 
     this.rider.update(dt, time, {
       speed: visualSpeed,
+      rearView: this.mode === 'home' || (isRide && !countdown && !this.heroSweepTimer && this.camFrontBlend < .45),
+      cruising: isRide,
+      wingsOpen: this.flight.left > .25,
       lateralVel: totalVel,
       fever: fever || dashing,
       showcase: isGarage,
@@ -405,7 +411,12 @@ export class World3D {
       );
     }
 
-    this.vfx.update(dt, Math.max(visualSpeed, 6), this.riderX, this.rider.jumpY, fever || dashing);
+    this.vfx.update(dt, Math.max(visualSpeed, 6));
+    if (isRide && !motionReduced && !inspect && !countdown) {
+      this.trail.update(dt, this.rider, visualSpeed, fever || dashing);
+    } else {
+      this.trail.reset();
+    }
 
     // Camera positioning per mode
     //
@@ -494,7 +505,8 @@ export class World3D {
       const rideX = this.rider.group.position.x;
       const rideZ = this.rider.group.position.z;
       const localX = (this.camX - this.riderX + sx) * frameZoom;
-      const localZ = (5.85 + ins * back) * frameZoom;
+      // Leave the rear tyre and panniers inside the frame at cruising speed.
+      const localZ = (6.18 + ins * (back - .33)) * frameZoom;
       const rearPosX = rideX + localX * cosY + localZ * sinY;
       const rearPosY = (this.camY + ins * lift + sy) * frameZoom;
       const rearPosZ = rideZ - localX * sinY + localZ * cosY;

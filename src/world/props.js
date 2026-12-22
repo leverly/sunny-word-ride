@@ -212,6 +212,11 @@ function bakeStatic(group) {
 
   doomed.forEach((o) => o.parent && o.parent.remove(o));
 
+  // Door and window pivots are construction guides only after their meshes are baked.
+  for (const child of [...group.children]) {
+    if (child.isGroup && !dynamic.has(child) && !child.children.length) group.remove(child);
+  }
+
   buckets.forEach((b) => {
     const merged = b.geos.length === 1 ? b.geos[0] : mergeGeometries(b.geos, false);
     b.geos.forEach((g2) => { if (g2 !== merged) g2.dispose(); });
@@ -243,9 +248,26 @@ function mergedToonMat(emissive = 0x000000, ei = 0) {
 // 松树（森林 / 星空雪松）
 // 变体：纤细 slim、标准 full、矮胖 stout
 // ────────────────────────────────────────────────────────────────
-function pineTier(snowy, col) {
-  return keyed(`pine:${snowy}:${col}`, () => {
-    // 每两个顶点是一枝：枝尖向下，枝谷向上收进树心。逐层旋转让枝隙错开。
+function pineTier(snowy, col, distant) {
+  return keyed(`pine:${snowy}:${col}:${distant}`, () => {
+    if (!snowy) {
+      // Scalloped boughs with curled tips, a dark underside and lime-green new growth.
+      const needles = (r, y, spread, tint) => a => {
+        const tip = .5 + .5*Math.cos(6*a);
+        const twist = .04 * Math.sin(3*a + .5);
+        return [r + spread*(tip-.5) + twist*r, y + twist - .7*spread*tip,
+          darken(tint, .76 + tip*.32), .1*y];
+      };
+      if (distant) return profile(12, [
+        [0,.01,0x0a4a47], needles(.9,.15,.18,darken(col,.8)),
+        needles(.55,.58,.09,col), [0,1.09,col],
+      ]);
+      return profile(18, [
+        [0, .01, 0x0a4a47], needles(.76,.053,.18,darken(col,.46)),
+        needles(.91,.15,.21,darken(col,.84)), needles(.895,.235,.20,darken(col,1.2)),
+        needles(.59,.52,.105,col), needles(.3,.8,.05,darken(col,.83)), [0,1.09,col],
+      ]);
+    }
     const bough = (radius, y, depth, drop, tint) => (a, i) => {
       const tip = i % 2 === 0;
       const wave = Math.sin(3 * a + 0.5);
@@ -256,20 +278,16 @@ function pineTier(snowy, col) {
       [0, -0.04, darken(col, 0.38)],
       bough(1, 0.1, 0.31, 0.19, darken(col, 0.75)),
     ];
-    if (snowy) {
-      // 连成一片的雪檐翻卷包住枝头，下面留一条可辨认的深色针叶带。
-      rings.push(bough(0.85, 0.2, 0.22, 0.14, col),
-        bough(0.93, 0.21, 0.24, 0.14, 0xa4d9ed),
-        bough(0.88, 0.3, 0.22, 0.14, 0xf5fcff),
-        bough(0.54, 0.48, 0.09, 0.04, 0xffffff), [0, 1, 0xd9ecff]);
-    } else {
-      rings.push(bough(0.60, 0.36, 0.14, 0.08, col), [0, 1, darken(col, 0.62)]);
-    }
+    // 连成一片的雪檐翻卷包住枝头，下面留一条可辨认的深色针叶带。
+    rings.push(bough(0.85, 0.2, 0.22, 0.14, col),
+      bough(0.93, 0.21, 0.24, 0.14, 0xa4d9ed),
+      bough(0.88, 0.3, 0.22, 0.14, 0xf5fcff),
+      bough(0.54, 0.48, 0.09, 0.04, 0xffffff), [0, 1, 0xd9ecff]);
     return profile(16, rings);
   });
 }
 
-function makePine(snowy) {
+function makePine(snowy, distant = false) {
   const variant = pick(snowy ? ['slim', 'full', 'full'] : ['slim', 'full', 'full', 'stout']);
   const slim = variant === 'slim';
   const stout = variant === 'stout';
@@ -301,7 +319,7 @@ function makePine(snowy) {
     const h = tierH * (1 - t * 0.14);
     const y = y0 + i * tierH * 0.8;
     const col = cols[Math.min(i, cols.length - 1)];
-    add(g, pineTier(snowy, col), painted(), [0, y, 0], [0, i * 1.17, 0], [r, h, r]);
+    add(g, pineTier(snowy, col, distant), painted(), [0, y, 0], [0, i * 1.17, 0], [r, h, r]);
     apex = y + h;
   }
 
@@ -310,8 +328,13 @@ function makePine(snowy) {
     add(g, sph(0.13, 8, 6), M(0xdcf6ff, { emissive: 0x8fe6ff, ei: 0.6 }), [0, apex + 0.34, 0]);
     apex += 0.55;
   } else {
-    // 树顶红果：森林主题的一个小记忆点
-    add(g, sph(0.15, 8, 6), M(0xe0413f), [0, apex + 0.06, 0]);
+    // Keep ground details on the two closest rows only.
+    if (!distant) for (const side of [-1, 1]) {
+      add(g, sph(1, 6, 4), M(side > 0 ? 0x55b444 : 0x87ce45),
+        [side*trunkR*1.76,.1,.17], [0,0,side*.23], [.46,.32,.41]);
+      add(g, sph(1, 6, 4), M(0xb55d2e),
+        [side*baseR*.45,y0+.005,baseR*.49], [0,0,side*.16], [.097,.165,.097]);
+    }
     apex += 0.28;
   }
 
@@ -322,6 +345,71 @@ function makePine(snowy) {
 // ────────────────────────────────────────────────────────────────
 // 蘑菇：伞面压扁 + 菌褶 + 丛生小蘑菇
 // ────────────────────────────────────────────────────────────────
+// Roadside mushroom post office. Local +Z is the door, as on the timber cottages.
+function mushroomPost() {
+  const g = new THREE.Group();
+  const paint = pick([0xeb5059, 0xde4468, 0xe96136]);
+  const timber = M(0x784130);
+  const cream = M(0xffefb2);
+  const teal = M(0x138891);
+  const roof = keyed(`post-roof:${paint}`, () => {
+    const brim = (radius, y, tint) => a => [radius, y + .07*Math.sin(5*a), tint];
+    return profile(24, [
+      [0, -.28, 0x8a4229], [.95,-.25,0xefae63], brim(1.52,-.17,0xffebbc),
+      brim(1.65,-.04,0xffce94), brim(1.67,.06,darken(paint,.65)),
+      ...[1.35,1.1,.85,.6,.34].map(t => [1.66*Math.sin(t), 1.27*Math.cos(t), paint]),
+      [0,1.27,darken(paint,1.23)],
+    ]);
+  });
+  add(g, keyed('post-walls', () => profile(18, [
+    [0,0,0xb66037], [1.04,0,0xa55735], [1.09,.21,0xe59255],
+    [1.04,.25,0xffcd88], [.94,1.1,0xffefb3], [.93,1.67,0xffdb94], [1.08,1.92,0xb75730],
+  ])), painted());
+  add(g, roof, painted(), [0,2.09,0]);
+  for (let i = 0; i < 12; i++) {
+    const a = i*2.4, t = .32 + .91*Math.sqrt(i/12);
+    const dx = Math.sin(a)*Math.sin(t), dz = Math.cos(a)*Math.sin(t);
+    const r = i % 3 === 0 ? .198 : .128;
+    const dot = add(g, sph(1,8,5), cream, [dx*1.63,2.09+Math.cos(t)*1.25,dz*1.63],
+      [0,0,0], [r,.055,r]);
+    dot.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),
+      new THREE.Vector3(dx,Math.cos(t)*1.31,dz).normalize());
+  }
+  // The walls bulge at the foundation. Place all door pieces beyond that lip.
+  const door = new THREE.Group();
+  door.position.z = .045;
+  g.add(door);
+  add(door, box(.81,.96,.15), timber, [0,.5,.975]);
+  add(door, cyl(.406,.406,.15,20), timber, [0,.98,.975], [Math.PI/2,0,0]);
+  add(door, box(.66,.96,.09), teal, [0,.5,1.025]);
+  add(door, cyl(.33,.33,.09,20), teal, [0,.98,1.025], [Math.PI/2,0,0]);
+  add(door, torus(.145,.035,16), cream, [0,1,1.078]);
+  add(door, cyl(.133,.133,.035,14), M(0xffbb31), [0,1,1.072], [Math.PI/2,0,0]);
+  add(door, sph(.052,8,6), cream, [.21,.56,1.1]);
+  add(door, box(1.06,.15,.46), timber, [0,.08,1.19]);
+  for (const s of [-1,1]) {
+    const window = new THREE.Group();
+    g.add(window);
+    window.rotation.y = s * 1.18;
+    add(window, torus(.295,.065,16), timber,[0,1.04,.94]);
+    add(window, cyl(.29,.29,.07,14), M(0xffb73e), [0,1.04,.93], [Math.PI/2,0,0]);
+    add(window, box(.55,.05,.04), cream,[0,1.04,.99]);
+    add(window, box(.05,.55,.04), cream,[0,1.04,.99]);
+    add(window, box(.82,.14,.24), teal,[0,.65,.98]);
+    for (let i=-1;i<=1;i++) {
+      add(window, sph(.13,7,5), M(0x4baf53), [i*.22,.76,1.04]);
+      add(window, sph(.082,7,5), i ? cream : M(0xff6385), [i*.23,.83,1.13]);
+    }
+  }
+  // Two leaves sprout from the cap and lean toward the road.
+  for (const s of [-1,1]) {
+    add(g, sph(1,10,6), M(s>0 ? 0x8bcf45 : 0x37b363), [s*.21,3.47,0],
+      [.2,0,-s*.98],[.17,.38,.09]);
+  }
+  g.userData.height = 3.77;
+  return g;
+}
+
 function makeMushroom() {
   const g = new THREE.Group();
   const capCol = pick([0xff4d6d, 0xff8a3d, 0xf4468f, 0x7c5cff]);
@@ -747,12 +835,16 @@ function makePlanet() {
 // ────────────────────────────────────────────────────────────────
 export const PROP_TYPES = {
   pine: {
-    build: () => makePine(false),
+    build: band => makePine(false, band === 'far'),
     size: { near: [2.6, 3.8], mid: [4.8, 6.8], far: [6.5, 9.4] },
   },
   pineSnow: {
     build: () => makePine(true),
     size: { near: [2.8, 4.0], mid: [5.0, 7.0], far: [6.8, 9.6] },
+  },
+  mushroomPost: {
+    build: mushroomPost,
+    size: { near: [2.9, 3.4], mid: [3.7, 4.6] },
   },
   mushroom: {
     build: makeMushroom,
@@ -798,10 +890,10 @@ export const PROP_TYPES = {
  * 风景分段（scenery.js 的 THEME_ZONES）需要「这一段路只放小屋、下一段只放蘑菇」，
  * 所以类型由调用方决定，这里只负责把模型造好。
  */
-export function makeProp(type) {
+export function makeProp(type, band) {
   const spec = PROP_TYPES[type];
   if (!spec) return null;
-  const group = spec.build();
+  const group = spec.build(band);
   group.userData.type = type;
   group.userData.height = group.userData.height || 1;
   group.userData.airborne = !!spec.airborne;

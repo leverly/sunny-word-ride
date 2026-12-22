@@ -12,7 +12,7 @@ import { buildPet as buildPalPet } from './pets.js';
 import { buildVehicle } from './vehicles.js';
 import { createRiderModel, isRiderReady } from './ember.js';
 import { getWeaveBumpTex, studioMat } from './surfaces.js';
-import { bindGrip, buildCape, buildCyclingLeg } from './rideFit.js';
+import { bindGrip, buildCape, buildCyclingLeg, buildNeckerchief } from './rideFit.js';
 import { buildHeroFlair, updateHeroFlair, getUltPose, getGlowTexture } from './heroFx.js';
 
 /**
@@ -1096,6 +1096,16 @@ export class RiderRig {
     // 从背后看尤其像插了一根棍子。
     this.scarfSegs = [];
     this.cape = null;
+    this.neckerchief = null;
+    if (model && (riderCfg.id === 'ember' || riderCfg.id === 'lumi')) {
+      this.neckerchief = buildNeckerchief(studioMat(0xffffff, {
+        roughness: .74, bumpMap: getWeaveBumpTex(), bumpScale: .003,
+      }));
+      this.riderGroup.add(this.neckerchief.mesh);
+      const knot = new THREE.Mesh(new THREE.SphereGeometry(.069, 12, 8), studioMat(0xda3c35));
+      knot.position.copy(this.neckerchief.mesh.position);
+      this.riderGroup.add(knot);
+    }
     if (isHero && h.cape != null) {
       const ice = riderCfg.id === 'elsa';
       const fabric = studioMat(h.cape, { roughness: 0.57, bumpMap: getWeaveBumpTex() });
@@ -1321,6 +1331,9 @@ export class RiderRig {
 
     // Companion Pet
     this.pet = buildPet(petCfg);
+    this.petFacing = null;
+    this.petLift = 0;
+    this.petTuck = 0;
     this.petAnchor.add(this.pet.root);
     this.petAnchor.position.set(1.05, 1.85, 0.15);
 
@@ -1453,6 +1466,7 @@ export class RiderRig {
   }
 
   update(dt, time, {
+    rearView = false, wingsOpen = false, cruising = false,
     speed = 16, lateralVel = 0, fever = false, showcase = false, dashing = false, reduced = false,
   }) {
     // Jump physics
@@ -1547,7 +1561,14 @@ export class RiderRig {
     // Interpolate across the 2π seam without unwinding the entire stunt on landing.
     const pitch = this.bikeBody.rotation.x;
     const wrapped = Math.atan2(Math.sin(pitch), Math.cos(pitch));
-    this.bikeBody.rotation.x = this.flipAngle > 0 && !reduced ? -this.flipAngle : damp(wrapped, basePitch, 12, dt);
+    // Spin around the frame, not the tyre contact point. A smooth start and
+    // finish keep the rider and the bike together without changing collisions.
+    const turn = !reduced && this.flipAngle > 0
+      ? THREE.MathUtils.smoothstep(this.flipAngle, 0, Math.PI * 2) * Math.PI * 2 : 0;
+    this.bikeBody.rotation.x = turn ? -turn : damp(wrapped, basePitch, 12, dt);
+    const pivot = .85;
+    this.bikeBody.position.y += pivot * (1 - Math.cos(turn));
+    this.bikeBody.position.z = pivot * Math.sin(turn);
     if (this.frontSteer) {
       this.frontSteer.rotation.y = -this.lean * 0.7;
     }
@@ -1673,6 +1694,10 @@ export class RiderRig {
     const ultWind = this.ultTimer > 0 ? 0.2 : 0;
     const windAmp = (fever ? 0.34 : 0.18) + ultWind;
     const windFreq = fever ? 18 : 11;
+    if (this.neckerchief) {
+      const wind = Math.min(1, .18 + speed*.038 + ultWind + (fever ? .32 : 0));
+      this.neckerchief.update(reduced ? 0 : time, wind, this.lean);
+    }
     if (this.cape) {
       const wind = Math.min(1, speed * 0.025 + ultWind + (fever ? 0.25 : 0.08));
       this.cape.update(reduced ? 0 : time, wind);
@@ -1697,8 +1722,10 @@ export class RiderRig {
     }
 
     // Companion pet lively flight AI & emotional reactions!
-    let petX = 1.06 + Math.sin(time * 2.1) * 0.18;
-    let petY = 1.90 + this.jumpY * 0.68 + Math.sin(time * 4.2) * 0.16;
+    // Fly beside the shoulder on the approach, below the line of sight to pickups.
+    this.petTuck = damp(this.petTuck, cruising && rearView && !wingsOpen ? 1 : 0, 9, dt);
+    let petX = 1.06 - .21*this.petTuck + Math.sin(time * 2.1) * (.18 - .10*this.petTuck);
+    let petY = 1.90 - .44*this.petTuck + this.jumpY * .68 + Math.sin(time * 4.2) * .14;
     let petZ = 0.08 + Math.cos(time * 2.1) * 0.16;
     let petFlipX = 0;
 
@@ -1737,18 +1764,31 @@ export class RiderRig {
     } else if (this.petCastRing) {
       this.petCastRing.visible = false;
     }
-    this.petAnchor.position.set(petX, petY, petZ);
+    // Lift clear of the unfolding wing. Stay close to the rider's lane at a question.
+    // Take the outside line while the bike is airborne, before the wingtip opens.
+    this.petLift = damp(this.petLift, wingsOpen ? 1 : 0, wingsOpen ? 16 : 10, dt);
+    this.petAnchor.position.set(petX + (.4 + Math.min(.34, this.jumpY*.13))*this.petLift,
+      petY + .77*this.petLift, petZ);
 
-    // 全部伴飞宠物面朝前方伴飞 + 偶发好奇歪头看骑手（不再像贴纸一样机械自转！）
-    const glance = Math.sin(time * 0.9) > 0.72 ? 0.42 : 0;
-    this.pet.root.rotation.y = damp(this.pet.root.rotation.y, Math.sin(time * (fever ? 3.2 : 1.7)) * 0.24 + glance, 6, dt);
-    this.pet.root.rotation.z = damp(this.pet.root.rotation.z, this.lean * 0.7 + Math.sin(time * 2.4) * 0.08, 8, dt);
-    this.pet.root.rotation.x = petFlipX || (dashing ? -0.22 : Math.sin(time * 3.1) * 0.06);
+    // Flat companions travel facing the player. Streamlined pets only turn to
+    // celebrate, then face down the track again. Respect the garage and front camera.
+    const facePlayer = rearView && !this.petCastTimer && (this.pet.id === 'star' ||
+      this.pet.id === 'cloud' || this.pet.id === 'robo' || wingsOpen || this.wobbleTimer > 0);
+    const glance = reduced ? 0 : THREE.MathUtils.smoothstep(Math.sin(time*.9), .54, 1);
+    const yaw = facePlayer ? Math.PI - .24 - glance*.47 : .4*glance;
+    this.petFacing = reduced || this.petFacing == null ? yaw : damp(this.petFacing, yaw, 7, dt);
+    this.pet.root.rotation.y = this.petFacing + (reduced ? 0 : Math.sin(time * 1.7) * .12);
+    this.pet.root.rotation.z = damp(this.pet.root.rotation.z,
+      this.lean * .7 + (reduced ? 0 : Math.sin(time*2.4)*.1 + glance*.16), 8, dt);
+    this.pet.root.rotation.x = petFlipX || (facePlayer ? -.16 : dashing ? -.22 : Math.sin(time*3.1)*.06);
 
-    if (this.pet.blinkEyes) {
-      const phase = time % 3.7;
-      const open = !reduced && phase < 0.14 ? 1 - 0.92 * Math.sin(phase / 0.14 * Math.PI) : 1;
-      for (const eye of this.pet.blinkEyes) eye.scale.y = open;
+    const phase = time % 3.7;
+    const blink = !reduced && phase < .14 ? .92*Math.sin(phase/.14*Math.PI) : 0;
+    const happy = this.pet.smileEyes && (wingsOpen || this.petSpinTimer > 0);
+    if (this.pet.smileEyes) this.pet.smileEyes.visible = happy;
+    for (const eye of this.pet.blinkEyes ?? []) {
+      eye.visible = !happy;
+      eye.scale.y = 1 - blink;
     }
     if (this.pet.tail) {
       this.pet.tail.rotation.y = Math.sin(time * (fever ? 11 : 6.2)) * 0.38;

@@ -773,18 +773,26 @@ export class TrackExtras {
     });
   }
 
+  _advanceDeck(deck, dz, travel, phase) {
+    deck.z += dz;
+    const off = getCurveOffset(deck.z, travel);
+    deck.mesh.position.set(off.x + deck.baseX * off.nx, off.y, deck.z + deck.baseX * off.nz);
+    deck.mesh.rotation.y = off.yaw;
+    deck.runner.position.z = (.5 - phase) * deck.runner.userData.travel;
+  }
+
   spawnRamp(laneIdx, z) {
     const group = trackModel('ramp');
     this._place(group, LANE_X[laneIdx], 0, z);
     this.scene.add(group);
-    this.ramps.push({ mesh: group, laneIdx, baseX: LANE_X[laneIdx], z, triggered: false });
+    this.ramps.push({ mesh: group, runner: group.getObjectByName('runner'), laneIdx, baseX: LANE_X[laneIdx], z, triggered: false });
   }
 
   spawnBoostPad(laneIdx, z) {
     const group = trackModel('boost');
     this._place(group, LANE_X[laneIdx], 0, z);
     this.scene.add(group);
-    this.boostPads.push({ mesh: group, laneIdx, baseX: LANE_X[laneIdx], z, triggered: false });
+    this.boostPads.push({ mesh: group, runner: group.getObjectByName('runner'), laneIdx, baseX: LANE_X[laneIdx], z, triggered: false });
   }
 
   spawnCone(laneIdx, z) {
@@ -903,10 +911,10 @@ export class TrackExtras {
       const off = getCurveOffset(h.z, travel);
       h.mesh.position.set(
         off.x + h.x * off.nx,
-        h.y + off.y + Math.sin(time * 4 + i) * 0.2,
+        h.y + off.y + (opts.reduced ? 0 : Math.sin(time * 4 + i) * .16),
         h.z + h.x * off.nz,
       );
-      h.mesh.rotation.y = time * 2.4 + i * 0.4;
+      h.mesh.rotation.y = off.yaw + (opts.reduced ? 0 : Math.sin(time*2.4 + i*.4)*.64);
 
       if (!h.collected && Math.abs(h.z) < 1.9 && Math.abs(h.x - riderX) < 1.55 && Math.abs(h.y - (riderY + 0.9)) < 2.4) {
         h.collected = true;
@@ -986,10 +994,7 @@ export class TrackExtras {
     // 2. Jump Ramps
     for (let i = this.ramps.length - 1; i >= 0; i--) {
       const r = this.ramps[i];
-      r.z += dz;
-      const off = getCurveOffset(r.z, travel);
-      r.mesh.position.set(off.x + r.baseX * off.nx, off.y, r.z + r.baseX * off.nz);
-      r.mesh.rotation.y = off.yaw;
+      this._advanceDeck(r, dz, travel, opts.reduced ? .5 : (time * 1.4) % 1);
 
       if (!r.triggered && Math.abs(r.z) < 1.6 && Math.abs(r.baseX - riderX) < 1.35 && riderY < 0.7) {
         r.triggered = true;
@@ -1004,10 +1009,7 @@ export class TrackExtras {
     // 4. Glowing Boost Pads
     for (let i = this.boostPads.length - 1; i >= 0; i--) {
       const b = this.boostPads[i];
-      b.z += dz;
-      const off = getCurveOffset(b.z, travel);
-      b.mesh.position.set(off.x + b.baseX * off.nx, off.y, b.z + b.baseX * off.nz);
-      b.mesh.rotation.y = off.yaw;
+      this._advanceDeck(b, dz, travel, opts.reduced ? .5 : (time * 1.4) % 1);
 
       if (!b.triggered && Math.abs(b.z) < 2.1 && Math.abs(b.baseX - riderX) < 1.35 && riderY < 0.6) {
         b.triggered = true;
@@ -1085,7 +1087,7 @@ export class TrackExtras {
   }
 }
 
-// ── 3D Confetti Bursts & Rainbow Fever Trail ──
+// ── 3D Confetti Bursts ──
 // 绝招粒子上限按星级给：数值只影响「排面」，不参与速度/星星/容错。
 const MINI_COUNTS = [10, 15, 20, 27, 34];
 const ULT_COUNTS = [28, 42, 58, 80, 100];
@@ -1101,24 +1103,7 @@ export class VfxSystem {
     this.pillarGeo = new THREE.CylinderGeometry(1, 1, 1, 14, 1, true);
     this.pillarGeo.translate(0, 0.5, 0);
 
-    this.trailSegs = [];
     this.itemThrows = [];
-    const trailCols = [0xff595e, 0xff9f1c, 0xffd166, 0x2ec46a, 0x38b6ff, 0x9b5de5];
-    for (let i = 0; i < 18; i++) {
-      const m = new THREE.Mesh(
-        new THREE.BoxGeometry(0.52, 0.08, 0.75),
-        new THREE.MeshBasicMaterial({
-          color: trailCols[i % trailCols.length],
-          transparent: true,
-          opacity: 0.75,
-        }),
-      );
-      m.visible = false;
-      scene.add(m);
-      this.trailSegs.push({ mesh: m, age: 99 });
-    }
-    this.trailCursor = 0;
-    this.trailTimer = 0;
   }
 
   /**
@@ -1722,7 +1707,7 @@ export class VfxSystem {
     });
   }
 
-  update(dt, speed, riderX, riderY, fever) {
+  update(dt, speed) {
     for (let i = this.itemThrows.length - 1; i >= 0; i--) {
       const shot = this.itemThrows[i];
       shot.t += dt;
@@ -1821,29 +1806,6 @@ export class VfxSystem {
         o.mesh.position.x += o.driftX * dt;
         o.mesh.rotation.z += dt * 0.16;
         o.mesh.material.opacity = o.opacity * Math.sin(Math.PI * Math.min(1, k));
-      }
-    }
-
-    this.trailTimer += dt;
-    if ((fever || riderY > 0.35) && this.trailTimer > 0.032) {
-      this.trailTimer = 0;
-      const seg = this.trailSegs[this.trailCursor];
-      this.trailCursor = (this.trailCursor + 1) % this.trailSegs.length;
-      seg.mesh.position.set(riderX, Math.max(0.15, riderY + 0.28), 0.9);
-      seg.mesh.visible = true;
-      seg.age = 0;
-    }
-
-    for (const seg of this.trailSegs) {
-      if (!seg.mesh.visible) continue;
-      seg.age += dt;
-      seg.mesh.position.z += speed * dt;
-      const t = 1 - seg.age / 0.55;
-      if (t <= 0 || seg.mesh.position.z > 3.8) {
-        seg.mesh.visible = false;
-      } else {
-        seg.mesh.scale.set(t * 1.1, 1, 1);
-        seg.mesh.material.opacity = t * 0.8;
       }
     }
   }

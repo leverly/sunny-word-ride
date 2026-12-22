@@ -379,10 +379,10 @@ export function updateHeroFlair(flair, dt, time, opts = {}) {
       * (1 + (fever ? 0.14 : 0) + pulse * 0.75);
     // 光晕只比亮片大 2 倍左右。之前乘了 1.9 再乘 1.9，
     // 6 颗叠在一起就是直径 2.7 个世界单位的白球（整个角色被吃掉）。
-    const gs = sc * (1.5 + pulse * 0.5);
+    const gs = sc * (1.05 + pulse * .65);
     sp.glow.scale.set(gs, gs, 1);
-    sp.shard.scale.setScalar(sc * 0.32);
-    sp.glow.material.opacity = 0.22 + (reduced ? 0 : Math.sin(a * 3.2) * 0.08) + pulse * 0.2;
+    sp.shard.scale.setScalar(sc * (.20 + pulse*.12));
+    sp.glow.material.opacity = .115 + (reduced ? 0 : Math.sin(a * 3.2) * .045) + pulse * .24;
     sp.shard.material.opacity = 0.7 + pulse * 0.3;
   }
 
