@@ -91,7 +91,7 @@ function defaultState() {
       EXAM_IDS.map((exam) => [exam, { questions: 0, correct: 0 }])
     ),
     // 个人排行榜：按考试各一张榜，每局结束记一条 { at, timeMs, correct, total, stars, worldId, bankId }
-    //   本局成绩 = 完成整局的耗时 timeMs，越短越强，排名按它从小到大算
+    //   按首答正确数排名，同分时耗时较短者优先
     //   stars 是本局路上捡到的星星数（只做货币，不参与排名）
     runsByExam: Object.fromEntries(EXAM_IDS.map((exam) => [exam, []])),
     // 当前词库：examId 决定用哪套词（每套考试一本词库，不再分档）
@@ -378,6 +378,15 @@ export class GameStore {
   get worldId() { return this.data.worldId; }
 
   // ── 词库：考试（KET / PET） ─────────────────────────────────
+  get dailyDone() {
+    return this.data.dailyByExam?.[this.examId] === new Date().toDateString();
+  }
+
+  completeDaily() {
+    this.data.dailyByExam = { ...this.data.dailyByExam, [this.examId]: new Date().toDateString() };
+    this.save();
+  }
+
   get examId() { return this.data.examId; }
 
   get currentExam() { return getExamById(this.data.examId); }
@@ -474,34 +483,45 @@ export class GameStore {
    * @param {string} wordId 单词 id
    * @param {boolean} correct 是否答对
    */
-  recordWordResult(wordId, correct) {
+  recordWordResult(wordId, correct, mode = 'word_zh', { practice = false } = {}) {
     const now = Date.now();
-    const prev = this.data.wordSched[wordId] || { box: 0, due: 0, seen: 0, right: 0, wrong: 0, last: 0 };
-
-    const next = { ...prev, seen: prev.seen + 1, last: now };
-
-    if (correct) {
-      next.right = prev.right + 1;
-      next.box = Math.min(GameStore.BOX_INTERVALS.length - 1, prev.box + 1);
-      // 错题本：连续答对 2 次才移出
-      if (this.data.mistakes[wordId]) {
-        const streak = (this.data.mistakes[wordId].streak || 0) + 1;
-        if (streak >= 2) delete this.data.mistakes[wordId];
-        else this.data.mistakes[wordId] = { streak, at: now };
+    const prev = this.getSched(wordId) || { box: 0, seen: 0, right: 0, wrong: 0 };
+    const next = { ...prev, seen: prev.seen + 1, last: now, skills: { ...prev.skills } };
+    const skill = { right: 0, wrong: 0, verified: 0, ...next.skills[mode] };
+    next.skills[mode] = skill;
+    const key = correct ? 'right' : 'wrong';
+    next[key]++;
+    skill[key]++;
+    const old = this.data.mistakes[wordId];
+    // 旧存档只有一个连对计数，按看词识义继续复习。
+    const pending = { ...(old?.pending ?? (old ? { word_zh: old.streak || 0 } : {})) };
+    if (!correct) {
+      pending[mode] = 0;
+      skill.verified = 0;
+      next.box = 0;
+      next.due = now + 600000;
+      this.data.mistakes[wordId] = { pending, at: now };
+    } else if (!practice && !(prev.due > now) && (!old || mode in pending)) {
+      skill.verified++;
+      skill.lastVerified = now;
+      if (old) {
+        if (++pending[mode] >= 2) delete pending[mode];
+        if (Object.keys(pending).length) this.data.mistakes[wordId] = { pending, at: now };
+        else delete this.data.mistakes[wordId];
       }
+      next.box = Math.min(GameStore.BOX_INTERVALS.length - 1, prev.box + 1);
+      const days = this.isMistake(wordId) ? 1 : GameStore.BOX_INTERVALS[next.box];
+      next.due = now + days * 86400000;
     } else {
-      next.wrong = prev.wrong + 1;
-      next.box = 0; // 答错回到最短间隔
-      // 进错题本（记录连对计数用于出本）
-      this.data.mistakes[wordId] = { streak: 0, at: now };
+      next.practiceRight = (prev.practiceRight || 0) + 1;
     }
-
-    const days = GameStore.BOX_INTERVALS[next.box];
-    // 盒 0 用「马上再来」的短间隔（10 分钟），避免同局重复刷同一个词
-    next.due = now + (days === 0 ? 10 * 60 * 1000 : days * 24 * 60 * 60 * 1000);
-
     this.data.wordSched[wordId] = next;
     this.save();
+  }
+
+  pendingModes(wordId) {
+    const m = this.data.mistakes[wordId];
+    return m ? Object.keys(m.pending || { word_zh: 0 }) : [];
   }
 
   /** 兼容旧接口：把盒子映射成 0..3 的熟练度（用于星级显示） */
@@ -564,7 +584,8 @@ export class GameStore {
         wrong: Number(sc?.wrong) || 0,
         last: Number(sc?.last) || 0,
         // 错题本的「连对计数」：连对 2 次才移出
-        streak: Number(this.data.mistakes[w.id]?.streak) || 0,
+        pending: this.data.mistakes[w.id]?.pending ?? { word_zh: this.data.mistakes[w.id]?.streak || 0 },
+        streak: Object.values(this.data.mistakes[w.id]?.pending || {})[0] ?? this.data.mistakes[w.id]?.streak ?? 0,
       });
     }
     const dueOf = (e) => e.due || Number.MAX_SAFE_INTEGER;
@@ -721,14 +742,7 @@ export class GameStore {
   /**
    * 记一局成绩，并算出它在个人排行榜上的名次。
    *
-   * 成绩 = 本局耗时（timeMs），越短越强。同一场考试内跨档位、跨场景统一记一张榜：
-   * 孩子关心的是「这次比我自己以前所有局快多少」。
-   * 三套考试的榜分开——词表难度不同，混在一起比没有意义。
-   * 同耗时并列（再比答对数，都相同则共享同一名次）。
-   *
-   * @returns {{rank:number, total:number, best:number|null, isBest:boolean, top:Array}}
-   *   best 是最佳耗时（ms），榜上空着时为 null；
-   *   top 是榜上最快的几局（含本局标记 isThis），结算页直接列出
+   * 同词库、题量与速度档内优先比较首答正确数，同分再比较耗时。
    */
   recordRun({ timeMs, correct = 0, total = 0, stars = 0, worldId, bankId, speed }) {
     const bank = bankId ? getBankById(bankId) : this.currentBank;
@@ -762,14 +776,7 @@ export class GameStore {
   }
 
   /**
-   * 某一局在榜上的名次：比我快的局数 + 1（只在同一场考试内比）。
-   *
-   * 计时本位的排名，比较方向与旧版按得分排名相反：耗时短的排在前面。
-   * 完全同耗时（到毫秒）再比答对数——答对数多的算更「干净」的一局，
-   * 但额外给的星星不影响名次。
-   *
-   * 返回值里带上榜上最快的 TOP_RUNS 局，结算页直接把它列出来：
-   * 孩子看到「这次排在谁后面、差多少」比只看一个名次更有实感。
+   * 首答正确数和耗时都相同的局共享名次。
    */
   getRunRank(run, examId = getExamIdOfBank(run.bankId)) {
     // 只和同题量、同速度档的历史局比耗时。
@@ -784,17 +791,15 @@ export class GameStore {
     const rc = Number(run.correct) || 0;
     let ahead = 0;
     let tied = false;
-    let best = null; // 最快耗时（ms）
+    let best = 0;
     for (const r of runs) {
       const t = Number(r.timeMs) || 0;
-      if (t > 0 && (best === null || t < best)) best = t;
-      if (r === run) continue;
       const c = Number(r.correct) || 0;
-      if (t < rt || (t === rt && c > rc)) ahead++;
+      best = Math.max(best, c);
+      if (r === run) continue;
+      if (c > rc || (c === rc && t < rt)) ahead++;
       else if (t === rt && c === rc) tied = true;
     }
-    // isBest 只认「严格快过以前的每一局」：同耗时同名次也算 #1，
-    // 但不能把平纪录说成「新纪录」，烟花也不该为平局放。
     return {
       rank: ahead + 1,
       total: runs.length,
@@ -806,22 +811,11 @@ export class GameStore {
   }
 
   /**
-   * 榜上最快的前 TOP_RUNS 局，标记出本局那一条。
-   *
-   * 名次与 getRunRank 同一口径：严格比我快的局数 + 1，所以同耗时的局
-   * 共享名次（榜上会出现两个 #2），不会为了好看硬造一个假顺序。
-   * 本局大概率在榜上（刚跑完的局通常不慢），但也可能掉出前 5 —— 那时
-   * 列表里没有标记项，结算页顶部的 #N 仍然说得清它排在哪。
+   * 展示榜首几局，按首答正确数和耗时计算并列名次。
    */
   _topRuns(run, runs) {
-    const better = (a, b) => {
-      const ta = Number(a.timeMs) || 0;
-      const tb = Number(b.timeMs) || 0;
-      if (ta !== tb) return ta < tb;
-      return (Number(a.correct) || 0) > (Number(b.correct) || 0);
-    };
-    // 先按同一口径排序：耗时短的在前，同耗时答对多的在前。
-    // 再按「严格更好的局数」算名次，保证和 getRunRank 的 ahead+1 一致。
+    const better = (a, b) => a.correct > b.correct ||
+      (a.correct === b.correct && a.timeMs < b.timeMs);
     const sorted = [...runs].sort((a, b) => (better(a, b) ? -1 : better(b, a) ? 1 : 0));
     return sorted.slice(0, TOP_RUNS).map((r) => {
       let ahead = 0;

@@ -1,10 +1,6 @@
 // 出题引擎（4 车道：每道 1 个选项）
 //
-// 单一题型：听英文单词 → 选中文意思
-//   · 题面只给发音（单词自动朗读，可重复听），选项全是中文释义
-//   · 不在题面显示英文拼写，逼孩子真的用耳朵分辨（看词选义、选拼写都已移除）
-//   · 干扰项按「同质度」打分，只允许词性/话题/长度接近的高质量误区，杜绝凑数项
-//   · 选项顺序每局随机，彻底杜绝背位置
+// 认读、听辨、中文回忆和拼写共用同一套车道。
 import { EXAM_WORDS, cleanZh } from './wordbanks.js';
 
 function shuffle(arr) {
@@ -16,45 +12,44 @@ function shuffle(arr) {
   return copy;
 }
 
-// 释义归一化：去掉标点空格，便于比对「一个」vs「一个 」
-const normZh = (z) => String(z || '').replace(/[\s；;，,。.、\/]/g, '').toLowerCase();
+// 题面保留宾格、可数性、原料等辨义信息，去掉含英文答案的注释。
+const firstMeaning = (zh) => cleanZh(zh).split(/[；;]/)[0]
+  .replace(/[（(][^）)]*[a-zA-Z][^）)]*[）)]/g, '')
+  .replace(/[=＝].*$/, '').trim();
 
-/**
- * 选项显示用的释义：只保留第一个义项，再剥掉括号里的补充说明。
- *
- * 词库里有 1001 个词带多个义项（「警察；警察当局」「超过；在那一边」），
- * 全放出来会撑成两三行、把车道按钮顶得很高，四个选项一眼扫过去很难比较。
- *
- * 括号里多是词性/语感备注（「花费（时间/钱）」「他（宾格）」），
- * 对选义没有帮助却特别占宽，一并去掉；只保留括号本身是主干的
- * （「（警报）响起」这类）才留。
- *
- * 顺带解决中英混排：`冷静点=calm down` 里的英文会剧透答案，一并去掉。
- */
-const displayZh = (z) => {
-  const full = cleanZh(z).replace(/[=＝]\s*[A-Za-z][A-Za-z\s'’-]*/g, '').trim() || cleanZh(z);
-  let first = full.split(/[；;]/)[0].trim() || full;
-  // 去掉括号注释，但括号若在前面（「（警报）响起」）保留原文，否则会只剩动词
-  const stripped = first.replace(/[（(][^）)]*[）)]/g, '').trim();
-  if (stripped && !/^[（(]/.test(first)) first = stripped;
-  return first;
-};
+const normZh = z => z.replace(/[（(][^）)]*[）)]/g, '')
+  .replace(/[\s；;，,。.、/…]/g, '').toLowerCase();
+const wordKey = word => word.toLowerCase().replace(/['’\s-]/g, '');
+const sensesOf = zh => cleanZh(zh).replace(/[（(][^）)]*[）)]/g, '')
+  .split(/[；;，,。、/]/).map(normZh).filter(Boolean);
 
-/**
- * 一个词条的全部义项（已归一化）。
- *
- * 题目只展示首义项，但「正确」并不只限于首义项 —— fall 的释义是
- * 「落下；摔倒；秋天」，若选项里冒出「秋天」（autumn 的首义项），
- * 孩子选它其实也没错，这道题就废了。
- *
- * 光比对「显示文字相同」不够：目标显示「落下」、干扰项显示「秋天」，
- * 文字不同却都对。所以必须拿干扰项的显示文字去撞目标词的全部义项。
- */
-const sensesOf = (zh) =>
-  cleanZh(zh)
-    .split(/[；;，,。、\/]/)
-    .map((s) => normZh(s.replace(/[（(][^）)]*[）)]/g, '')))
-    .filter(Boolean);
+// 同一个词在不同考试里收录的义项不全。只共享排除依据，不跨库出题。
+const knownSenses = new Map();
+const labels = new Map();
+const displayZh = zh => labels.get(zh) ?? firstMeaning(zh);
+const indexed = new WeakSet();
+for (const item of Object.values(EXAM_WORDS).flat()) {
+  indexed.add(item);
+  labels.set(item.zh, firstMeaning(item.zh));
+  const key = wordKey(item.word);
+  if (!knownSenses.has(key)) knownSenses.set(key, new Set());
+  for (const sense of sensesOf(item.zh)) knownSenses.get(key).add(sense);
+}
+
+// 部分音标缺失或同时列出多种读法。
+const homophones = new Map();
+for (const group of [
+  'to too two', 'there their', 'here hear', 'see sea', 'one won', 'four for',
+  'right write', 'know no', 'sun son', 'week weak', 'by buy bye', 'wear where',
+  'meet meat', 'new knew', 'read red', 'read reed', 'flower flour', 'our hour',
+  'which witch', 'peace piece', 'plane plain', 'night knight', 'pair pear',
+  'wait weight', 'break brake', 'eye i', 'be bee', 'hi high', 'wood would',
+]) {
+  for (const word of group.split(' ')) {
+    if (!homophones.has(word)) homophones.set(word, new Set());
+    for (const other of group.split(' ')) homophones.get(word).add(other);
+  }
+}
 
 // ─────────────────────────────────────────────────────────────
 // 干扰项：同质度打分
@@ -129,33 +124,34 @@ function similarityScore(target, cand) {
  * 按同质度排序取头部，并叠加随机抖动，使每次出现的干扰项既高质量又不固定。
  * 返回的选项数可能少于 count（极小词库确实凑不齐）。
  */
-function pickDistractors(target, pool, count = 3, difficulty = 0.45) {
-  const seenIds = new Set([target.id]);
-  // 去重必须用「首义项」而不是完整释义：
-  // 显示层只展示第一个义项，若按完整释义判重，两个首义项相同的词
-  // （leave / off / depart 都是「离开」）会同时出现在选项里 ——
-  // 孩子看到两个都对的选项，这道题就废了。
-  const targetLabel = displayZh(target.zh);
-  const seenLabels = new Set([targetLabel]);
-  // 目标词的全部义项：干扰项的显示文字撞上任何一个都算「两个答案都对」。
-  // 例：fall 是「落下；摔倒；秋天」，选项里出现「秋天」孩子选它也不算错。
-  const targetSenses = new Set(sensesOf(target.zh));
+function pickDistractors(target, pool, count = 3, difficulty = 0.45, mode = 'word_zh') {
+  const key = wordKey(target.word);
+  const ph = normalizePh(target.ph);
+  const seenKeys = new Set([key]);
+  const targetSenses = new Set([...(knownSenses.get(key) || []), ...sensesOf(target.zh)]);
+  const seenLabels = new Set([normZh(displayZh(target.zh))]);
   const scored = [];
+  const ids = new Set([target.id]);
+  const available = new Set();
+  const availableKeys = new Set();
 
-  // 统一判定：这个候选词能不能做干扰项
-  const usable = (w) => {
-    // 防御：池子里混进缺字段的条目会直接崩掉整局（reader 读 undefined.length），
-    // 宁可跳过也不能让一道题的脏数据毁掉整场骑行。
-    if (!w || typeof w.word !== 'string' || typeof w.zh !== 'string') return null;
-    if (seenIds.has(w.id)) return null;
-    const lab = displayZh(w.zh);
-    if (!lab) return null;
-    // 显示文字与目标/已选选项相同 → 重复选项
-    if (seenLabels.has(lab)) return null;
-    // 显示文字是目标词的另一个义项 → 两个答案都对
-    if (targetSenses.has(normZh(lab))) return null;
-    return lab;
-  };
+  // 主池与同考试补选共用规则，两个方向都排除次义重合。
+  function score(w) {
+    if (typeof w?.word !== 'string' || typeof w.zh !== 'string' || ids.has(w.id)) return;
+    const k = wordKey(w.word);
+    const label = normZh(displayZh(w.zh));
+    if (!k || !label || seenKeys.has(k) || seenLabels.has(label)) return;
+    if (mode === 'listen_zh' && ((ph && normalizePh(w.ph) === ph)
+      || homophones.get(key)?.has(k))) return;
+    if (targetSenses.has(label) || (!indexed.has(w) && sensesOf(w.zh).some(s => targetSenses.has(s)))) return;
+    for (const sense of knownSenses.get(k) || []) {
+      if (targetSenses.has(sense)) return;
+    }
+    ids.add(w.id);
+    available.add(label);
+    availableKeys.add(k);
+    scored.push({ w, k, label, score: similarityScore(target, w) + Math.random() * jitter });
+  }
 
   // 难度在这里是一个「方向」而不是抖动幅度 —— 这是控制准确率最有效的杠杆：
   //
@@ -170,20 +166,9 @@ function pickDistractors(target, pool, count = 3, difficulty = 0.45) {
   // 轻微抖动仍然保留：同一难度下每次出现的错项不完全固定
   const jitter = 0.9;
 
-  for (const w of pool) {
-    const lab = usable(w);
-    if (!lab) continue;
-    scored.push({ w, score: similarityScore(target, w) + Math.random() * jitter });
-  }
-
-  // 词库太小时用同一套考试的全量词表兜底（仍排除同义）。
-  // 不能跨考试兜底：KET 的题不该冒出 PET 才有的难词选项。
-  if (scored.length < count) {
-    for (const w of examPool(target, pool)) {
-      if (!usable(w)) continue;
-      if (scored.some((s) => s.w.id === w.id)) continue;
-      scored.push({ w, score: similarityScore(target, w) });
-    }
+  for (const w of pool) score(w);
+  if (available.size < count || availableKeys.size < count) {
+    for (const w of examPool(target, pool)) score(w);
   }
 
   // 从高分（最像）到低分（最不像）排
@@ -206,35 +191,23 @@ function pickDistractors(target, pool, count = 3, difficulty = 0.45) {
   }
 
   const picked = [];
-  for (const { w } of window) {
-    if (picked.length >= count) break;
-    const lab = displayZh(w.zh);
-    if (seenLabels.has(lab)) continue;
-    if (targetSenses.has(normZh(lab))) continue;
-    seenIds.add(w.id);
-    seenLabels.add(lab);
-    picked.push(w);
-  }
-  // 窗口内不够（标签重复等）→ 退回全量按同方向补齐
-  if (picked.length < count) {
-    const rest = dd >= 0.5 ? scored : [...scored].reverse();
-    for (const { w } of rest) {
+  function take(candidates) {
+    for (const { w, k, label } of candidates) {
       if (picked.length >= count) break;
-      if (seenIds.has(w.id)) continue;
-      const lab = displayZh(w.zh);
-      if (seenLabels.has(lab)) continue;
-      if (targetSenses.has(normZh(lab))) continue;
-      seenIds.add(w.id);
-      seenLabels.add(lab);
+      if (seenLabels.has(label) || seenKeys.has(k)) continue;
+      seenLabels.add(label);
+      seenKeys.add(k);
       picked.push(w);
     }
   }
+  take(window);
+  if (picked.length < count) take(dd >= 0.5 ? scored : scored.reverse());
   return picked;
 }
 
 // 同一套考试的全量词表：干扰项兜底与「词库太小」时用
 function examPool(target, pool) {
-  const examId = target.examId || pool.find((w) => w.examId)?.examId;
+  const examId = target.examId || pool.find((w) => w?.examId)?.examId;
   return EXAM_WORDS[examId] || pool;
 }
 
@@ -321,7 +294,7 @@ export function pickStudyWords(words, store, count = 10, buffer = 0, difficulty 
       ? store.isMastered(w.id)
       : (entry.box >= MASTERED_BOX && !isMistake);
 
-    if (isMistake) mistakes.push(entry);
+    if (isMistake && entry.overdue >= 0) mistakes.push(entry);
     else if (entry.overdue >= 0) due.push(entry);
     else if (isMastered) mastered.push(entry);
     else held.push(entry);
@@ -507,7 +480,10 @@ function pickQuestionMode(item, store, opts = {}) {
   const sc = store?.getSched ? store.getSched(item.id) : null;
   const box = sc ? Number(sc.box) || 0 : 0;
   const isMistake = store?.isMistake ? store.isMistake(item.id) : false;
-  if (isMistake) return 'word_zh';
+  if (isMistake) {
+    const audible = item.audio && (!store.volumes || store.volumes.voice > 0);
+    return store.pendingModes?.(item.id).find(m => m !== 'listen_zh' || audible) || 'word_zh';
+  }
 
   // 难度把「进阶题型」的门槛整体前移/后移。
   //
@@ -526,6 +502,7 @@ function pickQuestionMode(item, store, opts = {}) {
   const spellMinBox = ramp(6, 4, 2);
 
   if (box <= 0) return 'word_zh';
+  if (box === 3 && opts.daily) return 'zh_word';
   if (box >= spellMinBox && !item.phrase && /^[a-zA-Z]{4,14}$/.test(item.word)) {
     return 'spell_gap';
   }
@@ -545,22 +522,27 @@ function pickQuestionMode(item, store, opts = {}) {
 export function buildQuestion(item, pool, store = null, opts = {}) {
   const mode = pickQuestionMode(item, store, opts);
 
-  if (mode === 'spell_gap') {
+  if (mode === 'spell_gap' && !item.phrase && /^[a-zA-Z]{4,14}$/.test(item.word)) {
     const q = buildSpellGapQuestion(item);
     if (q) return q;
   }
 
-  // 听音题隐藏拼写，排除相同音标的同音词以免选到合理同音义却被判错
-  let distractPool = pool;
-  if (mode === 'listen_zh') {
-    const targetPh = normalizePh(item.ph);
-    if (targetPh) {
-      const filtered = pool.filter((w) => w.id === item.id || normalizePh(w.ph) !== targetPh);
-      if (filtered.length >= 4) distractPool = filtered;
+  const distractors = pickDistractors(item, pool, 3, opts.difficulty, mode);
+  if (mode === 'zh_word') {
+    const meaning = displayZh(item.zh);
+    const others = distractors;
+    const options = shuffle([item, ...others].map(w => ({
+      label: w.word, isCorrect: w.id === item.id, style: 'en',
+    })));
+    if (new Set(options.map(o => o.label.toLowerCase())).size === 4) {
+      return {
+        mode, modeTag: '中文想英文', wordItem: item, promptMain: meaning,
+        promptSub: '选出对应的英文', options, answerIndex: options.findIndex(o => o.isCorrect),
+        speakText: '', load: 1.15,
+      };
     }
   }
 
-  const distractors = pickDistractors(item, distractPool, 3, opts.difficulty);
   const correct = displayZh(item.zh);
   const options = shuffle([
     { label: correct, isCorrect: true, style: 'zh' },
@@ -604,6 +586,13 @@ export function generateRoundQuestions(words, store, count = 15, opts = {}) {
   if (!words || words.length === 0) return [];
 
   const difficulty = Math.max(0, Math.min(1, Number(opts.difficulty ?? 0.45) || 0));
+  if (opts.daily) {
+    const plan = dailyPlan(words, store, count);
+    const pool = buildDistractorPool(words);
+    return plan.map(({ word, recall }) => buildQuestion(word, pool, store, {
+      difficulty, daily: true, forceMode: recall ? 'zh_word' : undefined,
+    }));
+  }
   const chosen = pickStudyWords(words, store, count, 3, difficulty);
   return generateRoundQuestionsFromWords(chosen, words, store, count, { ...opts, difficulty });
 }
@@ -625,4 +614,39 @@ export function generateRoundQuestionsFromWords(chosen, pool, store, count = 15,
     if (q.options.length >= 2) built.push(q);
   }
   return built;
+}
+
+// 首页和开局共用配比。未练过的词直接看词选义，隔几题换方向复习。
+// 到期词多时减少新词；冷启动时 10 个新词各出现两次。
+export function dailyPlan(words, store, count = 20) {
+  const now = Date.now();
+  const fresh = [], weak = [], due = [], held = [];
+  for (const w of words) {
+    const sc = store.getSched(w.id);
+    if (!sc) fresh.push(w);
+    else if (sc.due > now) held.push(w);
+    else (store.isMistake(w.id) ? weak : due).push(w);
+  }
+  const byDue = (a,b) => store.getSched(a.id).due - store.getSched(b.id).due;
+  due.sort(byDue);
+  weak.sort(byDue);
+  const backlog = due.length + weak.length;
+  const target = backlog >= count ? 2 : Math.max(3, Math.floor((count - backlog) / 2));
+  const newWords = shuffleFresh(fresh).slice(0, Math.min(target, Math.ceil(count / 2)));
+  const slots = Math.max(0, count - newWords.length * 2);
+  const reviews = [];
+  // 先用到期的普通词热身，再穿插薄弱词，避免连续遇到困难题。
+  while (reviews.length < slots && (due.length || weak.length)) {
+    const preferWeak = reviews.length % 3 === 2;
+    reviews.push((weak.length && (preferWeak || !due.length) ? weak : due).shift());
+  }
+  if (reviews.length < slots) reviews.push(...held.sort(byDue).slice(0, slots - reviews.length));
+  const plan = reviews.map(word => ({word}));
+  if (reviews.length < slots && fresh.length > newWords.length) {
+    plan.unshift({word: fresh.find(w => !newWords.includes(w))});
+  }
+  const half = Math.floor(plan.length / 2);
+  plan.splice(half, 0, ...newWords.map(word => ({word})));
+  plan.push(...newWords.map(word => ({word, recall:true})));
+  return plan.slice(0,count);
 }

@@ -15,8 +15,15 @@
        用户分不清是「加载慢」还是「坏了」。失败时这里会改写成原因和修复办法。 -->
   <div id="boot-status" class="boot-status" role="status" aria-live="polite">
     <div class="boot-status-card">
-      <p class="boot-status-title">正在加载 3D 场景…</p>
-      <p class="boot-status-detail">首次打开需要下载约 1.5 MB，通常几秒内完成。</p>
+      <div class="boot-sun" aria-hidden="true"></div>
+      <p class="boot-status-title">阳光单词骑行</p>
+      <div class="boot-track" role="progressbar" aria-label="启动进度" aria-valuenow="0">
+        <div class="boot-fill"></div>
+      </div>
+      <div class="boot-caption">
+        <p class="boot-status-detail">正在准备骑行…</p>
+        <b id="boot-percent" aria-hidden="true">0%</b>
+      </div>
       <button id="boot-retry" class="boot-retry" type="button">重新加载</button>
     </div>
   </div>
@@ -251,7 +258,7 @@
   <div id="ult-lines" class="ult-lines" aria-hidden="true"></div>
 
   <!-- Top-level UI screens -->
-  <div id="ui-root">
+  <div id="ui-root" inert>
     <!-- 1. Home / Title Screen -->
     <section id="screen-home" class="screen active">
       <div class="home-top-bar">
@@ -302,10 +309,10 @@
         <div class="home-cta-row">
           <!-- 三个模式并列：普通（默认、黄色）→ 挑战 → 双人。
                普通模式排在最左，它是绝大多数学局的入口。 -->
-          <button id="btn-play" class="btn-duel btn-normal" aria-label="普通模式：20 题，按记忆曲线出题">
+          <button id="btn-play" class="btn-duel btn-normal" aria-label="每日复习，共 20 题">
             <span class="btn-duel-ic"><svg class="ic"><use href="#ic-flag"/></svg></span>
             <span class="btn-duel-text">
-              <b>普通模式</b>
+              <b>今日复习</b>
               <small>20 题 · 按记忆曲线出题</small>
             </span>
           </button>
@@ -610,6 +617,7 @@
 
         <h2 id="result-title" class="result-title">骑行完成！</h2>
 
+        <p id="learning-summary" hidden></p>
         <!-- P1 主指标：一次答对 + 获得星星 -->
         <p class="result-hero-line">
           <span class="rh-correct">一次答对 <b id="res-correct">0 / 20</b></span>
@@ -652,20 +660,20 @@
         <div id="result-rank" class="result-rank hidden" role="status" aria-live="polite">
           <span class="rank-ic" aria-hidden="true"><svg class="ic"><use href="#ic-medal"/></svg></span>
           <span class="rank-text">
-            <span id="rank-label" class="rank-label">速度排名</span>
+            <span id="rank-label" class="rank-label">首答排名</span>
             <b id="rank-pos" class="rank-pos">#1</b>
             <span id="rank-of" class="rank-of">共 1 局</span>
           </span>
-          <span id="rank-best" class="rank-best">最快 0:00.0</span>
+          <span id="rank-best" class="rank-best">最高答对 0 题</span>
         </div>
 
-        <div id="result-top" class="result-top hidden">
-          <div class="top-head">
+        <details id="result-top" class="result-top hidden">
+          <summary class="top-head">
             <svg class="ic"><use href="#ic-stopwatch"/></svg>
-            <span>个人最快纪录</span>
-          </div>
+            <span>查看个人榜 · 首答正确数优先</span>
+          </summary>
           <ol id="top-list" class="top-list"></ol>
-        </div>
+        </details>
 
         <!-- 本局错题卡：可听读、可当场专练 -->
         <div id="result-mistakes" class="result-mistakes hidden">
@@ -686,6 +694,7 @@
           <button id="btn-next-world" class="result-btn result-btn-primary">换个场景</button>
           <button id="btn-replay-world" class="result-btn result-btn-ghost">再骑一局</button>
           <button id="btn-result-home" class="result-btn result-btn-home" title="返回首页" aria-label="返回首页">
+            <span>结束复习</span>
             <svg class="ic"><use href="#ic-home"/></svg>
           </button>
         </div>
@@ -795,6 +804,7 @@
           </button>
         </div>
 
+        <button id="btn-history-drill" hidden class="result-btn result-btn-drill">练习本页错词</button>
         <button id="btn-words-close" class="pause-btn pause-btn-primary">
           <svg class="ic pb-icon"><use href="#ic-check"/></svg>
           <span class="pb-text">完成</span>

@@ -41,6 +41,17 @@ function showBootFailure(err) {
   }
 }
 
+// 按实际完成的启动步骤更新。让浏览器在同步构建场景、编译着色器前先绘制进度。
+const paint = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+
+function progress(value, label) {
+  const box = document.getElementById('boot-status');
+  box.style.setProperty('--progress', value + '%');
+  box.querySelector('.boot-track').setAttribute('aria-valuenow', value);
+  box.querySelector('#boot-percent').textContent = value + '%';
+  box.querySelector('.boot-status-detail').textContent = label;
+}
+
 async function main() {
   // 逻辑视口标记（紧凑布局 / 旋转适配都依赖它）
   syncLayoutFlags();
@@ -49,15 +60,36 @@ async function main() {
 
   const canvas = document.getElementById('game-canvas');
   const store = new GameStore();
+  progress(12, '正在加载骑手模型…');
+  const slow = setTimeout(() => {
+    const box = document.getElementById('boot-status');
+    if (box && !box.classList.contains('is-error')) {
+      box.querySelector('.boot-status-detail').textContent = '准备时间较长，请稍候…';
+      const retry = document.getElementById('boot-retry');
+      retry.classList.add('is-shown');
+      retry.onclick = () => location.reload();
+    }
+  }, 12000);
+  const fonts = Promise.allSettled([
+    document.fonts.load('800 40px "Baloo 2"'),
+    document.fonts.load('40px "ZCOOL KuaiLe"', '单词'),
+  ]);
+  await paint();
   // 未传试骑参数时尊重存档。明星模型离线时保留同角色的内置造型。
   const requestedId = new URLSearchParams(location.search).get('rider');
   const trial = getRiderCfg(requestedId);
   const rider = trial.id === requestedId && trial.model ? trial : getRiderCfg(store.equipped.rider);
   if (rider.model) {
-    const ready = await preloadRider(rider.id);
+    let ready = await preloadRider(rider.id);
+    if (!ready && navigator.onLine) {
+      progress(20, '正在重新加载骑手模型…');
+      ready = await preloadRider(rider.id);
+    }
     const activeId = ready || rider.model === 'star' ? rider.id : getRiderCfg(null).id;
     if (activeId !== store.equipped.rider) store.previewRider = activeId;
   }
+  progress(45, '正在搭建赛道和风景…');
+  await paint();
   const sound = new SoundManager(store.soundOn, store.volumes);
   let world3d;
   try {
@@ -68,18 +100,8 @@ async function main() {
     return;
   }
 
-  // 慢启动兜底：着色器首次编译或弱机器上可能久一点，但一直停着又没有任何
-  // 说明，用户会以为坏了。12 秒后把占位文字换成排查提示（失败提示不会被覆盖）。
-  setTimeout(() => {
-    const box = document.getElementById('boot-status');
-    if (!box || box.classList.contains('is-error')) return;
-    const title = box.querySelector('.boot-status-title');
-    const detail = box.querySelector('.boot-status-detail');
-    if (title) title.textContent = '3D 场景加载较慢…';
-    if (detail) {
-      detail.textContent = '如果 30 秒后仍停在这里，请检查浏览器是否启用了「使用图形加速」；chrome://gpu 页面能看到 WebGL2 是否被加速。';
-    }
-  }, 12000);
+  progress(70, '正在准备复习界面…');
+  await paint();
 
   let ui = null;
 
@@ -406,9 +428,22 @@ async function main() {
     duel.begin();
   });
 
-  // 路牌上的释义是用 canvas 画出来再贴到 3D 上的，字体必须已经在内存里，
-  // 否则第一次出题会画成系统黑体，之后再也不会重画（贴图只生成一次）。
-  document.fonts?.load?.('40px "ZCOOL KuaiLe"').catch(() => {});
+  progress(85, '正在准备文字和路牌…');
+  // 网络慢时仍可用系统字体启动。
+  await Promise.race([fonts, new Promise(resolve => setTimeout(resolve, 2500))]);
+  await paint();
+  progress(92, '正在绘制首页…');
+  await paint();
+  engine.update(0, performance.now() / 1000);
+  world3d.render();
+  await paint();
+  clearTimeout(slow);
+  progress(100, '准备好了！');
+  await new Promise(resolve => setTimeout(resolve, 220));
+  const boot = document.getElementById('boot-status');
+  boot.classList.add('is-ready');
+  document.getElementById('ui-root').inert = false;
+  setTimeout(() => boot.remove(), 260);
 
   // Main animation loop
   let prev = performance.now();
@@ -452,8 +487,7 @@ async function main() {
   // Debug hook for automated visual verification
   window.__sunnyRide = { store, world3d, engine, ui, get duel() { return duel; } };
 
-  // 启动成功：撤掉启动占位
-  document.getElementById('boot-status')?.remove();
+
 }
 
 main().catch(showBootFailure);

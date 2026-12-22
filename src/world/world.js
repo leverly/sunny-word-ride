@@ -100,7 +100,7 @@ export class World3D {
     // 首页镜头正对天空：远景太阳光晕会压住标题，首页先关掉（骑行时恢复）
     this.scenery.setSunGlow(0);
     this.garageYaw = Math.PI - 0.45; // Front 3/4 hero view so kids see the cute face!
-    this.riderX = 0;
+    this.riderX = LANE_X[2];
     this.prevRiderX = 0;
     this.camX = 0;
     this.camY = 3.2;
@@ -435,13 +435,14 @@ export class World3D {
       this.camera.position.lerp(new THREE.Vector3(1.15, 1.85, 4.1), Math.min(1, dt * 6));
       this.camera.lookAt(0.75, 1.15, 0);
     } else if (this.mode === 'home') {
-      // 首页取景：跟随骑手顺着赛道正向巡航，镜头位于正后方略抬高并稍抬头看远景，
-      // 让骑手与伴飞宠物落在下方按钮区之下、完整露出身影，同时道路笔直延伸向童话天际线。
-      this.camera.fov = damp(this.camera.fov, 52 + fovKick, 6, dt);
+      // 镜头顺着赛道，骑手留在居中菜单下方。矮屏稍微拉远，给操作区留空间。
+      const { h } = this._viewSize();
+      const distance = THREE.MathUtils.lerp(12, 8.8, THREE.MathUtils.smoothstep(h, 440, 850));
+      this.camera.fov = 52;
       this.camera.updateProjectionMatrix();
-      const sway = Math.sin(time * 0.65) * 0.22;
-      this.camera.position.lerp(new THREE.Vector3(sway, 3.1, 6.35), Math.min(1, dt * 4));
-      this.camera.lookAt(0, 2.35, -14);
+      const sway = motionReduced ? 0 : Math.sin(time * 0.65) * 0.12;
+      this.camera.position.set(LANE_X[2] + sway, distance * 0.39, distance);
+      this.camera.lookAt(LANE_X[2], distance * 0.39 + 0.65, -14);
     } else {
       // Exhilarating third-person riding camera with banking roll, dash FOV & front-hero sweep!
       this.camInspect = damp(this.camInspect ?? 0, inspect ? 1 : 0, 6, dt);

@@ -285,30 +285,15 @@ export class RideEngine {
       this.questions = opts.questions.slice();
       this.isDrill = false;
     } else if (opts.drillMistakes) {
-      // 错题专练：只练错题本里的词。
-      // 错题本是「这场考试」的；错题不足时用整本词库按记忆曲线补齐，
-      // 保证「专练」永远可进入（按钮不会点了没反应）。
-      const wrongIds = this.store.getMistakeIds();
+      // 按结算卡顺序精确复练，不用历史词或新词凑数。
       const examWords = this.store.examWords;
-      const drillWords = examWords.filter((w) => wrongIds.has(w.id));
-      // 专练一局最多 10 个词：正式局是 30 词，但连续练 30 个错词太累，
-      // 这里保留原来的专练长度，不跟着正式局一起放大。
-      const DRILL_MAX = 10;
-      const target = Math.max(4, Math.min(DRILL_MAX, count, Math.max(drillWords.length, 4)));
-      let chosen;
-      if (drillWords.length >= 4) {
-        chosen = drillWords.slice(0, target);
-      } else {
-        // 少于此数：先放错题，再按记忆曲线补足
-        const filler = pickStudyWords(this.bank.words, this.store, target)
-          .filter((w) => !wrongIds.has(w.id));
-        chosen = [...drillWords, ...filler].slice(0, target);
-      }
-      // 干扰项也取自整场考试，避免专练词库凑不齐选项
+      const byId = new Map(examWords.map(w => [w.id, w]));
+      const ids = opts.drillIds || this.store.getMistakeIds();
+      const chosen = [...new Set(ids)].map(id => byId.get(id)).filter(Boolean);
       this.questions = generateRoundQuestionsFromWords(chosen, examWords, this.store, chosen.length, { difficulty });
       this.isDrill = true;
     } else {
-      this.questions = generateRoundQuestions(this.bank.words, this.store, count, { difficulty });
+      this.questions = generateRoundQuestions(this.bank.words, this.store, count, { difficulty, daily: true });
       this.isDrill = false;
     }
 
@@ -643,7 +628,7 @@ export class RideEngine {
     if (!gate.crashPenalized) {
       gate.crashPenalized = true;
       gate.firstCrashPicked = gate.question.options[laneIdx]?.label || '';
-      if (this.recordLearning) this.store.recordWordResult(gate.question.wordItem.id, false);
+      if (this.recordLearning) this.store.recordWordResult(gate.question.wordItem.id, false, gate.question.mode);
       this._scheduleRedemption(gate.question.wordItem);
       this.crashCount++;
       this.combo = 0;
@@ -699,7 +684,7 @@ export class RideEngine {
         title: outOfLives ? '生命耗尽' : '生命 -1',
         // 还有命：告诉他剩几条、继续换道；没命了：把正解写清楚再结算
         detail: outOfLives
-          ? `正解 ${gate.question.wordItem.zh}`
+          ? `正解 ${gate.question.options[gate.question.answerIndex].label}`
           : `${this.lives} 条命 · 换条道再跳`,
       };
       this.cb.onFloatingText?.('生命 -1', '#ff5c8a');
@@ -1111,7 +1096,7 @@ export class RideEngine {
     if (!this.silent) {
       // 先把下一两题的录音挂上加载，题面出现时才能几乎立刻开口
       this._preloadUpcomingAudio();
-      this._autoSpeak(q);
+      if (q.speakText) this._autoSpeak(q);
     }
     this.cb.onQuestionChange(q, this.qIndex + 1, this.endless ? ENDLESS_QUESTIONS : this.questions.length, isBoss);
     this.cb.onAnswerPhase?.('approach');
@@ -1126,7 +1111,7 @@ export class RideEngine {
   _scheduleRedemption(wordItem) {
     // 挑战模式也不做救赎：题单是逐题现取的，没有「后面第 3 题」可以替换；
     // 答错的词本来就会被记忆曲线排到后面。
-    if (this.isDuel || this.endless) return;
+    if (this.isDuel || this.endless || this.isDrill) return;
     if (this.redemptions.some((r) => r.wordItem.id === wordItem.id)) return;
 
     // 找一个「还没被任何救赎占用、且不是 Boss 门」的后续槽位
@@ -1139,7 +1124,7 @@ export class RideEngine {
       if (i > lastUsable) break;
       const taken = this.redemptions.some((r) => r.at === i);
       const victim = this.questions[i];
-      if (taken || !victim) continue;
+      if (taken || !victim || victim.mode === 'zh_word') continue;
       if (victim.wordItem.id === wordItem.id) continue; // 后面本来就要考这个词
       slot = i;
       break;
@@ -1167,22 +1152,26 @@ export class RideEngine {
     const q = gate.question;
     const correct = this.lane === q.answerIndex;
     const crashedBefore = Boolean(gate.crashPenalized);
-    const firstTryCorrect = correct && !crashedBefore;
+    const unverified = timedOut && !crashedBefore && this.recordLearning;
+    const firstTryCorrect = correct && !crashedBefore && !unverified;
 
     // 本题真实作答耗时：从「停稳」到「提交」，不含驶来的那段路
     const answerTime = Math.min(this.qTimer, this.timeLimit);
     this.lastAnswerMs = Math.round(answerTime * 1000);
 
     gate.reveal(this.lane);
+    if (q.mode === 'zh_word' && !this.silent && !unverified) this.sound.speak(q.wordItem.word, q.wordItem.audio);
 
     // 关键闭环修复：如果这道题之前撞过栏，重跳选对只算「当场纠错放行」，
     // 不再把 Leitner 盒子拉回 1、不计入首次答对数，并如实写入错题历史。
-    if (!crashedBefore && this.recordLearning) {
-      this.store.recordWordResult(q.wordItem.id, correct);
+    if (!crashedBefore && !unverified && this.recordLearning) {
+      const practice = this.history.some(h => h.wordItem.id === q.wordItem.id);
+      this.store.recordWordResult(q.wordItem.id, correct, q.mode, { practice });
     }
     this.history.push({
       wordItem: q.wordItem,
       correct: firstTryCorrect,
+      unverified,
       picked: crashedBefore ? gate.firstCrashPicked : q.options[this.lane]?.label,
       ms: this.lastAnswerMs,
       mode: q.mode,
@@ -1251,6 +1240,9 @@ export class RideEngine {
 
       this.cb.onFloatingText(isBoss ? `🏆 冲线！+${earnedStars} ⭐` : `✓ +${earnedStars} ⭐`, '#2ec46a');
       this.nextGateDelay = isBoss ? 1.5 : RIDE_OUT;
+    } else if (unverified) {
+      this.cb.onFloatingText('超时通过 · 下次再试', '#38b6ff');
+      this.nextGateDelay = RIDE_OUT;
     } else if (correct && crashedBefore) {
       // 撞栏后换道重跳通过：给予温和正向放行，但不发首次答对星星
       this.world3d.rider.triggerCheer();
@@ -1354,7 +1346,7 @@ export class RideEngine {
 
     const timeMs = Math.round(this.roundElapsed * 1000);
 
-    // 记进个人排行榜，名次按「本局耗时」算，越短越强。
+    // 普通局按首答正确数排名，同分再比较用时。
     // 错题专练 / 分屏对战 / 挑战模式都不参与耗时榜：
     // 前两者题量不固定或双人同机，挑战模式则是「命越多走得越远」，比耗时没有意义。
     let rank = null;
@@ -1365,6 +1357,9 @@ export class RideEngine {
         correct: this.correctCount,
       }) || null;
     } else if (!this.isDrill && !this.isDuel) {
+      if (this.history.length === ROUND_SIZE && this.history.every(h => !h.unverified)) {
+        this.store.completeDaily();
+      }
       rank = this.store.recordRun({
         timeMs,
         correct: this.correctCount,
@@ -1392,6 +1387,7 @@ export class RideEngine {
       roadStars: this.roadStars,
       maxCombo: this.maxCombo,
       history: this.history,
+      drill: this.isDrill,
       dda: this.dda,
       rank,
       elapsedSec: this.roundElapsed,

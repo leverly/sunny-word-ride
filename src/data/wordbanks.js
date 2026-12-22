@@ -120,12 +120,12 @@ function makeWord(raw, examId, audioMap) {
   const posZh = normalizePosZh(pos, raw.posZh);
 
   return {
-    id: `${examId}:${word}`,
+    id: `${examId}:${fix?.keepId ? raw.w : word}`,
     word,
     zh: cleanZh((fix && fix.zh) || raw.zh),
     pos,
     posZh,
-    ph: raw.ph || '',
+    ph: fix?.ph || raw.ph || '',
     ex: raw.ex || [],
     topics: raw.tp || [],
     // 音频表里存的是 'audio/xxx.mp3' 这类相对路径。

@@ -1,3 +1,4 @@
+import { dailyPlan } from '../data/questions.js';
 import { WORLDS } from '../data/worlds.js';
 import { EXAMS } from '../data/wordbanks.js';
 import { RIDERS, BIKES, PETS } from '../data/customization.js';
@@ -6,6 +7,8 @@ import { ENDLESS_QUESTIONS } from '../game/engine.js';
 import { FireworksShow } from './fireworks.js';
 import { PetThumbRenderer, petFallbackSVG } from './petThumbs.js';
 import { isRiderReady, preloadRider } from '../world/ember.js';
+
+const SKILL_LABELS = { word_zh: '认读', listen_zh: '听力', spell_gap: '拼写', zh_word: '回忆' };
 
 const SHOP_TABS = [
   { id: 'journey', label: '奇旅骑手', icon: 'ic-paw', list: RIDERS.filter((r) => r.model === 'journey'), category: 'riders', slot: 'rider' },
@@ -329,7 +332,7 @@ export class UIController {
     // 错题专练：只跑错题本里的词
     this.el.btnDrill.addEventListener('click', () => {
       this.sound.playClick();
-      this.startWorldFromResult(this.lastPlayedWorld, { drillMistakes: true });
+      this.startWorldFromResult(this.lastPlayedWorld, { drillMistakes: true, drillIds: this.roundMistakes });
     });
 
     // 结算页回首页：地图页已并入首页，这里给一条明确的回程
@@ -686,7 +689,19 @@ export class UIController {
     ov.classList.remove('hidden');
   }
 
+  refreshDaily() {
+    const plan = dailyPlan(this.store.currentWords, this.store);
+    const wordCount = new Set(plan.map(q => q.word.id)).size;
+    const btn = document.getElementById('btn-play');
+    const title = this.store.dailyDone ? '今日已完成 · 加练' : '今日复习';
+    const detail = `${wordCount} 个词 · ${plan.length} 道题`;
+    btn.querySelector('b').textContent = title;
+    btn.querySelector('small').textContent = detail;
+    btn.setAttribute('aria-label', `${title}，${detail}`);
+  }
+
   refreshHome() {
+    this.refreshDaily();
     // 统计只算当前这套考试词库：KET 与 PET 的进度互不相干，
     // 混在一起会让孩子看到一个永远对不上的「已掌握 / 总数」。
     document.getElementById('home-total').textContent = String(this.store.examWords.length);
@@ -805,7 +820,7 @@ export class UIController {
     badge.textContent = isMistakes ? '错题本' : '已掌握';
     badge.classList.toggle('is-mistake', isMistakes);
     document.getElementById('words-sub').textContent = isMistakes
-      ? '按遗忘曲线排序：连对 2 次移出错题本，每页 10 个'
+      ? (this.store.volumes.voice > 0 ? '每种错题到期后连对 2 次即可移出' : '静音中，开启人声音量后可复习听力错题')
       : '按遗忘曲线排序：到期会重新出现在题目里，每页 10 个';
 
     ov.classList.remove('hidden');
@@ -837,6 +852,12 @@ export class UIController {
 
     // 当前页的词切片
     const slice = entries.slice(page * WORDS_PER_PAGE, (page + 1) * WORDS_PER_PAGE);
+    const drill = document.getElementById('btn-history-drill');
+    drill.hidden = this.wordList.kind !== 'mistakes' || !slice.length;
+    drill.onclick = () => {
+      this.closeWordList();
+      this.startSelectedRide({drillMistakes:true, drillIds:slice.map(e => e.word.id)});
+    };
     body.replaceChildren();
 
     if (!slice.length) {
@@ -844,7 +865,7 @@ export class UIController {
       empty.className = 'words-empty';
       empty.textContent = this.wordList.kind === 'mistakes'
         ? '错题本是空的，继续保持！'
-        : '还没有已掌握的单词，先骑一局来学新词吧！';
+        : '还没有已掌握的单词，先骑一局复习吧！';
       body.appendChild(empty);
     } else {
       const now = Date.now();
@@ -921,7 +942,7 @@ export class UIController {
     const stat = document.createElement('span');
     stat.className = 'wl-stat';
     stat.textContent = this.wordList.kind === 'mistakes'
-      ? `连对 ${entry.streak}/2 · 错 ${entry.wrong} 次`
+      ? Object.entries(entry.pending).map(([mode, n]) => `${SKILL_LABELS[mode]} ${n}/2`).join(' · ')
       : `答对 ${entry.right} 次 · 盒 ${entry.box}`;
     meta.appendChild(stat);
 
@@ -1049,6 +1070,7 @@ export class UIController {
    * 所以切换后必须把三个数字一起换成新词库的，不能只刷新其中一两个。
    */
   refreshHomeStatsOnly() {
+    this.refreshDaily();
     document.getElementById('home-total').textContent = String(this.store.examWords.length);
     this.animateStat('home-mastered', this.store.getMasteredCount(), 'word-bank');
     this.refreshMistakePill();
@@ -1155,6 +1177,7 @@ export class UIController {
   setQuestion(q, num, total, isBoss = false) {
     const card = this.el.promptCard;
     const isListen = q.mode === 'listen_zh';
+    document.getElementById('btn-replay-audio').style.visibility = q.mode === 'zh_word' ? 'hidden' : '';
     card.classList.remove('boss', 'mode-listen', 'mode-spell');
     card.classList.toggle('listen-card', isListen);
     if (isBoss) card.classList.add('boss');
@@ -1643,6 +1666,17 @@ export class UIController {
       this.el.resStarBreakdown.textContent = `答题 +${res.answerStars ?? 0} ⭐ · 赛道 +${res.roadStars ?? 0} ⭐`;
     }
 
+    const summary = document.getElementById('learning-summary');
+    summary.hidden = endless;
+    const history = res.history || [];
+    const recalled = new Set(history.filter(h => h.mode === 'zh_word' && h.correct).map(h => h.wordItem.id));
+    const reviewed = new Set(history.filter(h => h.correct).map(h => h.wordItem.id));
+    const missed = history.filter(h => h.unverified).length;
+    summary.textContent = [reviewed.size && `复习答对 ${reviewed.size} 词`,
+      recalled.size && `其中看中文选英文 ${recalled.size} 词`, missed && `未验证 ${missed} 题`].filter(Boolean).join('  ·  ') || '再听一遍，下次试试自己选';
+    const finish = document.getElementById('btn-result-home');
+    finish.classList.toggle('finish-daily', !endless && !res.drill);
+    if (!endless && !res.drill && this.store.dailyDone) this.el.resultTitle.textContent = '今日复习完成！';
     this.renderRank(endless ? null : res.rank);
     this.renderMistakes(res.history || []);
 
@@ -1678,6 +1712,8 @@ export class UIController {
    * 单人结算只走 showResult；这里单独一套，避免星级与个人榜在对战里出现。
    */
   showDuelResult(result) {
+    document.getElementById('learning-summary').hidden = true;
+    document.getElementById('btn-result-home').classList.remove('finish-daily');
     const players = result?.players || [];
     const winner = players[result?.winner] || players[0];
 
@@ -1739,10 +1775,7 @@ export class UIController {
   /**
    * 排名条：本局耗时在个人榜（历史所有局）里的位置。
    *
-   * 榜按耗时从小到大排——越短越强，所以 #1 是最快的。只显示
-   * 「第几名 / 共几局」和榜上最快耗时，不做长列表：结算卡要塞下错题卡和按钮，
-   * 孩子也只关心「这次比我以前跑得快不快」。
-   * 第一名且不是首局时换成奖杯 + New best!，让破纪录有即时反馈。
+   * 首答正确数优先，同分再比较耗时。
    */
   renderRank(rank) {
     const box = this.el.resultRank;
@@ -1756,13 +1789,13 @@ export class UIController {
 
     const hero = rank.isBest && rank.total > 1;
     box.classList.toggle('is-best', hero);
-    this.el.rankLabel.textContent = hero ? '刷新纪录！' : '速度排名';
+    this.el.rankLabel.textContent = hero ? '刷新纪录！' : '首答排名';
     this.el.rankPos.textContent = `#${rank.rank}`;
     // 排行榜按速度档分开（1 档不能和 3 档比耗时），这里把档位说清楚
     const tierName = rank.speed === 'legacy' ? '旧纪录' : getSpeedTier(rank.speed).name;
     this.el.rankOf.textContent = `共 ${rank.total} 局 · ${tierName}`;
     this.el.rankBest.textContent =
-      rank.best != null ? `最快 ${formatClockMs(rank.best)}` : '首局纪录';
+      rank.best != null ? `最高答对 ${rank.best} 题` : '首局纪录';
     // 冠军用奖杯、其余用奖牌：形状差异让「第几名」不靠颜色也能看懂
     const use = box.querySelector('.rank-ic use');
     if (use) use.setAttribute('href', hero ? '#ic-trophy' : '#ic-medal');
@@ -1784,6 +1817,7 @@ export class UIController {
     const list = this.el.topList;
     if (!box || !list) return;
 
+    box.open = false;
     const rows = rank?.top || [];
     if (rank?.total < 2 || rows.length < 2) {
       box.classList.add('hidden');
@@ -1805,8 +1839,8 @@ export class UIController {
       const flagHidden = r.isThis ? '' : ' aria-hidden="true"';
       li.innerHTML = `
         <span class="top-rank">#${r.rank}</span>
-        <span class="top-time">${formatClockMs(r.timeMs)}</span>
-        <span class="top-correct">${correctText}</span>
+        <span class="top-time">${correctText}</span>
+        <span class="top-correct">${formatClockMs(r.timeMs)}</span>
         <span class="top-flag"${flagHidden}>本局</span>
       `;
       frag.appendChild(li);
@@ -1824,11 +1858,12 @@ export class UIController {
   renderMistakes(history) {
     const seen = new Map();
     for (const h of history) {
-      if (h.correct) continue;
+      if (h.correct || h.unverified) continue;
       const id = h.wordItem.id;
       // 保留最近一次（更能反映当前掌握状态）
       seen.set(id, h);
     }
+    this.roundMistakes = [...seen.keys()];
     const wrong = [...seen.values()];
 
     const box = this.el.rmBox;
@@ -1838,6 +1873,7 @@ export class UIController {
     btn.classList.toggle('hidden', wrong.length === 0);
     if (!wrong.length) return;
 
+    btn.querySelector('span').textContent = `再练本局 ${wrong.length} 个错词`;
     this.el.rmCount.textContent = String(wrong.length);
     this.el.rmList.innerHTML = '';
     // 最多展示 6 条，超出折叠为「还有 N 个」，避免结算卡过长

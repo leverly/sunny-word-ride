@@ -186,8 +186,8 @@ function drawOptionCard(option, laneIdx, state = 'idle', standing = false, stamp
       // 撞痕卡是深红底 + 白字，描边改成暗红才不糊。
       ctx.lineWidth = state === 'crashed' ? 1.4 : (isEn ? 1.2 : 0.9);
       ctx.strokeStyle = state === 'crashed' ? 'rgba(70,10,6,0.85)' : ctx.fillStyle;
-      ctx.strokeText(ln, w / 2, cy);
-      ctx.fillText(ln, w / 2, cy);
+      ctx.strokeText(ln, w / 2, cy, availW);
+      ctx.fillText(ln, w / 2, cy, availW);
     });
 
     // 判定徽标：色觉障碍友好，形状 + 颜色双通道
